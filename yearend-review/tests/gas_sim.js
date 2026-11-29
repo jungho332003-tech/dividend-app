@@ -14,7 +14,7 @@ function a1ToRC(a1) {
 }
 
 // 시트 호출 횟수 (최적화 측정용)
-const OPS = { read: 0, write: 0, meta: 0 };
+const OPS = { read: 0, write: 0, meta: 0, cache: 0, cacheBytes: 0, props: 0 };
 class Sheet {
   constructor(name, id) { this.name = name; this.id = id; this.d = []; this.prot = []; this.maxRows = 1000; this.frozen = 0; }
   getName() { return this.name; }
@@ -97,10 +97,11 @@ function makeEnv() {
   };
   const root = mkFolder('root');
   const cacheObj = {
-    get: k => cacheStore[k] ?? null, put: (k, v) => { assert(Buffer.byteLength(v) <= 100000, 'cache value too big'); cacheStore[k] = v; },
-    getAll: ks => Object.fromEntries(ks.filter(k => k in cacheStore).map(k => [k, cacheStore[k]])),
-    putAll: o => Object.entries(o).forEach(([k, v]) => { assert(Buffer.byteLength(v) <= 100000, 'cache value too big'); cacheStore[k] = v; }),
-    remove: k => { delete cacheStore[k]; }, removeAll: ks => ks.forEach(k => delete cacheStore[k]),
+    get: k => { OPS.cache++; const v = cacheStore[k] ?? null; if (v) OPS.cacheBytes += v.length; return v; },
+    put: (k, v) => { OPS.cache++; OPS.cacheBytes += v.length; assert(Buffer.byteLength(v) <= 100000, 'cache value too big'); cacheStore[k] = v; },
+    getAll: ks => { OPS.cache++; const o = Object.fromEntries(ks.filter(k => k in cacheStore).map(k => [k, cacheStore[k]])); Object.values(o).forEach(v => { OPS.cacheBytes += v.length; }); return o; },
+    putAll: o => { OPS.cache++; Object.entries(o).forEach(([k, v]) => { OPS.cacheBytes += v.length; assert(Buffer.byteLength(v) <= 100000, 'cache value too big'); cacheStore[k] = v; }); },
+    remove: k => { OPS.cache++; delete cacheStore[k]; }, removeAll: ks => { OPS.cache++; ks.forEach(k => delete cacheStore[k]); },
   };
   const lockObj = { waitLock() {}, tryLock() { return true; }, releaseLock() {} };
   const g = {
@@ -113,7 +114,7 @@ function makeEnv() {
     },
     Session: { getActiveUser: () => ({ getEmail: () => state.user }), getEffectiveUser: () => ({ getEmail: () => state.user }) },
     CacheService: { getDocumentCache: () => cacheObj },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] ?? null, setProperty: (k, v) => { scriptProps[k] = v; } }), getUserProperties: () => ({ getProperty: k => (userProps[state.user] || {})[k] ?? null, setProperty: (k, v) => { (userProps[state.user] = userProps[state.user] || {})[k] = v; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] ?? null, setProperty: (k, v) => { scriptProps[k] = v; } }), getUserProperties: () => ({ getProperty: k => { OPS.props++; return (userProps[state.user] || {})[k] ?? null; }, getProperties: () => { OPS.props++; return Object.assign({}, userProps[state.user] || {}); }, setProperty: (k, v) => { OPS.props++; (userProps[state.user] = userProps[state.user] || {})[k] = v; } }) },
     LockService: { getDocumentLock: () => lockObj },
     Utilities: {
       formatDate: (d, tz, p) => { const k = new Date(d.getTime() + 9 * 3600e3); const pad = n => String(n).padStart(2, '0'); return p.replace('yyyy', k.getUTCFullYear()).replace('MM', pad(k.getUTCMonth() + 1)).replace('dd', pad(k.getUTCDate())).replace('HH', pad(k.getUTCHours())).replace('mm', pad(k.getUTCMinutes())); },
@@ -126,7 +127,14 @@ function makeEnv() {
   };
   vm.createContext(g);
   vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'dist', 'Code.gs'), 'utf8') + '\n;this.__api = { COLS, initialize, apiBootstrap, apiSavePerson, apiLockPerson, apiUnlockPerson, apiImportPeople, apiAssignPeople, apiAddPerson, apiDeletePerson, apiDeletePeople, apiAddLog, apiSaveNotice, apiDeleteNotice, apiAddNoticeComment, apiMarkRead, apiMarkUnread, apiSaveRule, apiDeleteRule, apiUploadFile, apiDeleteFile, apiAdminData, apiSaveMembers, apiSaveMenuAccess, apiSaveSettings, apiApplyPermissions, apiRevokeAccess, putCache_, cached_, peekCache_, decodePeople_, setupProtections, apiTemplateLink, apiSaveEvent, apiDeleteEvent, apiStartYear, apiCloseYear, apiSetYear, apiPoll, doGet, CtxDate: Date };', g);
-  return { api: g.__api, ss, state, cacheStore, books, scriptProps };
+  // 실제 Apps Script는 요청마다 새로 실행된다: 실행 하나 동안만 쓰는 기억(읽어 둔 캐시·사용자 설정)을 요청마다 비운다
+  const fresh = 'for (const k in RAW_) delete RAW_[k]; for (const k in VAL_) delete VAL_[k]; UPROPS_ = null; VIEW_MEMO_ = null; BOOK_ = null;';
+  const api = {};
+  Object.keys(g.__api).forEach(k => {
+    const fn = g.__api[k];
+    api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections)/.test(k) ? (...args) => { vm.runInContext(fresh, g); return fn(...args); } : fn;
+  });
+  return { api, ss, state, cacheStore, books, scriptProps };
 }
 
 module.exports = { makeEnv, assert, OPS };

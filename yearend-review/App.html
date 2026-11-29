@@ -1519,7 +1519,7 @@
     // 화면에 바로 반영
     const before = Object.assign({}, p);
     // 고치기 전에 보던 값: 그 사이 다른 사람이 같은 칸을 고쳤는지 서버가 확인한다
-    const base = { __name: before.name };
+    const base = { __name: before.name, __row: before.row };
     Object.keys(patch).forEach(k => { base[k] = before[k]; });
     Object.assign(p, patch);
     if (patch.empNo !== undefined) p.id = patch.empNo || before.id;
@@ -1552,7 +1552,7 @@
     D.logs.unshift(tmp);
     drawLogs();
     $('#logBody').value = '';
-    saveInBackground('apiAddLog', [p.id, kind, body], {
+    saveInBackground('apiAddLog', [p.id, kind, body, p.row], {
       ok: '응대기록을 남겼습니다.',
       done: drawLogs,
       undo: () => { D.logs = D.logs.filter(l => l !== tmp); drawLogs(); if ($('#logBody') && curPerson === p) $('#logBody').value = body; },

@@ -222,6 +222,22 @@ function book_() {
   return BOOK_ || (BOOK_ = SpreadsheetApp.getActive());
 }
 
+/* ---------- 사용자별 설정 (보는 연도·읽음 표시 등) — 한 번의 실행에서 한 번만 읽는다 ---------- */
+let UPROPS_ = null;
+function userProp_(key) {
+  if (!UPROPS_) UPROPS_ = PropertiesService.getUserProperties().getProperties();
+  return UPROPS_[key] || null;
+}
+function setUserProp_(key, value) {
+  PropertiesService.getUserProperties().setProperty(key, value);
+  if (UPROPS_) UPROPS_[key] = value;
+}
+
+/** 자주 쓰는 공통 캐시(설정·소유자·메뉴 권한)를 한 번에 읽어 둔다 */
+function begin_() {
+  warmCache_([CK.ctx, CK.owner, 'menus']);
+}
+
 /* ---------- 잠금 ---------- */
 
 const LOCK_BUSY_MSG = '다른 담당자의 저장이 몰려 있습니다. 잠시 후 다시 저장해 주세요.';
@@ -274,7 +290,7 @@ function viewYear_() {
   const base = peekCache_(CK.ctx);
   const baseYear = baseYear_();
   const years = yearsWith_(base ? base.years : findYears_(), baseYear);
-  let y = String(PropertiesService.getUserProperties().getProperty('VIEW_YEAR') || baseYear);
+  let y = String(userProp_('VIEW_YEAR') || baseYear);
   if (years.indexOf(y) < 0) y = baseYear;
   VIEW_MEMO_ = { email: email, year: y };
   return y;

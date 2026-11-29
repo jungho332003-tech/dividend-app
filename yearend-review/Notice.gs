@@ -165,7 +165,7 @@ function apiAddNoticeComment(id, body) {
 
 function getReads_() {
   try {
-    return JSON.parse(PropertiesService.getUserProperties().getProperty('READ_NOTICES') || '[]');
+    return JSON.parse(userProp_('READ_NOTICES') || '[]');
   } catch (e) {
     return [];
   }
@@ -174,7 +174,7 @@ function getReads_() {
 function markRead_(id) {
   const list = getReads_().filter(x => x !== String(id));
   list.push(String(id));
-  PropertiesService.getUserProperties().setProperty('READ_NOTICES', JSON.stringify(list.slice(-500)));
+  setUserProp_('READ_NOTICES', JSON.stringify(list.slice(-500)));
   return list;
 }
 
@@ -184,6 +184,6 @@ function apiMarkRead(id) {
 
 function apiMarkUnread(id) {
   const list = getReads_().filter(x => x !== String(id));
-  PropertiesService.getUserProperties().setProperty('READ_NOTICES', JSON.stringify(list));
+  setUserProp_('READ_NOTICES', JSON.stringify(list));
   return { reads: list };
 }

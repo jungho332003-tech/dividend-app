@@ -26,14 +26,12 @@ function doGet() {
 }
 
 /* ---------- 캐시 ----------
- * 화면을 열 때마다 시트 전체를 다시 읽지 않도록 60초간 캐시한다 (담당자 전체가 공유).
- * 웹앱에서 저장하면 해당 부분 캐시를 바로 갱신하고, 시트를 직접 고친 내용은 최대 60초 뒤 반영된다.
- *
- * 여러 사람이 동시에 쓸 때 꼬이지 않게:
- *  - 저장할 때마다 그 부분의 "버전"을 바꾼다. 시트를 읽어 캐시를 만드는 동안 누가 저장했으면
- *    그 캐시는 버린다 (저장 전 내용으로 덮어쓰지 않게).
- *  - 캐시 한 칸은 100KB까지라 바이트 기준으로 나눠 저장한다 (한글은 한 글자가 3바이트).
- *  - 대상자 목록은 열 이름을 반복하지 않는 배열로 줄여 저장·전송한다 (2천 명 기준 절반 이하).
+ * 시트 전체를 매번 읽지 않도록 60초간 캐시한다 (담당자 전체가 공유). 시트를 직접 고친 내용은 최대 60초 뒤 보인다.
+ *  - 한 번의 실행 안에서는 여러 키를 한꺼번에 읽어 두고(warmCache_) 같은 값을 다시 묻지 않는다.
+ *  - 저장할 때마다 그 부분의 "버전"을 바꾼다. 시트를 읽어 캐시를 만드는 사이 저장이 있었으면 그 캐시는 버린다.
+ *  - 캐시 한 칸은 100KB까지라 바이트 기준으로 나눠 저장한다 (한글은 3바이트).
+ *  - 대상자·응대기록처럼 큰 목록은 저장할 때 목록을 다시 쓰지 않고 "변경분"만 따로 적는다.
+ *    목록 머리(CHUNKS:n|변경분id)와 변경분 id가 맞을 때만 합쳐 쓰고, 어긋나면 시트에서 새로 읽는다.
  */
 
 const CACHE_TTL = 60;
@@ -53,9 +51,8 @@ const CK = {
 
 /* 대상자 목록 압축: { k: [열 키…], r: [[행, 최종수정, 수정자, 값…]] } — 빈 칸·체크 안 됨은 0, 체크는 1 */
 function encodePeople_(list) {
-  const keys = COLS.map(c => c.k);
   return {
-    k: keys,
+    k: COLS.map(c => c.k),
     r: list.map(p => {
       const r = [p.row || 0, p.updated || 0, p.editor || 0];
       COLS.forEach(c => { const v = p[c.k]; r.push(c.t === 'bool' ? (v ? 1 : 0) : (v === '' || v == null ? 0 : v)); });
@@ -75,8 +72,22 @@ function decodePeople_(obj) {
   });
 }
 
+const kind_ = key => String(key).split(':')[0];
 const CODECS_ = { people: { enc: encodePeople_, dec: decodePeople_ } };
-const codec_ = key => CODECS_[String(key).split(':')[0]];
+// 변경분 합치기: 대상자는 { set: {id: 사람|null} }, 응대기록은 { add: [새 기록…] }
+const DELTAS_ = {
+  people: (list, d) => {
+    const at = {};
+    list.forEach((p, i) => { at[p.id] = i; });
+    Object.keys(d.set || {}).forEach(id => {
+      const p = d.set[id];
+      if (at[id] != null) list[at[id]] = p; else if (p) list.push(p);
+    });
+    return list.filter(Boolean);
+  },
+  logs: (list, d) => (d.add || []).concat(list),
+};
+const HEAD_RE = /^CHUNKS:(\d+)(?:\|(.+))?$/;
 
 /** 문자열을 UTF-8 바이트 기준으로 자른다 */
 function splitBytes_(s, max) {
@@ -92,32 +103,72 @@ function splitBytes_(s, max) {
   return parts;
 }
 
+// 이번 실행에서 읽은 캐시: RAW_ = 캐시에 든 문자열(없으면 null), VAL_ = 풀어 쓴 값
+const RAW_ = {};
+const VAL_ = {};
+const cacheSvc_ = () => CacheService.getDocumentCache();
+
+function fetchRaw_(keys) {
+  let got = {};
+  try { got = cacheSvc_().getAll(keys); } catch (e) { /* 캐시 오류는 없는 것으로 본다 */ }
+  keys.forEach(k => { RAW_[k] = got[k] == null ? null : got[k]; });
+}
+
+/** 여러 키를 한꺼번에 읽어 둔다 (머리 → 조각·변경분, 많아야 두 번) */
+function warmCache_(keys) {
+  const first = keys.filter(k => !(k in RAW_));
+  if (first.length) fetchRaw_(first);
+  const more = [];
+  keys.forEach(k => {
+    const m = HEAD_RE.exec(RAW_[k] || '');
+    if (!m) return;
+    for (let i = 0; i < Number(m[1]); i++) more.push(`${k}#${i}`);
+    if (m[2]) more.push('d:' + k);
+  });
+  const second = more.filter(k => !(k in RAW_));
+  if (second.length) fetchRaw_(second);
+}
+
 /** 캐시에 있으면 값, 없으면 null (새로 만들지 않는다) */
 function peekCache_(key) {
+  if (key in VAL_) return VAL_[key];
+  warmCache_([key]);
+  let value = null;
   try {
-    const cache = CacheService.getDocumentCache();
-    const hit = cache.get(key);
-    let value = null;
-    if (hit && hit.indexOf('CHUNKS:') === 0) {
-      const n = Number(hit.slice(7));
-      const keys = Array.from({ length: n }, (_, i) => `${key}#${i}`);
-      const parts = cache.getAll(keys);
-      if (keys.every(k => parts[k] != null)) value = JSON.parse(keys.map(k => parts[k]).join(''));
+    const hit = RAW_[key];
+    const m = HEAD_RE.exec(hit || '');
+    if (m) {
+      const parts = [];
+      for (let i = 0; i < Number(m[1]); i++) parts.push(RAW_[`${key}#${i}`]);
+      if (parts.every(x => x != null)) value = JSON.parse(parts.join(''));
     } else if (hit) {
       value = JSON.parse(hit);
     }
-    const cd = codec_(key);
-    return value !== null && cd ? cd.dec(value) : value;
-  } catch (e) { /* 캐시 오류는 없는 것으로 본다 */ }
-  return null;
+    const cd = CODECS_[kind_(key)];
+    if (value !== null && cd) value = cd.dec(value);
+    if (value !== null && m && m[2]) {
+      const d = RAW_['d:' + key] ? JSON.parse(RAW_['d:' + key]) : null;
+      value = d && d.id === m[2] ? DELTAS_[kind_(key)](value, d) : null; // 변경분이 사라졌으면 새로 읽는다
+    }
+  } catch (e) { value = null; }
+  VAL_[key] = value;
+  return value;
 }
 
-/** 저장(쓰기) 버전: 쓸 때마다 새 값. 캐시를 만드는 동안 바뀌었는지 확인하는 데 쓴다 */
-function verOf_(key) {
-  try { return CacheService.getDocumentCache().get('v:' + key) || ''; } catch (e) { return ''; }
+function forget_(key) {
+  delete VAL_[key];
+  Object.keys(RAW_).forEach(k => { if (k === key || k === 'd:' + key || k.indexOf(key + '#') === 0) delete RAW_[k]; });
+}
+
+/** 저장(쓰기) 버전: 쓸 때마다 새 값. fresh면 캐시에서 다시 읽는다 (캐시를 만드는 사이 바뀌었는지 확인용) */
+function verOf_(key, fresh) {
+  const k = 'v:' + key;
+  if (fresh || !(k in RAW_)) fetchRaw_([k]);
+  return RAW_[k] || '';
 }
 function bumpVer_(key) {
-  try { CacheService.getDocumentCache().put('v:' + key, Utilities.getUuid(), 21600); } catch (e) { /* 캐시 없음 */ }
+  const v = Utilities.getUuid();
+  try { cacheSvc_().put('v:' + key, v, 21600); RAW_['v:' + key] = v; } catch (e) { /* 캐시 없음 */ }
 }
 
 function cached_(key, build, ttl) {
@@ -127,25 +178,27 @@ function cached_(key, build, ttl) {
   const value = build();
   putCache_(key, value, ttl);
   // 읽는 동안 누가 저장했으면 방금 넣은 (저장 전) 캐시는 버린다
-  if (verOf_(key) !== v0) removeCache_(key);
+  if (verOf_(key, true) !== v0) removeCache_(key);
   return value;
 }
 
 function putCache_(key, value, ttl) {
+  forget_(key);
   try {
-    const cache = CacheService.getDocumentCache();
-    const cd = codec_(key);
+    const cd = CODECS_[kind_(key)];
     const s = JSON.stringify(cd ? cd.enc(value) : value);
     const parts = splitBytes_(s, CHUNK_BYTES);
-    if (parts.length === 1) {
-      cache.put(key, s, ttl || CACHE_TTL);
-      return true;
+    // 변경분을 붙일 수 있는 목록은 한 조각이어도 머리를 따로 둔다
+    if (parts.length === 1 && !DELTAS_[kind_(key)]) {
+      cacheSvc_().put(key, s, ttl || CACHE_TTL);
+    } else {
+      if (parts.length > MAX_CHUNKS) return false; // 너무 크면 캐시하지 않는다
+      const map = {};
+      parts.forEach((x, i) => { map[`${key}#${i}`] = x; });
+      map[key] = 'CHUNKS:' + parts.length;
+      cacheSvc_().putAll(map, ttl || CACHE_TTL);
     }
-    if (parts.length > MAX_CHUNKS) return false; // 너무 크면 캐시하지 않는다
-    const map = {};
-    parts.forEach((x, i) => { map[`${key}#${i}`] = x; });
-    cache.putAll(map, ttl || CACHE_TTL);
-    cache.put(key, 'CHUNKS:' + parts.length, ttl || CACHE_TTL);
+    VAL_[key] = value;
     return true;
   } catch (e) { return false; /* 캐시할 수 없으면 건너뛴다 */ }
 }
@@ -162,8 +215,32 @@ function patchCache_(key, fn) {
   if (!putCache_(key, list)) removeCache_(key);
 }
 
+/**
+ * 큰 목록(대상자·응대기록)은 다시 쓰지 않고 변경분만 적는다. 문서 잠금 안에서 부른다.
+ * add(d): 변경분 객체를 고친다. 목록 캐시가 없으면 아무것도 하지 않는다.
+ */
+function patchDelta_(key, add) {
+  bumpVer_(key);
+  fetchRaw_([key, 'd:' + key]); // 잠금 안에서 새로 읽는다
+  const m = HEAD_RE.exec(RAW_[key] || '');
+  if (!m) return;
+  let d = {};
+  if (m[2]) {
+    try { d = JSON.parse(RAW_['d:' + key]); } catch (e) { d = null; }
+    if (!d || d.id !== m[2]) return removeCache_(key); // 변경분이 사라졌으면 목록을 버린다
+  }
+  add(d);
+  d.id = Utilities.getUuid();
+  const map = {};
+  map['d:' + key] = JSON.stringify(d);
+  map[key] = `CHUNKS:${m[1]}|${d.id}`;
+  try { cacheSvc_().putAll(map, CACHE_TTL); } catch (e) { removeCache_(key); }
+  forget_(key);
+}
+
 function removeCache_(key) {
-  try { CacheService.getDocumentCache().remove(key); } catch (e) { /* 캐시 없음 */ }
+  forget_(key);
+  try { cacheSvc_().remove(key); } catch (e) { /* 캐시 없음 */ }
 }
 
 function dropCache_(key) {
@@ -176,8 +253,12 @@ function clearCaches_() {
     const keys = [CK.ctx, 'menus', 'access'];
     const years = yearsWith_(findYears_(), baseYear_());
     years.forEach(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].forEach(k => keys.push(`${k}:${y}`)));
-    CacheService.getDocumentCache().removeAll(keys);
+    cacheSvc_().removeAll(keys);
   } catch (e) { /* 캐시 없음 */ }
+  // 이번 실행에서 읽어 둔 값도 비운다 (설정·연도를 바꾼 뒤 같은 실행에서 다시 읽을 때)
+  Object.keys(VAL_).forEach(k => delete VAL_[k]);
+  Object.keys(RAW_).forEach(k => delete RAW_[k]);
+  VIEW_MEMO_ = null;
 }
 
 const READERS = { people: readPeople_, logs: readLogs_, notices: readNotices_, rules: readRules_, files: readFiles_, events: readEvents_ };
@@ -189,7 +270,7 @@ function refreshPart_(part) {
   const v0 = verOf_(key);
   const value = READERS[part](book_());
   putCache_(key, value);
-  if (verOf_(key) !== v0) removeCache_(key); // 읽는 사이 다른 저장이 있었으면 캐시는 버린다
+  if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 다른 저장이 있었으면 캐시는 버린다
   const out = {};
   out[part] = forMe_(part, value, currentMember_(getContext().members));
   return out;
@@ -258,30 +339,33 @@ function partsFor_(me) {
 /** 버전은 자료를 읽기 전에 잰다 (읽는 사이 저장이 있으면 다음 번에 다시 받게) */
 function stampOf_(year) {
   const keys = POLL_PARTS_.map(p => `v:${p}:${year}`);
-  let got = {};
-  try { got = CacheService.getDocumentCache().getAll(keys); } catch (e) { /* 캐시 없음 */ }
+  warmCache_(keys);
   const out = { year: year };
-  POLL_PARTS_.forEach((p, i) => { out[p] = got[keys[i]] || ''; });
+  POLL_PARTS_.forEach((p, i) => { out[p] = RAW_[keys[i]] || ''; });
   return out;
 }
 
 function apiPoll(stamp) {
+  begin_();
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   const want = partsFor_(me);
   const now = stampOf_(ctx.year);
   const out = { stamp: now, year: ctx.year };
   if (!stamp || stamp.year !== ctx.year) return out; // 다른 연도를 보고 있으면 화면이 알아서 다시 불러온다
-  POLL_PARTS_.forEach(part => {
-    if (!want[part] || stamp[part] === now[part]) return;
-    out[part] = forMe_(part, cached_(CK[part], () => READERS[part](ctx.ss)), me);
-  });
+  const parts = POLL_PARTS_.filter(part => want[part] && stamp[part] !== now[part]);
+  // 응대기록·첨부는 열람 범위를 거르느라 대상자 목록도 쓴다
+  warmCache_(parts.concat(parts.some(p => p === 'logs' || p === 'files') ? ['people'] : []).map(part => CK[part]));
+  parts.forEach(part => { out[part] = forMe_(part, cached_(CK[part], () => READERS[part](ctx.ss)), me); });
   return out;
 }
 
 /** 화면 전체 데이터. 권한 없는 메뉴의 데이터는 아예 보내지 않는다 */
 function apiBootstrap() {
+  begin_();
   const ctx = getContext();
+  // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
+  warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));
   const ss = ctx.ss;
   const me = currentMember_(ctx.members);
   const can = k => me.menus.indexOf(k) >= 0;
@@ -320,7 +404,7 @@ function apiSetYear(year) {
   const ctx = getContext();
   const y = String(year || '');
   if (ctx.years.indexOf(y) < 0) throw new Error(`${y}년 자료가 없습니다.`);
-  PropertiesService.getUserProperties().setProperty('VIEW_YEAR', y);
+  setUserProp_('VIEW_YEAR', y);
   VIEW_MEMO_ = null;
   return apiBootstrap();
 }

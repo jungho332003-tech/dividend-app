@@ -319,7 +319,7 @@ function apiStartYear(opts) {
   }
   clearCaches_();
   // 시작한 관리자는 바로 새 연도를 보게 한다
-  PropertiesService.getUserProperties().setProperty('VIEW_YEAR', year);
+  setUserProp_('VIEW_YEAR', year);
   VIEW_MEMO_ = null;
   return { carried: carried, copied: copied, data: adminData_(getContext(), true) };
 }

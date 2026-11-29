@@ -116,13 +116,22 @@ function readLogs_(ss) {
  * id로 대상자 행을 찾아 그 행 값을 함께 돌려준다.
  * 캐시에 있는 행 번호부터 확인하고(읽기 1번), 맞지 않으면 사원번호 열에서 찾는다.
  */
-function readPersonRow_(sh, map, id) {
+/** 제목 행 한 번 읽기: { width, map } */
+function headerOf_(sh) {
   const width = sh.getLastColumn();
-  const hit = (peekCache_(CK.people) || []).find(p => p.id === id);
-  if (hit && hit.row >= 2) {
-    const values = sh.getRange(hit.row, 1, 1, width).getValues()[0];
+  return { width: width, map: width ? colMapFrom_(sh.getRange(1, 1, 1, width).getValues()[0]) : {} };
+}
+
+/**
+ * 대상자 행 읽기. hint = 화면이 알고 있는 행 번호: 그 행의 사원번호가 맞으면 바로 쓰고, 아니면(행이 밀림) 찾는다.
+ */
+function readPersonRow_(sh, map, id, hint, width) {
+  width = width || sh.getLastColumn();
+  const at = Number(hint) || 0;
+  if (at >= 2) {
+    const values = sh.getRange(at, 1, 1, width).getValues()[0];
     const emp = map.empNo ? cellText_(values[map.empNo - 1]) : '';
-    if ((emp || 'r' + hit.row) === id) return { row: hit.row, values: values };
+    if ((emp || 'r' + at) === id) return { row: at, values: values };
   }
   const row = findPersonRow_(sh, map, id);
   return row < 0 ? null : { row: row, values: sh.getRange(row, 1, 1, width).getValues()[0] };
@@ -181,6 +190,7 @@ function readEditLock_(id) {
 
 /** 잠그기(이미 내 잠금이면 연장). 다른 사람이 수정 중이면 { lockedBy, since } */
 function apiLockPerson(id, force) {
+  begin_();
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireMenu_(me, 'review');
@@ -197,6 +207,7 @@ function apiLockPerson(id, force) {
 
 /** 내 잠금이면 푼다 */
 function apiUnlockPerson(id) {
+  begin_();
   const me = currentMember_(getContext().members);
   id = String(id);
   const cur = readEditLock_(id);
@@ -210,6 +221,7 @@ function apiUnlockPerson(id) {
  *   그 사이 다른 사람이 같은 칸을 먼저 고쳤으면 아무것도 쓰지 않고 { conflicts, personPatch(지금 값) }을 돌려준다.
  */
 function apiSavePerson(id, patch, base) {
+  begin_();
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireOpen_(ctx, me);
@@ -219,8 +231,8 @@ function apiSavePerson(id, patch, base) {
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   try {
     const sh = peopleSheetOrThrow_(ctx.ss);
-    const map = colMap_(sh);
-    const found = readPersonRow_(sh, map, String(id));
+    const head = headerOf_(sh), map = head.map;
+    const found = readPersonRow_(sh, map, String(id), base && base.__row, head.width);
     if (!found) throw new Error('대상자를 찾을 수 없습니다. 시트에서 사원번호가 바뀌었을 수 있으니 새로고침해 주세요.');
     const { row, values } = found;
     const cur = rowToPerson_(values, map, row);
@@ -259,9 +271,10 @@ function apiSavePerson(id, patch, base) {
 
     // 다시 읽지 않고 저장한 값으로 결과를 만들고, 캐시의 그 사람만 바꾼다
     const saved = rowToPerson_(values, map, row);
-    patchCache_(CK.people, list => {
-      const i = list.findIndex(p => p.id === String(id));
-      if (i >= 0) list[i] = saved; else list.push(saved);
+    patchDelta_(CK.people, d => {
+      d.set = d.set || {};
+      if (saved.id !== String(id)) d.set[String(id)] = null; // 사원번호를 바꾼 경우 예전 id는 지운다
+      d.set[saved.id] = saved;
     });
     // 저장이 끝났으니 내 수정 잠금을 푼다 (화면은 저장을 누르며 이미 닫혔다)
     if (held) { try { CacheService.getDocumentCache().remove(editKey_(String(id))); } catch (e) { /* 캐시 없음 */ } }
@@ -462,7 +475,8 @@ function apiAssignPeople(ids, patch) {
 }
 
 /** 응대기록 추가: 누구든 응대한 사람이 남긴다 */
-function apiAddLog(id, kind, body) {
+function apiAddLog(id, kind, body, row) {
+  begin_();
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireOpen_(ctx, me);
@@ -471,8 +485,8 @@ function apiAddLog(id, kind, body) {
   const text = String(body || '').trim();
   if (!text) throw new Error('응대 내용을 입력해 주세요.');
   const sh = peopleSheetOrThrow_(ctx.ss);
-  const map = colMap_(sh);
-  const found = readPersonRow_(sh, map, String(id));
+  const head = headerOf_(sh), map = head.map;
+  const found = readPersonRow_(sh, map, String(id), row, head.width);
   if (!found) throw new Error('대상자를 찾을 수 없습니다.');
   const p = rowToPerson_(found.values, map, found.row);
   if (!canSee_(me, p)) throw new Error('열람 범위 밖의 대상자입니다.');
@@ -482,7 +496,7 @@ function apiAddLog(id, kind, body) {
   // 기록과 캐시 갱신을 한 번에: 시트 전체를 다시 읽지 않고 캐시 맨 앞에 넣는다 (동시에 남긴 기록이 빠지지 않게 잠금 안에서)
   withLock_(() => {
     yearSheet_(ctx.ss, SHEET.LOGS).appendRow([now, p.empNo, p.name, me.name || me.email, k, text]);
-    patchCache_(CK.logs, list => { list.unshift(entry); });
+    patchDelta_(CK.logs, d => { d.add = [entry].concat(d.add || []); });
   });
   return { logAdded: entry };
 }

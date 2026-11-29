@@ -535,6 +535,29 @@ function withDefaults(api) {
     assert.strictEqual(api.apiPoll({ year: '1999' }).people, undefined, '다른 연도 기준이면 보내지 않음');
   });
 
+  ok('변경분 캐시가 사라지거나 목록 조각이 만료돼도 예전 값을 보이지 않는다', () => {
+    as('u0@x.com');
+    api.apiBootstrap(); // 목록 캐시 만들기
+    api.apiSavePerson('30020', { note1: '변경분 시험' }, { __name: '직원20', __row: 22, note1: note });
+    assert(String(cacheStore[key]).includes('|'), '목록 머리에 변경분 표시');
+    delete cacheStore['d:' + key]; // 변경분만 사라짐
+    assert.strictEqual(api.apiBootstrap().people.find(p => p.id === '30020').note1, '변경분 시험', '시트에서 다시 읽음');
+    as('u1@x.com');
+    api.apiSavePerson('30021', { note1: '조각 만료' }, { __name: '직원21', __row: 23, note1: note });
+    delete cacheStore[key + '#0']; // 조각만 만료
+    assert.strictEqual(api.apiBootstrap().people.find(p => p.id === '30021').note1, '조각 만료');
+  });
+
+  ok('화면이 알려준 행 번호가 틀려도(행이 밀림) 맞는 사람에게 저장한다', () => {
+    as('u0@x.com');
+    const r = api.apiSavePerson('30030', { note1: '행 확인' }, { __name: '직원30', __row: 5, note1: note }); // 5행은 다른 사람
+    assert.strictEqual(r.personPatch.empNo, '30030'); assert.strictEqual(r.personPatch.note1, '행 확인');
+    const other = api.apiBootstrap().people.find(p => p.row === 5);
+    assert.notStrictEqual(other.note1, '행 확인', '5행 사람은 그대로');
+    api.apiAddLog('30030', '전화', '행 힌트 틀림', 7);
+    assert(api.apiBootstrap().logs.some(l => l.empNo === '30030' && l.body === '행 힌트 틀림'));
+  });
+
   ok('응대기록을 연달아 남겨도 캐시에서 빠지지 않는다', () => {
     as('u0@x.com'); api.apiBootstrap();
     for (let i = 0; i < 20; i++) { as(`u${i % 5}@x.com`); api.apiAddLog(String(30000 + (i % 5)), '전화', '연속 ' + i); }
