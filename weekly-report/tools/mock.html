@@ -1,0 +1,679 @@
+<script>
+/* 예시 화면 전용 가짜 서버 (실제 웹앱에서는 Apps Script가 대신한다) */
+window.MockApi = (function () {
+  const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  const pad = n => String(n).padStart(2, '0');
+  const F = (name, size) => ({ id: 'demo-' + name, name, url: '#demo-file', size, mime: '' });
+  let upSeq = 0;
+  const fmtDue = iso => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} (${DAYS[d.getDay()]})`; };
+  const item = ([task, due, imp]) => /^\d{4}-/.test(due) ? { task, due: fmtDue(due), dueIso: due, imp: !!imp } : { task, due: due || '', dueIso: '', imp: !!imp };
+  const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+  const people = [
+    { name: '오세진', email: 'sejin.oh@example.com', role: '팀장', write: false, admin: true },
+    { name: '김민지', email: 'minji.kim@example.com', role: '팀원', write: true, budget: true, notify: 'minji.kim@company.co.kr' },
+    { name: '이준호', email: 'junho.lee@example.com', role: '팀원', write: true },
+    { name: '박서연', email: 'seoyeon.park@example.com', role: '팀원', write: true },
+    { name: '최도윤', email: 'doyoon.choi@example.com', role: '팀원', write: true },
+    { name: '정하은', email: 'haeun.jung@example.com', role: '팀원', write: true, recruit: true, notify: 'haeun.jung@company.co.kr' },
+    { name: '강지훈', email: 'jihoon.kang@example.com', role: '팀원', write: true },
+    { name: '윤수아', email: 'sua.yoon@example.com', role: '팀원', write: true },
+    { name: '한태오', email: 'taeo.han@example.com', role: '팀원', write: true },
+    { name: '서지우', email: 'jiwoo.seo@example.com', role: '팀원', write: true },
+    { name: '임채원', email: 'chaewon.lim@example.com', role: '팀원', write: true },
+    { name: '문준서', email: 'junseo.moon@example.com', role: '팀원', write: true },
+  ];
+  let me = 'minji.kim@example.com';
+
+  // 인사현황 (금주/차주)
+  const HR_CATS = ['입사', '휴직', '복직', '퇴사', '인터뷰', '기타'];
+  const DK = ['일', '월', '화', '수', '목', '금', '토'];
+  const hrWhen = (s, e) => {
+    if (!s) return '';
+    const d = new Date(s + 'T00:00:00'), md = x => `${x.getMonth() + 1}/${x.getDate()}(${DK[x.getDay()]})`;
+    if (!e || e === s) return md(d);
+    const f = new Date(e + 'T00:00:00');
+    return `${md(d)}~${f.getMonth() === d.getMonth() ? `${f.getDate()}(${DK[f.getDay()]})` : md(f)}`;
+  };
+  const memoStore = { 'minji.kim@example.com': { '2026-09-29': '면접 후 평가표 취합\n채용 공고 수정 요청 확인', '2026-09-25': '추석 선물 발송 누락자 확인', '2026-09-22': '3분기 교육비 정산 서류 재무팀 전달\n연말정산 일정 공지 초안', '2026-08-14': '하계휴가 복귀자 면담', '2025-12-30': '연말 결산 자료 백업' } };
+
+  // 회의록 (예시)
+  const I = (cat, sub, content, owner, due, status) => ({ cat, sub, content, owner, due, status });
+  const minutes = [{ id: '1', date: '2026-09-28', time: '13:30~', place: '10층 1번 회의실', attendees: '오세진, 김민지, 이준호, 박서연, 최도윤, 정하은',
+    vision: '인사팀의 방향성\n- 내부 : 팀원&업무를 연결하고, 연결을 통해 확장하며, 함께 성장하는 인사팀\n- 외부 : 조직과 사람을 연결하고, 가능성을 확장하며, 함께 성장을 만들어가는 인사팀',
+    editor: '김민지', updated: '2026-09-28 15:10',
+    items: [
+      I('공유사항 / Next Step', '사업계획', '27년 인건비 계획 수립', '', '-', '진행중'),
+      I('공유사항 / Next Step', '사업계획', '27년 인사팀 사업계획 예산', '', '09/30 (수)', '진행중'),
+      I('공유사항 / Next Step', '사업계획', '생산성 분석', '', '-', '진행중'),
+      I('공유사항 / Next Step', '평가/보상', '26년 상반기 임원 KPI 지급', '', '10/08 (목)', '완료'),
+      I('공유사항 / Next Step', '평가/보상', '26년 하반기 KPI 목표 설정', '', '10/02 (금)', '진행중'),
+      I('공유사항 / Next Step', '승진', '임원 승진 대상 그룹 회신', '', 'CVO보고후', '진행중'),
+      I('공유사항 / Next Step', '채용', '매일 아침 공채 지원자 현황 보고', '', '10/14 (수)', '완료'),
+      I('공유사항 / Next Step', '채용', 'scoring 및 자소서 심사 가이드 작성', '', '10/12 (월)', '진행중'),
+      I('공유사항 / Next Step', '인사관리', 'SC업무개편 및 컴플라이언스 강화', '', '10/07 (수)', '완료'),
+      I('공유사항 / Next Step', '인사관리', '안전/보건관리자 수당인상 기안/적용', '', '10/15 (목)', '진행중'),
+      I('공유사항 / Next Step', '인사관리', '지점장 직책생성 / 수당 50만원 반영', '', '10/16 (금)', '진행예정'),
+      I('공유사항 / Next Step', '노사', '직장내 괴롭힘 (DD판매) 진행', '', '-', '진행중'),
+      I('공유사항 / Next Step', '노사', '노동청 보고자료 보완', '', '10/08 (목)', '완료'),
+      I('일가정양립 법 개정', '', '일가정양립 변경제도 공지', '', 'ERP수정후', '진행중'),
+      I('일가정양립 법 개정', '', '4시간 근로시 휴게 면제 신청 관련 워크스캔 변경', '', '12/10 (목)', '진행중'),
+      I('신 ERP 관련', '', '경조휴가 일/공휴일 제한 미적용', '', '지속', '진행중'),
+      I('신 ERP 관련', '', '검증/개선', '인사팀', '지속', '진행중'),
+      I('기타', '', '', '인사팀', '11/30 (월)', '진행중'),
+    ] }];
+  let minSeq = 1;
+  let hrSeq = 20;
+  function hrCal(x) {
+    if (x.category === '인터뷰') { const k = events.findIndex(e => e.hrId === x.id); if (k >= 0) events.splice(k, 1); return; } // 인터뷰는 채용 캘린더에만
+    const d = new Date(+x.start.slice(0, 4), +x.start.slice(5, 7) - 1, +(x.end || x.start).slice(8, 10) + 1);
+    const end = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ev = events.find(e => e.hrId === x.id) || (events.push({ hrId: x.id, id: 'hr' + x.id, kind: 'event', location: '', allDay: true }), events[events.length - 1]);
+    Object.assign(ev, { title: `${x.category}] ${x.target}`, start: x.start, end: end, desc: x.memo || '' });
+  }
+  const hr = [
+    { id: '1', week: 'this', author: '김민지', category: '입사', target: '신유진(재무팀) 경력 입사', start: '2026-09-28', end: '', memo: '' },
+    { id: '2', week: 'next', author: '김민지', category: '입사', target: '홍지수(영업1팀) 신입 입사', start: '2026-10-07', end: '', memo: '10/7(수) 입사자 간략 OJT 진행' },
+    { id: '3', week: 'next', author: '이준호', category: '입사', target: '배성민(개발팀) 경력 입사', start: '2026-10-07', end: '', memo: '' },
+    { id: '4', week: 'this', author: '박서연', category: '휴직', target: '문지영(마케팅팀) 육아휴직', start: '2026-09-30', end: '', memo: '' },
+    { id: '5', week: 'this', author: '박서연', category: '휴직', target: '서동현(물류팀) 질병휴직', start: '2026-09-30', end: '', memo: '' },
+    { id: '6', week: 'this', author: '박서연', category: '복직', target: '임채원(총무팀) 육아휴직 복직', start: '2026-10-02', end: '', memo: '' },
+    { id: '7', week: 'next', author: '박서연', category: '복직', target: '조민혁(생산팀) 복직 발령', start: '2026-10-06', end: '', memo: '' },
+    { id: '8', week: 'this', author: '최도윤', category: '퇴사', target: '노승우(영업2팀) 자진퇴사', start: '2026-09-30', end: '', memo: '' },
+    { id: '9', week: 'this', author: '정하은', category: '인터뷰', target: '재무팀 경력직 1차 면접 (3명)', start: '2026-09-28', end: '', memo: '' },
+    { id: '10', week: 'this', author: '정하은', category: '인터뷰', target: '영업1팀 신입 2차 면접 (2명)', start: '2026-09-28', end: '', memo: '' },
+    { id: '11', week: 'this', author: '강지훈', category: '인터뷰', target: '개발팀 경력직 처우 협의', start: '2026-09-28', end: '', memo: '' },
+    { id: '12', week: 'this', author: '정하은', category: '인터뷰', target: '퇴사자 면담 (노승우)', start: '2026-10-01', end: '', memo: '' },
+    { id: '13', week: 'this', author: '한태오', category: '기타', target: '4분기 승진대상자 명단 확정', start: '2026-10-01', end: '', memo: '' },
+    { id: '14', week: 'next', author: '한태오', category: '기타', target: '신입사원 입문교육', start: '2026-10-06', end: '2026-10-14', memo: '' },
+    { id: '15', week: '', author: '김민지', category: '입사', target: '오하늘(재무팀) 경력 입사', start: '2026-10-19', end: '', memo: '10/19(월) 오리엔테이션' },
+    // 지난 내역 (예시)
+    { id: '16', week: '', author: '김민지', category: '입사', target: '강도윤(영업2팀) 신입 입사', start: '2026-09-01', end: '', memo: '9/1(화) 입문교육' },
+    { id: '17', week: '', author: '박서연', category: '퇴사', target: '윤재희(물류팀) 자진퇴사', start: '2026-09-11', end: '', memo: '' },
+    { id: '18', week: '', author: '박서연', category: '휴직', target: '최예린(재무팀) 출산휴가', start: '2026-09-14', end: '2026-12-13', memo: '' },
+    { id: '19', week: '', author: '정하은', category: '인터뷰', target: '총무팀 경력직 1차 면접 (2명)', start: '2026-09-17', end: '', memo: '본관 5층' },
+    { id: '20', week: '', author: '김민지', category: '입사', target: '한서준(개발팀) 경력 입사', start: '2026-08-17', end: '', memo: '' },
+    { id: '21', week: '', author: '박서연', category: '복직', target: '이수빈(생산팀) 육아휴직 복직', start: '2026-08-24', end: '', memo: '' },
+  ];
+  // 주차는 일자(시작일)로 정한다: 9/28~10/4 금주, 10/5~10/11 차주, 그 뒤는 이후 예정
+  const hrWeekOf = x => !x.start ? x.week : x.start < '2026-09-28' ? 'past' : x.start < '2026-10-05' ? 'this' : x.start < '2026-10-12' ? 'next' : 'later';
+  const hrMonLabel = iso => { const d = new Date(iso + 'T00:00:00'); const m = new Date(d); m.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${m.getMonth() + 1}월 ${Math.ceil(m.getDate() / 7)}주`; };
+  const hrOut = () => {
+    const pick = w => hr.filter(x => hrWeekOf(x) === w).map(x => Object.assign({}, x, { when: hrWhen(x.start, x.end), weekLabel: w === 'later' ? hrMonLabel(x.start) : '' }))
+      .sort((a, b) => (a.start || '9').localeCompare(b.start || '9') || a.id - b.id);
+    return { thisWeek: pick('this'), nextWeek: pick('next'), later: pick('later') };
+  };
+
+  const inputs = {
+    '김민지': { done: true, note: '',
+      thisWeek: [['9월 급여 마감 검토 및 이체 요청', '2026-09-28', true], ['4분기 경력직 채용 공고 운영', '지속'], ['근태 이상자 확인 및 소명 요청', '2026-10-01']],
+      nextWeek: [['연말정산 사전 안내문 작성', '2026-10-08'], ['4분기 경력직 채용 공고 운영', '지속'], ['10월 급여 변동사항 취합', '2026-10-08']],
+      comment: '연말정산 안내문은 작년에 문의 많았던 항목 위주로 부탁합니다.' },
+    '이준호': { done: true, note: '',
+      thisWeek: [['10월 신입사원 입문교육 준비', '2026-10-02'], ['교육훈련비 3분기 정산', '2026-09-30'], ['사내 강사 섭외', '지속']],
+      nextWeek: [['신입사원 입문교육 운영 (10/6~7)', '2026-10-07'], ['교육 만족도 설문 발송', '2026-10-08']], comment: '',
+      pre: { exists: true, note: '10/6~7 연수원 출장 (신입교육)', thisWeek: [['신입사원 입문교육 운영 (10/6~7)', '2026-10-07'], ['교육 만족도 설문 발송·결과 정리', '2026-10-08']], nextWeek: [['4분기 직무교육 수요조사', '2026-10-16'], ['사내 강사 섭외', '지속']] } },
+    '박서연': { done: true, note: '',
+      thisWeek: [['4대보험 취득·상실 신고', '2026-09-30'], ['퇴직자 2명 퇴직금 정산', '2026-10-01']],
+      nextWeek: [['9월 퇴사자 원천징수영수증 발급', '2026-10-08'], ['건강보험 보수총액 점검', '지속']], comment: '' },
+    '최도윤': { done: true, note: '',
+      thisWeek: [['추석 선물 추가 인원분 발송', '2026-09-28'], ['복리후생 포인트 4분기 지급', '2026-10-01'], ['사내 동호회 지원금 심사', '지속'], ['건강검진 미수검자 안내', '2026-10-02'], ['복지몰 계약 갱신 검토', '2026-10-02']],
+      nextWeek: [['사내 동호회 지원금 심사', '지속'], ['복지몰 신규 업체 비교표 작성', '2026-10-08']],
+      comment: '비교표에는 비용 외에 임직원 만족도 항목도 넣어주세요.' },
+    '정하은': { done: true, note: '10/6~7 신입교육 지원',
+      thisWeek: [['하반기 인사평가 일정 수립', '2026-10-02'], ['평가 시스템 계정 점검', '2026-10-01']],
+      nextWeek: [['평가 설명회 자료 작성', '2026-10-08'], ['팀장 대상 평가 가이드 배포', '2026-10-08']], comment: '' },
+    '강지훈': { done: false, note: '',
+      thisWeek: [['노사협의회 3분기 회의록 정리', '2026-09-30']],
+      nextWeek: [['노사협의회 4분기 안건 수렴', '지속']], comment: '' },
+    '윤수아': { done: true, note: '',
+      thisWeek: [['인사기록카드 현행화', '지속'], ['재직·경력증명서 발급 대응', '지속'], ['조직도 10월 개편 반영', '2026-10-02']],
+      nextWeek: [['인사기록카드 현행화', '지속'], ['재직·경력증명서 발급 대응', '지속']], comment: '' },
+    '한태오': { done: false, note: '10/1(목) 외부교육', thisWeek: [], nextWeek: [], comment: '' },
+    '서지우': { done: true, note: '10/2(금) 오후반차',
+      thisWeek: [['10월 채용 면접 일정 조율', '2026-10-01'], ['합격자 처우 협의', '2026-10-02']],
+      nextWeek: [['입사 서류 안내 발송', '2026-10-07']], comment: '' },
+    '임채원': { done: false, note: '',
+      thisWeek: [['급여 시스템 권한 점검', '2026-09-30'], ['연차 촉진 1차 안내', '2026-10-02']],
+      nextWeek: [['연차 사용계획서 취합', '2026-10-08']], comment: '' },
+    '문준서': { done: true, note: '9/30(수) 연차',
+      thisWeek: [['취업규칙 개정안 검토', '지속'], ['노무 자문 질의서 작성', '2026-10-01']],
+      nextWeek: [['취업규칙 개정안 검토', '지속']], comment: '' },
+  };
+
+  const accounts = [
+    { cost: '1100', code: '52100', name: '복리후생비', budget: 30000000 }, { cost: '1100', code: '52300', name: '채용비', budget: 8000000 },
+    { cost: '1100', code: '52400', name: '회의비', budget: 2400000 }, { cost: '1200', code: '52500', name: '교육훈련비', budget: 12000000 },
+    { cost: '1200', code: '52700', name: '행사비', budget: 5000000 }, { cost: '1200', code: '52600', name: '도서인쇄비', budget: 1200000 },
+  ];
+  const costList = [{ code: '1100', name: '인사팀' }, { code: '1200', name: '인재개발팀' }];
+  const acctList = accounts.map(a => ({ code: a.code, name: a.name }));
+  function budgetData() { return { accounts: accountRows(), costs: costList, acctList: acctList, requests: requests.slice().reverse().map(r => Object.assign({ files: [] }, r)) }; }
+  const codeOf = (cost, name) => (accounts.find(a => a.cost === cost && a.name === name) || {}).code || '';
+  const requests = [
+    { row: 2, id: 'BT-2026-001', date: '2026-08-12 10:21', month: '2026-08', req: '박서연', fromCost: '1200', from: '행사비', toCost: '1200', to: '교육훈련비', amount: 1500000, reason: '하반기 리더십 교육 대상자 증가 (18명 → 26명)' },
+    { row: 3, id: 'BT-2026-002', date: '2026-09-03 09:40', month: '2026-09', req: '이준호', fromCost: '1100', from: '회의비', toCost: '1100', to: '채용비', amount: 600000, reason: '경력 채용 면접자 교통비 지원' },
+    { row: 4, id: 'BT-2026-003', date: '2026-09-25 16:05', month: '2026-09', req: '최도윤', fromCost: '1200', from: '도서인쇄비', toCost: '1100', to: '복리후생비', amount: 300000, reason: '추석 선물 추가 인원분 (신규 입사자 6명)' },
+    { row: 5, id: 'BT-2026-004', date: '2026-09-26 11:12', month: '2026-10', req: '정하은', fromCost: '1200', from: '행사비', toCost: '1200', to: '교육훈련비', amount: 400000, reason: '10월 신입사원 입문교육 외부강사료' },
+    { row: 6, id: 'BT-2026-005', date: '2026-09-27 09:30', month: '2026-09', req: '윤수아', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '회의비', amount: 250000, reason: '노사협의회 회의 다과' },
+  ].map(r => Object.assign(r, { fromCode: codeOf(r.fromCost, r.from), toCode: codeOf(r.toCost, r.to) }));
+
+  // 각자 추가로 보는 개인 캘린더 (예시)
+  const MY_CALS = [
+    { id: 'family.123@group.calendar.google.com', name: '가족 일정', events: [{ title: '아이 학교 상담', start: '2026-09-29T16:00:00+09:00', end: '2026-09-29T17:00:00+09:00', allDay: false }, { title: '부모님 생신', start: '2026-10-02', end: '2026-10-03' }] },
+    { id: 'hrstudy.456@group.calendar.google.com', name: 'HR 스터디', events: [{ title: '노무 스터디', start: '2026-09-30T19:00:00+09:00', end: '2026-09-30T21:00:00+09:00', allDay: false }] },
+    { id: 'ko.south_korea#holiday@group.v.calendar.google.com', name: '대한민국의 휴일', events: [] },
+  ];
+  const myCalSel = {};
+  const events = [
+    { title: '9월 급여 변동 마감', start: '2026-09-15', end: '2026-09-16', allDay: true },
+    { title: '연차] 하은, 서연', start: '2026-10-01', end: '2026-10-02', allDay: true },
+    { title: '팀장 다면평가', start: '2026-09-21', end: '2026-09-25', allDay: true, desc: '· 총 진단대상자 수 : 86명' },
+    { title: '기타] 민지 (외부 미팅)', start: '2026-09-22', end: '2026-09-23', allDay: true },
+    { title: '9월 급여 지급 (추석 전 조기지급)', start: '2026-09-23', end: '2026-09-24', allDay: true },
+    { title: '주간 팀회의', start: '2026-09-28T10:00:00+09:00', end: '2026-09-28T11:00:00+09:00', location: '본관 3층 소회의실', desc: '<ul><li>총 진단대상자 수 : 86명</li><li>완료 : 41명 &amp; 미완료 45명</li></ul>' },
+    { title: '경력직 1차 면접 (2명)', start: '2026-09-29T14:00:00+09:00', end: '2026-09-29T16:00:00+09:00', location: '본관 5층 면접실', desc: '등록: 정하은' },
+    { title: '박서연 오후 반차', start: '2026-09-30T13:00:00+09:00', end: '2026-09-30T18:00:00+09:00' },
+    { title: '노사협의회 3분기 정기회의', start: '2026-10-01T10:00:00+09:00', end: '2026-10-01T12:00:00+09:00', location: '대회의실' },
+    { title: '한태오 외부교육', start: '2026-10-01', end: '2026-10-02', allDay: true },
+    { title: '김민지 연차', start: '2026-10-02', end: '2026-10-03', allDay: true },
+    { title: '[정기휴가] 윤수아', start: '2026-10-07', end: '2026-10-10', allDay: true },
+    { title: '연차] 서연', start: '2026-09-17', end: '2026-09-18', allDay: true },
+    { title: '연차] 서연', start: '2026-09-18', end: '2026-09-19', allDay: true },
+    { title: '하계휴가] 지훈', start: '2026-09-10', end: '2026-09-15', allDay: true },
+    { title: '신입사원 입문교육', start: '2026-10-06', end: '2026-10-08', allDay: true, location: '연수원' },
+    { title: '인사평가 설명회', start: '2026-10-12T15:00:00+09:00', end: '2026-10-12T16:00:00+09:00', location: '대회의실' },
+    { title: '10월 급여 지급', start: '2026-10-23', end: '2026-10-24', allDay: true },
+    { title: '채용박람회 참가', start: '2026-10-20T09:00:00+09:00', end: '2026-10-20T18:00:00+09:00', location: '코엑스' },
+    { title: '4분기 교육계획 보고', start: '2026-10-26T10:00:00+09:00', end: '2026-10-26T11:00:00+09:00' },
+  ].map((e, i) => Object.assign({ id: 'e' + i, location: '', desc: '', allDay: false, kind: 'event' }, e));
+
+  // 팀장 강조(굵게)
+  const marks = { '최도윤': { thisWeek: ['건강검진 미수검자 안내'], nextWeek: [] } };
+  // 개인 캘린더 (나만 보기): 사람별
+  const myEvents = {
+    'minji.kim@example.com': [
+      { id: 'm1', title: '치과 예약', start: '2026-09-29T18:30:00+09:00', end: '2026-09-29T19:30:00+09:00', allDay: false, location: '', desc: '' },
+      { id: 'm2', title: '연말정산 안내문 초안 마감 (개인 메모)', start: '2026-10-07', end: '2026-10-08', allDay: true, location: '', desc: '' },
+    ],
+  };
+  // 휴가 → 주간보고 휴무 자동 반영
+  const LEAVE_WORDS = /(오전반반차|오후반반차|반반차|오전반차|오후반차|반차|정기휴가|경조휴가|대체휴무|연차|휴가|휴무)/;
+  const leaveTitle = (t, names) => {
+    if (/^\s*[가-힣]+\]\s*[가-힣]+(\s*,\s*[가-힣]+)+/.test(t)) return t.trim(); // 여러 명은 그대로
+    const tagged = t.match(/^\s*\[?\s*([가-힣]+)\s*\]/);
+    const name = names.slice().sort((a, b) => b.length - a.length).find(n => t.includes(n)) || names.find(n => /^[가-힣]{3}$/.test(n) && new RegExp('(^|[^가-힣])' + n.slice(1)).test(t));
+    let w = (t.match(LEAVE_WORDS) || [])[1] || '';
+    if (w === '반차') w = /오전/.test(t) ? '오전반차' : /오후/.test(t) ? '오후반차' : '반차';
+    if (w === '반반차') w = /오전/.test(t) ? '오전반반차' : /오후/.test(t) ? '오후반반차' : '반반차';
+    const short = /^[가-힣]{3}$/.test(name) && names.filter(n => n.slice(1) === name.slice(1)).length === 1 ? name.slice(1) : name;
+    const why = tagged && tagged[1] === '기타' ? (t.match(/\(([^)]*)\)\s*$/) || [])[1] : '';
+    return `${tagged ? tagged[1] : w}] ${short}${why ? ` (${why})` : ''}`;
+  };
+  const leaves = [
+    { id: '1', name: '김민지', type: '연차', start: '2026-10-02', end: '2026-10-02', memo: '', source: '캘린더', ev: 'e7' },
+    { id: '2', name: '박서연', type: '오후반차', start: '2026-09-30', end: '2026-09-30', memo: '', source: '캘린더', ev: 'e4' },
+    { id: '3', name: '윤수아', type: '정기휴가', start: '2026-10-07', end: '2026-10-09', memo: '', source: '웹앱', ev: 'e8' },
+  ];
+  let leaveSeq = 10;
+  const DKL = ['일', '월', '화', '수', '목', '금', '토'];
+  const ld = v => new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10));
+  const lPeriod = (a, b) => {
+    const s = ld(a), e = ld(b || a), md = x => `${x.getMonth() + 1}/${x.getDate()}(${DKL[x.getDay()]})`;
+    if (a === (b || a)) return md(s);
+    return `${md(s)}~${e.getMonth() === s.getMonth() ? `${e.getDate()}(${DKL[e.getDay()]})` : md(e)}`;
+  };
+  const memberLeaves = (name, from, to) => leaves.filter(l => l.name === name && l.end >= from && l.start <= to)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map(l => ({ id: l.id, type: l.type, start: l.start, end: l.end, source: l.source, text: `${lPeriod(l.start, l.end)} ${l.type}${l.memo ? `(${l.memo})` : ''}` }));
+
+  const holidays = [['2026-09-24', '추석'], ['2026-09-25', '추석'], ['2026-09-26', '추석'], ['2026-10-03', '개천절'], ['2026-10-05', '개천절 대체공휴일'], ['2026-10-09', '한글날'], ['2026-12-25', '성탄절']];
+
+
+  const RULE_CATS = ['인사·근태', '급여·수당', '복리후생', '출장·경비', '교육', '기타'];
+  const rules = [
+    { id: '1', category: '급여·수당', title: '급여 지급 기준', effective: '2026-01-01', owner: '김민지', link: '', files: [F('급여규정_2026.pdf', 1258291)], updated: '2026-09-14', editor: '오세진',
+      body: '· 산정 기간: 매월 1일 ~ 말일\n· 지급일: 매월 25일 (휴일이면 직전 영업일)\n· 급여 변동사항(입·퇴사, 휴직, 수당) 마감: 매월 15일\n· 임금명세서: 지급일에 개별 메일로 교부 (근로기준법 제48조)\n· 명절이 지급일과 겹치면 명절 전 영업일에 조기 지급',
+      history: [{ date: '2026-09-14', editor: '오세진', note: '명절 조기 지급 문구 추가' }, { date: '2026-01-02', editor: '오세진', note: '최초 등록' }] },
+    { id: '2', category: '급여·수당', title: '연장·야간·휴일근로 수당', effective: '2026-01-01', owner: '김민지', link: '', updated: '2026-01-02', editor: '오세진',
+      body: '· 연장근로(1일 8시간·주 40시간 초과): 통상임금의 50% 가산\n· 야간근로(22:00~06:00): 통상임금의 50% 가산\n· 휴일근로: 8시간 이내 50%, 8시간 초과분 100% 가산\n· 연장·휴일근로는 사전 신청 후 팀장 승인을 받아야 인정\n· 근거: 근로기준법 제56조',
+      history: [{ date: '2026-01-02', editor: '오세진', note: '최초 등록' }] },
+    { id: '3', category: '급여·수당', title: '2026년 최저임금', effective: '2026-01-01', owner: '김민지', link: '', updated: '2026-01-02', editor: '오세진',
+      body: '· 시간급 10,320원\n· 월 환산액 2,156,880원 (주 40시간, 유급 주휴 포함 월 209시간 기준)\n· 신규 입사자 및 수습 급여 산정 시 확인',
+      history: [{ date: '2026-01-02', editor: '오세진', note: '2026년 금액으로 개정' }] },
+    { id: '4', category: '인사·근태', title: '연차휴가 부여 및 사용 기준', effective: '2026-01-01', owner: '박서연', link: '', files: [F('연차휴가_운영지침.pdf', 420000), F('연차사용계획서_양식.xlsx', 22528)], updated: '2026-03-03', editor: '오세진',
+      body: '· 입사 1년 미만: 1개월 개근 시 1일 (최대 11일)\n· 1년 이상, 80% 이상 출근: 15일\n· 3년 이상 근속: 최초 1년 초과 근속 2년마다 1일 가산 (최대 25일)\n· 사용 신청: 3일 전까지 전자결재 (반차는 전일까지)\n· 미사용 연차는 사용촉진 절차 후 소멸 (근로기준법 제60조, 제61조)',
+      history: [{ date: '2026-03-03', editor: '오세진', note: '반차 신청 기한 추가' }, { date: '2026-01-02', editor: '오세진', note: '최초 등록' }] },
+    { id: '5', category: '인사·근태', title: '근무시간 및 휴게시간', effective: '2026-01-01', owner: '박서연', link: '', updated: '2026-01-02', editor: '오세진',
+      body: '· 근무시간: 09:00 ~ 18:00 (주 40시간)\n· 휴게시간: 12:00 ~ 13:00\n· 연장근로 포함 주 52시간을 넘을 수 없음\n· 근로시간 4시간마다 30분 이상 휴게 (근로기준법 제54조)',
+      history: [{ date: '2026-01-02', editor: '오세진', note: '최초 등록' }] },
+    { id: '6', category: '복리후생', title: '경조사 지원 기준', effective: '2026-04-01', owner: '최도윤', link: '', files: [F('경조사_신청서.hwp', 30720)], updated: '2026-09-28', editor: '오세진',
+      body: '(금액은 회사 예시입니다)\n· 본인 결혼: 경조금 50만원, 경조휴가 5일\n· 자녀 결혼: 경조금 30만원, 경조휴가 1일\n· 배우자 출산: 경조금 20만원, 배우자 출산휴가 20일 (남녀고용평등법)\n· 부모·배우자 사망: 조위금 50만원, 경조휴가 5일\n· 신청: 사유 발생 후 30일 이내, 증빙 첨부',
+      history: [{ date: '2026-09-28', editor: '오세진', note: '배우자 출산휴가 10일 → 20일 반영' }, { date: '2026-04-01', editor: '오세진', note: '최초 등록' }] },
+    { id: '7', category: '출장·경비', title: '국내 출장비 기준', effective: '2026-07-01', owner: '이준호', link: '', updated: '2026-06-24', editor: '오세진',
+      body: '(금액은 회사 예시입니다)\n· 일비: 1일 2만원\n· 숙박비: 실비, 1박 상한 서울·광역시 10만원 / 그 외 8만원\n· 교통비: 대중교통 실비, 자가용은 km당 250원\n· 출장 후 5영업일 이내 영수증 첨부해 정산',
+      history: [{ date: '2026-06-24', editor: '오세진', note: '숙박비 상한 8만원 → 10만원 (서울·광역시)' }] },
+    { id: '8', category: '교육', title: '교육훈련비 지원', effective: '2026-01-01', owner: '이준호', link: '', updated: '2026-01-02', editor: '오세진',
+      body: '(금액은 회사 예시입니다)\n· 직무 관련 외부교육: 1인 연 100만원 한도\n· 사전 품의 필수, 수료 후 수료증과 영수증 제출\n· 교육 후 공유게시판에 요약 자료 공유 권장',
+      history: [{ date: '2026-01-02', editor: '오세진', note: '최초 등록' }] },
+  ];
+
+
+  const board = [
+    { id: '5', date: '2026-09-27 17:40', author: '최도윤', category: '일반', title: '복지몰 후보 업체 의견 받아요', body: '내년 복지몰 계약 갱신 전에 후보 업체 3곳을 비교하고 있습니다.\n써보신 곳이나 불편했던 점이 있으면 댓글로 알려주세요.', link: '', pinned: false,
+      comments: [{ date: '2026-09-28 09:12', author: '윤수아', body: '배송이 느리다는 의견이 많았어요. 배송 기간도 비교해주세요.' }, { date: '2026-09-28 09:30', author: '김민지', body: '포인트 유효기간도 확인 부탁드립니다!' }] },
+    { id: '4', date: '2026-09-26 11:05', author: '박서연', category: '자료', title: '4대보험 취득·상실 신고 체크리스트', files: [F('4대보험_취득상실_체크리스트.xlsx', 38912)], body: '입·퇴사자 발생 시 신고 기한과 제출 서류를 정리했습니다.\n· 취득: 입사일이 속한 달의 다음 달 15일까지\n· 상실: 퇴사일이 속한 달의 다음 달 15일까지', link: '', pinned: false, comments: [] },
+    { id: '3', date: '2026-09-25 15:20', author: '윤수아', category: '자료', title: '재직·경력증명서 발급 서식 (2026 개정)', files: [F('재직증명서_서식_2026.docx', 49152), F('경력증명서_서식_2026.docx', 51200)], body: '직인 위치와 발급번호 형식이 바뀐 서식입니다. 10월부터 이 서식으로 발급해 주세요.', link: '', pinned: false, comments: [{ date: '2026-09-25 16:02', author: '정하은', body: '확인했습니다.' }] },
+    { id: '2', date: '2026-09-21 09:00', author: '오세진', category: '공지', title: '4분기 주간업무 작성 기준', files: [F('주간업무_작성예시.pdf', 312000)], body: '1. 금주 업무는 결과 위주로, 차주 업무는 기한을 꼭 적어주세요.\n2. 휴가·외근은 휴무계획 칸에 미리 적어주세요.\n3. 마감은 매주 목요일 오후 2시입니다. 명절 주간은 대시보드에서 안내합니다.', link: '', pinned: true, comments: [] },
+    { id: '1', date: '2026-09-14 10:30', author: '오세진', category: '공지', title: '추석 연휴 전후 급여·근태 일정', body: '· 9월 급여는 9/23(수)에 조기 지급합니다.\n· 9/24~9/26 연휴 기간 근태 신청은 9/30까지 마감해 주세요.\n· 지난주 주간보고 마감은 9/23(수) 오후 2시였습니다.', link: '', pinned: true, comments: [] },
+  ];
+
+  const MENUS = [
+    { key: 'dash', label: '대시보드' }, { key: 'weekly', label: '주간업무보고' }, { key: 'budget', label: '예산전용' },
+    { key: 'calendar', label: '일정' }, { key: 'board', label: '공유게시판' }, { key: 'rules', label: '회사 기준' },
+  ];
+  const ROLES = ['팀원', '팀장'];
+  let menuAccess = { 팀원: {}, 팀장: {} };
+  MENUS.forEach(x => { menuAccess.팀원[x.key] = true; menuAccess.팀장[x.key] = true; });
+  const settings = { team: '인사팀', deadlineHour: 14, remindHours: 3, calendarId: 'hr-team@group.calendar.google.com', extraCalendars: 'company-all@group.calendar.google.com', recruitCalendarId: 'recruit@group.calendar.google.com', folderId: '1AbCdEfGhIjKlMnOp' };
+  const recruitEvents = [
+    { id: 'r1', title: '** 인터뷰] 경력직 회계 후보자 A', start: '2026-09-30T05:00:00.000Z', end: '2026-09-30T06:00:00.000Z', allDay: false, location: '7층 소회의실', desc: '' },
+    { id: 'r3', title: '** 입사] 재무팀 경력 김OO', start: '2026-10-08', end: '2026-10-09', allDay: true, location: '', desc: '' },
+    { id: 'r2', title: '서류 마감 (4분기 경력직)', start: '2026-10-02', end: '2026-10-03', allDay: true, location: '', desc: '' },
+  ];
+  const extraEvents = [
+    { id: 'x1', title: '전사 타운홀', start: '2026-10-07T07:00:00.000Z', end: '2026-10-07T08:00:00.000Z', allDay: false, location: '대강당', desc: '' },
+    { id: 'x2', title: '건강검진 주간', start: '2026-10-12', end: '2026-10-17', allDay: true, location: '', desc: '' },
+    { id: 'x3', title: '창립기념일 (휴무)', start: '2026-10-20', end: '2026-10-21', allDay: true, location: '', desc: '' },
+    { id: 'x4', title: '3분기 실적 발표', start: '2026-10-29T01:00:00.000Z', end: '2026-10-29T02:00:00.000Z', allDay: false, location: '', desc: '' },
+  ];
+  // 예시 접근 상태: 강지훈·한태오는 일부 권한이 빠져 있다
+  const access = {};
+  people.forEach(p => { access[p.email] = { sheet: 'editor', folder: 'editor', calendar: 'writer', input: p.write ? 'ok' : 'n/a' }; });
+  access['sejin.oh@example.com'] = { sheet: 'owner', folder: 'owner', calendar: 'owner', input: 'n/a' };
+  access['jihoon.kang@example.com'].calendar = 'none';
+  access['taeo.han@example.com'] = { sheet: 'viewer', folder: 'none', calendar: 'reader', input: 'unprotected' };
+
+  function meInfo() {
+    const p = people.find(x => x.email === me);
+    const info = { email: p.email, name: p.name, role: p.role, writer: p.write, isLeader: p.role === '팀장', isAdmin: !!p.admin, budgetManager: !!p.budget, recruiter: !!p.recruit };
+    info.menus = info.isAdmin ? MENUS.map(x => x.key).concat('admin') : MENUS.map(x => x.key).filter(k => menuAccess[p.role][k] !== false);
+    return info;
+  }
+  const mailOff = { 'jihoon.kang@example.com': { off: ['remind'], to: [], extra: [] } }; // 예시: 한 명은 미작성 알림을 끔
+  function mailPrefs() {
+    const m = meInfo(); const p = people.find(x => x.email === me) || {};
+    const kinds = [];
+    if (m.writer) kinds.push({ key: 'remind', label: '주간업무 미작성 알림' });
+    if (m.isLeader) kinds.push({ key: 'close', label: '주간업무 취합 완료 (팀장)' });
+    if (m.recruiter) kinds.push({ key: 'recruit', label: '채용 안내 (입사 70일 수습평가 · 인터뷰 전날)' });
+    const q = mailOff[me] || {};
+    const base = [p.email, p.notify].filter(Boolean);
+    const choices = base.concat(q.extra || []).filter((v, i, a) => a.indexOf(v) === i)
+      .map(a => ({ address: a, label: a === p.email ? '구글 계정' : a === p.notify ? '회사 메일 (관리자 등록)' : '직접 추가' }));
+    return { kinds, off: q.off || [], to: q.to && q.to.length ? q.to : [p.notify || p.email].filter(Boolean), choices };
+  }
+  function adminData() {
+    const st = {};
+    people.forEach(p => { if (p.email) st[p.name] = Object.assign({}, access[p.email] || { sheet: 'none', folder: 'none', calendar: 'none', input: p.write ? 'missing' : 'n/a' }); });
+    return {
+      members: people.map((p, i) => ({ order: i, name: p.name, email: p.email, role: p.role, write: p.write, admin: !!p.admin, budget: !!p.budget, recruit: !!p.recruit, notify: p.notify || '' })),
+      menus: MENUS, roles: ROLES, menuAccess: JSON.parse(JSON.stringify(menuAccess)), settings: Object.assign({}, settings),
+      webAppUrl: 'https://script.google.com/macros/s/AKfy...예시.../exec',
+      mailPrefs: people.filter(p => p.name).map(p => { const q = mailOff[p.email] || {}; const kinds = [];
+        if (p.write) kinds.push('remind'); if (p.role === '팀장') kinds.push('close'); if (p.recruit) kinds.push('recruit');
+        return { name: p.name, kinds, off: q.off || [], to: (q.to && q.to.length ? q.to : [p.notify || p.email]).filter(Boolean).join(','), custom: !!(q.to && q.to.length) }; }),
+      status: { resources: { sheet: { ok: true, name: '인사팀 업무관리' }, folder: { ok: true, name: '인사팀 업무관리 첨부' }, calendar: { ok: true, name: '인사팀 공유 캘린더' }, recruit: settings.recruitCalendarId ? { ok: true, name: '인사팀 채용' } : undefined, extra: String(settings.extraCalendars || '').split(/\s+/).filter(Boolean).map((id, i) => i === 0 ? { id, ok: true, name: '회사 공용 캘린더' } : { id, ok: false, error: '캘린더를 찾을 수 없거나 볼 권한이 없습니다.' }) }, people: st },
+    };
+  }
+  function accountRows() {
+    return accounts.map(a => {
+      const inAmt = requests.filter(r => r.toCost === a.cost && r.to === a.name).reduce((s, r) => s + r.amount, 0);
+      const outAmt = requests.filter(r => r.fromCost === a.cost && r.from === a.name).reduce((s, r) => s + r.amount, 0);
+      return Object.assign({}, a, { inAmt, outAmt, current: a.budget + inAmt - outAmt });
+    });
+  }
+  function sortedBoard() { return board.slice().sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); }
+
+  const api = {
+    delay: { apiUploadFile: 1200, apiCalendar: 1200, apiAddLeave: 1200, apiDeleteLeave: 1200, apiAdminStatus: 2000, apiSaveHr: 1500, apiDeleteHr: 1500, apiSubmitBudget: 1500, apiCancelBudget: 1500, apiSaveMemo: 600, apiSaveMinutes: 1200 }, // 실제 구글 캘린더처럼 느리게
+    users: () => people.map(p => ({ email: p.email, name: p.name, role: p.role })),
+    setUser: email => { me = email; },
+    now: () => new Date('2026-09-28T10:00:00+09:00'),
+
+    apiRefresh() {
+      const b = api.apiBootstrap();
+      return { members: b.members, hr: b.hr, minutes: b.minutes, board: b.board, budget: b.budget };
+    },
+    apiBootstrap() {
+      return {
+        team: '인사팀',
+        sheetUrl: 'https://docs.google.com/spreadsheets/',
+        me: meInfo(),
+        week: {
+          key: '2026-09-28', thisLabel: '9월 4주 (9/28~10/02)', nextLabel: '10월 1주 (10/06~10/08)',
+          deadlineIso: '2026-10-01T05:00:00.000Z', deadlineText: '10/01 (목) 오후 2시',
+          title: '인사팀 주간업무 (매주 목요일 오후 2시까지)', thisStart: '2026-09-28', thisEnd: '2026-10-02', afterLabel: '10월 2주 (10/12~10/16)',
+        },
+        people: !meInfo().menus.includes('weekly') ? [] : people.map(p => p.name),
+        members: !meInfo().menus.includes('weekly') ? [] : people.filter(p => p.write).map(p => {
+          const x = inputs[p.name];
+          const pr = x.pre || { exists: false, note: '', thisWeek: [], nextWeek: [] };
+          return { name: p.name, hasSheet: true, done: x.done, note: x.note, thisWeek: x.thisWeek.map(item), nextWeek: x.nextWeek.map(item), comment: meInfo().isLeader ? x.comment : '', marks: JSON.parse(JSON.stringify(marks[p.name] || { thisWeek: [], nextWeek: [] })), leaves: memberLeaves(p.name, '2026-09-28', '2026-10-11'), preLeaves: memberLeaves(p.name, '2026-10-05', '2026-10-18'), pre: { exists: pr.exists, note: pr.note, thisWeek: pr.thisWeek.map(item), nextWeek: pr.nextWeek.map(item) } };
+        }),
+        budget: !meInfo().menus.includes('budget') ? { accounts: [], requests: [] } : budgetData(),
+        minutes: JSON.parse(JSON.stringify(minutes)),
+        board: !meInfo().menus.includes('board') ? [] : sortedBoard().map(p => Object.assign({ files: [] }, p)),
+        rules: !meInfo().menus.includes('rules') ? [] : rules.map(r => Object.assign({ files: [] }, r)),
+        ruleCategories: RULE_CATS,
+        hrCategories: HR_CATS,
+        teamCalendar: true,
+        mail: mailPrefs(),
+        recruitCalendar: !!((meInfo().recruiter || meInfo().isLeader) && settings.recruitCalendarId),
+        hr: !meInfo().menus.includes('weekly') ? { thisWeek: [], nextWeek: [] } : hrOut(),
+      };
+    },
+    apiSaveMyWeek(payload) {
+      const m = meInfo();
+      if (!m.writer) throw new Error('작성 대상 팀원이 아닙니다.');
+      const x = inputs[m.name];
+      x.thisWeek = payload.thisWeek.map(i => [i.task, i.due, !!i.imp]);
+      x.nextWeek = payload.nextWeek.map(i => [i.task, i.due, !!i.imp]);
+      x.note = payload.note;
+      x.done = payload.done;
+      return api.apiBootstrap();
+    },
+    apiSavePreWeek(payload) {
+      const x = inputs[meInfo().name];
+      x.pre = payload.clear ? null : { exists: true, note: payload.note, thisWeek: payload.thisWeek.map(i => [i.task, i.due, !!i.imp]), nextWeek: payload.nextWeek.map(i => [i.task, i.due, !!i.imp]) };
+      return api.apiBootstrap();
+    },
+    apiSaveComment(name, comment) {
+      if (!meInfo().isLeader) throw new Error('팀장만 코멘트를 남길 수 있습니다.');
+      inputs[name].comment = comment.trim();
+      return api.apiBootstrap();
+    },
+    apiSubmitBudget(form) {
+      const amount = Number(form.amount);
+      const a = accountRows().find(x => x.cost === form.fromCost && x.name === form.from);
+      if (amount > a.current) throw new Error(`현재예산을 초과합니다. (${form.fromCost} / ${a.code} ${form.from} 현재예산 ${a.current.toLocaleString()}원)`);
+      const id = `BT-2026-${String(requests.length + 1).padStart(3, '0')}`;
+      requests.push({ row: requests.length + 2, id, date: stamp(), month: form.month, req: meInfo().name || form.requester, fromCost: form.fromCost, fromCode: codeOf(form.fromCost, form.from), from: form.from, toCost: form.toCost, toCode: codeOf(form.toCost, form.to), to: form.to, amount, reason: form.reason });
+      return api.apiBootstrap();
+    },
+    apiCancelBudget(row, id) {
+      const i = requests.findIndex(x => x.row === row && x.id === id);
+      const m = meInfo();
+      if (requests[i].req !== m.name && !m.isLeader) throw new Error('본인이 신청한 건만 취소할 수 있습니다.');
+      requests.splice(i, 1);
+      return api.apiBootstrap();
+    },
+    apiUploadFile(file) {
+      const size = Math.floor(String(file.data || '').length * 3 / 4);
+      return { id: 'demo-up-' + (++upSeq), name: file.name, url: '#demo-file', size, mime: file.mimeType || '' };
+    },
+    apiAdminData() { if (!meInfo().isAdmin) throw new Error('관리자만 사용할 수 있습니다.'); return Object.assign(adminData(), { status: null }); }, // 공유 상태는 따로
+    apiAdminStatus() { return adminData().status; },
+    apiSaveMailPrefs(off, to, extra) { mailOff[me] = { off: off.slice(), to: (to || []).slice(), extra: (extra || []).slice() }; return { mail: mailPrefs() }; },
+    apiSaveMembers(list) {
+      const keep = people.filter(p => p.email === me);
+      people.length = 0;
+      list.forEach(x => {
+        people.push({ name: x.name, email: (x.email || '').toLowerCase(), role: x.role, write: !!x.write, admin: !!x.admin, budget: !!x.budget, recruit: !!x.recruit, notify: x.notify || '' });
+        if (x.write && !inputs[x.name]) inputs[x.name] = { done: false, note: '', thisWeek: [], nextWeek: [], comment: '' };
+      });
+      if (!people.some(p => p.email === me) && keep[0]) people.push(keep[0]);
+      return adminData();
+    },
+    apiSaveMenuAccess(a) { menuAccess = JSON.parse(JSON.stringify(a)); return { menuAccess }; },
+    apiSaveSettings(x) { Object.assign(settings, { team: x.team, deadlineHour: +x.deadlineHour, remindHours: +x.remindHours, calendarId: x.calendarId, extraCalendars: String(x.extraCalendars || '').split(/[\s,;]+/).filter(Boolean).join('\n'), recruitCalendarId: String(x.recruitCalendarId || '').trim(), folderId: x.folderId }); return adminData(); },
+    apiApplyPermissions() {
+      const log = [];
+      people.filter(p => p.email).forEach(p => {
+        const a = access[p.email] = access[p.email] || { sheet: 'none', folder: 'none', calendar: 'none', input: 'missing' };
+        if (a.sheet === 'none' || a.sheet === 'viewer') { a.sheet = 'editor'; log.push({ ok: true, text: `${p.name}: 스프레드시트 편집 권한을 줬습니다.` }); }
+        if (a.folder === 'none' || a.folder === 'viewer') { a.folder = 'editor'; log.push({ ok: true, text: `${p.name}: 첨부 폴더 편집 권한을 줬습니다.` }); }
+        if (a.calendar === 'none' || a.calendar === 'reader') { a.calendar = 'writer'; log.push({ ok: true, text: `${p.name}: 팀 캘린더 "일정 변경" 권한을 줬습니다.` }); }
+        a.input = p.write ? 'ok' : 'n/a';
+      });
+      people.filter(p => !p.email).forEach(p => log.push({ ok: false, text: `${p.name}: 이메일이 없어 건너뛰었습니다.` }));
+      log.push({ ok: true, text: '입력시트와 시트 보호를 적용했습니다.' });
+      return { log, data: adminData() };
+    },
+    apiRevokeAccess(email) {
+      delete access[email];
+      return { log: [{ ok: true, text: '스프레드시트 접근을 해제했습니다.' }, { ok: true, text: '첨부 폴더 접근을 해제했습니다.' }, { ok: true, text: '팀 캘린더 공유를 해제했습니다.' }], data: adminData() };
+    },
+    apiRemind() { return people.filter(p => p.write && !inputs[p.name].done).map(p => p.name); },
+
+    apiMyCalendarChoices() {
+      const sel = myCalSel[me] || [];
+      return { max: 6, list: MY_CALS.map(c => ({ id: c.id, name: c.name, on: sel.indexOf(c.id) >= 0 })) };
+    },
+    apiSaveMyCalendars(ids) {
+      const bad = ids.filter(id => !MY_CALS.some(c => c.id === id));
+      if (bad.length) throw new Error(`볼 수 없는 캘린더입니다: ${bad.join(', ')} (구글 캘린더에서 먼저 구독하거나 공유받아야 합니다)`);
+      myCalSel[me] = ids.slice(); return true;
+    },
+    apiCalendar(startIso, endIso) {
+      const s = new Date(startIso), e = new Date(endIso);
+      const toD = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10)) : new Date(v);
+      const list = events.filter(ev => toD(ev.start) < e && toD(ev.end) > s);
+      holidays.forEach(([d, n]) => { const dd = toD(d); if (dd >= new Date(s.getTime() - 864e5) && dd < e) list.push({ id: 'h' + d, title: n, start: d, end: d, allDay: true, location: '', desc: '', kind: 'holiday' }); });
+      const dl = new Date('2026-10-01T14:00:00+09:00');
+      const names = people.map(p => p.name);
+      (myEvents[me] || []).filter(ev => toD(ev.start) < e && toD(ev.end) > s).forEach(ev => list.push(Object.assign({}, ev, { kind: 'mine' })));
+      const xids = String(settings.extraCalendars || '').split(/\s+/).filter(Boolean);
+      xids.forEach((id, i) => { if (i === 0) extraEvents.filter(ev => toD(ev.start) < e && toD(ev.end) > s).forEach(ev => list.push(Object.assign({}, ev, { kind: 'extra', cal: 0, calName: '회사 공용 캘린더' }))); });
+      let recruitCalendar = null;
+      if ((meInfo().recruiter || meInfo().isLeader) && settings.recruitCalendarId) {
+        recruitCalendar = { name: '인사팀 채용', ok: true };
+        const same = {}; list.forEach(x => { same[x.title + '|' + x.start] = true; });
+        recruitEvents.filter(ev => toD(ev.start) < e && toD(ev.end) > s && !same[ev.title + '|' + ev.start]).forEach(ev => list.push(Object.assign({}, ev, { kind: 'recruit' })));
+      }
+      const ownSel = (myCalSel[me] || []).map(id => MY_CALS.find(c => c.id === id)).filter(Boolean);
+      ownSel.forEach((c, i) => c.events.filter(ev => toD(ev.start) < e && toD(ev.end) > s).forEach(ev => list.push(Object.assign({ id: c.id + ev.start, allDay: true, location: '', desc: '' }, ev, { kind: 'own', ocal: i, calName: c.name }))));
+      return { ownCalendars: ownSel.map((c, i) => ({ cal: i, name: c.name, ok: true })), calendarName: '인사팀 공유 캘린더', myCalendarName: '내 캘린더', recruitCalendar, extraCalendars: xids.map((id, i) => ({ cal: i, name: i === 0 ? '회사 공용 캘린더' : '', ok: i === 0 })), events: list.map(ev => ev.kind === 'holiday' ? Object.assign({}, ev, { end: ev.start }) : (ev.kind === 'event' && (LEAVE_WORDS.test(ev.title) || /^\s*\[?\s*(출장|교육|기타)\s*\]/.test(ev.title)) && names.some(n => ev.title.includes(n) || (/^[가-힣]{3}$/.test(n) && new RegExp('(^|[^가-힣])' + n.slice(1)).test(ev.title))) ? Object.assign({}, ev, { kind: 'leave', title: leaveTitle(ev.title, names) }) : ev)) };
+    },
+    apiSyncLeaves() {
+      // 채용담당: 채용 캘린더의 입사·인터뷰(면접) 일정을 인사현황으로 가져온다
+      if (!((meInfo().recruiter || meInfo().isLeader) && settings.recruitCalendarId)) return { changed: false };
+      let changed = false;
+      recruitEvents.forEach(ev => {
+        const t = ev.title.replace(/^\s*[가-힣A-Za-z]{2,10}\)\s*/, '');
+        const head = (/^\s*\[([^\]]+)\]/.exec(t) || [])[1] || '';
+        const pick = x => /입사(?!지원|서류)/.test(x) ? '입사' : /인터뷰|면접/.test(x) ? '인터뷰' : '';
+        const cat = pick(head) || pick(t);
+        if (!cat || hr.some(h => h.recId === ev.id)) return;
+        const start = ev.start.slice(0, 10);
+        const hm = iso => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+        hr.push({ id: String(++hrSeq), recId: ev.id, imported: true, author: meInfo().name, category: cat, target: (m2 => m2 ? [m2[1].replace(/^[^0-9A-Za-z가-힣]+/, '').trim(), m2[2].trim()].filter(Boolean).join(' ') : t.replace(/^\s*\[[^\]]*\]\s*/, '').trim())(/^([^\[\]]*?)\s*(?:입사|인터뷰|면접)\s*\]\s*(.*)$/.exec(t.replace(/^\s*\[[^\]]*\]\s*/, ''))), start, end: '', memo: [ev.allDay ? '' : `${hm(ev.start)}~${hm(ev.end)}`, ev.location].filter(Boolean).join(' · ') });
+        changed = true;
+      });
+      return changed ? { changed: true, hr: hrOut() } : { changed: false };
+    },
+    apiSaveMinutes(m) {
+      const me2 = meInfo();
+      const x = Object.assign({}, m, { items: (m.items || []).filter(i => i.cat || i.sub || i.content), editor: me2.name, updated: '2026-09-28 16:00' });
+      if (x.id) { const i = minutes.findIndex(y => y.id === x.id); if (i < 0) throw new Error('회의록을 찾을 수 없습니다.'); minutes[i] = x; }
+      else { x.id = String(++minSeq); minutes.push(x); }
+      minutes.sort((a2, b2) => b2.date.localeCompare(a2.date));
+      return { minutes: JSON.parse(JSON.stringify(minutes)), savedId: x.id };
+    },
+    apiDeleteMinutes(id) { const i = minutes.findIndex(y => y.id === id); if (i >= 0) minutes.splice(i, 1); return { minutes: JSON.parse(JSON.stringify(minutes)) }; },
+    // 내 메모 (사람마다 따로)
+    apiMemos() { return Object.assign({}, memoStore[me] || {}); },
+    apiSaveMemo(day, text) { const m = memoStore[me] = memoStore[me] || {}; if (String(text).trim()) m[day] = text; else delete m[day]; return true; },
+    apiSaveAccounts(data, force) {
+      const rows = data.rows.filter(a => a.cost || a.name || a.budget);
+      rows.forEach((a, i) => { if (!String(a.name).trim()) throw new Error(`편성 예산 ${i + 1}번째 줄: 계정과목을 골라 주세요.`); });
+      const keys = rows.map(a => a.cost.trim() + '|' + a.name.trim());
+      const dup = keys.find((k, i) => keys.indexOf(k) !== i);
+      if (dup) throw new Error(`같은 코스트·계정과목이 두 번 있습니다: ${dup.replace('|', ' / ')}`);
+      if (!force) {
+        const before = accounts.map(a => a.cost + '|' + a.name);
+        const used = {};
+        requests.filter(r => !r.canceled).forEach(r => { used[r.fromCost + '|' + r.from] = `${r.fromCost} / ${r.from}`; used[r.toCost + '|' + r.to] = `${r.toCost} / ${r.to}`; });
+        const lost = Object.keys(used).filter(k => before.includes(k) && !keys.includes(k)).map(k => used[k]);
+        if (lost.length) return { needConfirm: true, lost: lost };
+      }
+      costList.length = 0; data.costs.filter(c => c.code).forEach(c => costList.push({ code: c.code.trim(), name: c.name.trim() }));
+      acctList.length = 0; data.accts.filter(a => a.name).forEach(a => acctList.push({ code: a.code.trim(), name: a.name.trim() }));
+      accounts.length = 0;
+      rows.forEach(a => accounts.push({ cost: a.cost.trim(), code: a.code.trim(), name: a.name.trim(), budget: Number(a.budget) || 0 }));
+      return { budget: budgetData() };
+    },
+    apiAddEvent(ev) {
+      if ((ev.target === 'recruit' || ev.recruit) && !((meInfo().recruiter || meInfo().isLeader) && settings.recruitCalendarId)) throw new Error('채용 캘린더는 채용담당만 쓸 수 있습니다.');
+      const target = ev.target === 'mine' ? (myEvents[me] = myEvents[me] || []) : ev.target === 'recruit' ? recruitEvents : events;
+      const base = { id: 'n' + Math.random().toString(36).slice(2), location: ev.location || '', desc: ev.desc || '', kind: 'event' };
+      const who = (people.find(p => p.email === me) || {}).name;
+      if (ev.target !== 'mine' && who) ev = Object.assign({}, ev, { title: `${who}) ${ev.title}` });
+      if (ev.allDay) {
+        const d = new Date(+ev.date.slice(0, 4), +ev.date.slice(5, 7) - 1, +ev.date.slice(8, 10) + 1);
+        target.push(Object.assign(base, { title: ev.title, start: ev.date, end: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, allDay: true }));
+      } else {
+        target.push(Object.assign(base, { title: ev.title, start: `${ev.date}T${ev.startTime || '09:00'}:00+09:00`, end: `${ev.date}T${ev.endTime || '10:00'}:00+09:00`, allDay: false }));
+      }
+      if (ev.recruit && ev.target === 'team') recruitEvents.push(Object.assign({}, target[target.length - 1], { id: 'r' + Math.random().toString(36).slice(2) }));
+      return true;
+    },
+
+    apiHrHistory(ym) {
+      const months = {};
+      hr.forEach(x => { if (x.start) { const m = x.start.slice(0, 7); months[m] = (months[m] || 0) + 1; } });
+      return { ym, months: Object.keys(months).sort().reverse().map(k => ({ ym: k, n: months[k] })),
+        items: hr.filter(x => (x.start || '').slice(0, 7) === ym).map(x => Object.assign({}, x, { when: hrWhen(x.start, x.end), weekLabel: '' })).sort((a, b) => a.start.localeCompare(b.start)) };
+    },
+    apiUpdateEvent(x) {
+      const list = x.where === 'mine' ? (myEvents[me] || []) : x.where === 'recruit' ? recruitEvents : events;
+      const ev = list.find(e => e.id === x.id);
+      if (!ev) throw new Error('일정을 찾을 수 없습니다.');
+      const pre = (ev.title.match(/^[^\s)]+\)\s*/) || [''])[0];
+      const nx = d => { const t = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
+      Object.assign(ev, { title: pre + x.title, location: x.location, desc: x.desc, allDay: !!x.allDay,
+        start: x.allDay ? x.date : `${x.date}T${x.startTime || '09:00'}:00+09:00`, end: x.allDay ? nx(x.date) : `${x.date}T${x.endTime || '10:00'}:00+09:00` });
+      return true;
+    },
+    apiDeleteEvent(id, where) {
+      const list = where === 'mine' ? (myEvents[me] || []) : where === 'recruit' ? recruitEvents : events;
+      const i = list.findIndex(e => e.id === id);
+      if (i >= 0) list.splice(i, 1);
+      return true;
+    },
+    apiUpdateLeaveEvent(evId, l) {
+      const ev = events.find(e => e.id === evId);
+      if (ev && l.who && l.who.length) {
+        const all = ev.title.replace(/^\S+\]\s*/, '').replace(/ \([^)]*\)$/, '').split(/\s*,\s*/);
+        const rest = all.filter(n => l.who.indexOf(n) < 0);
+        if (rest.length && rest.length < all.length) {
+          const oldType = ev.title.match(/^(\S+)\]/)[1];
+          ev.title = `${oldType}] ${rest.join(', ')}`;
+          const d = ld(l.end || l.start); d.setDate(d.getDate() + 1);
+          events.push({ id: 'n' + Math.random().toString(36).slice(2), title: `${l.type}] ${l.who.join(', ')}${l.type === '기타' && l.memo ? ` (${l.memo})` : ''}`, start: l.start, end: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, allDay: true, location: '', desc: l.memo || '', kind: 'event' });
+          return api.apiBootstrap();
+        }
+      }
+      const lv = leaves.find(x => x.ev === evId);
+      const name = lv ? lv.name : meInfo().name;
+      const end = l.end || l.start; const d = ld(end); d.setDate(d.getDate() + 1);
+      const who = ev && ev.title.indexOf(', ') >= 0 ? ev.title.replace(/^\S+\]\s*/, '').replace(/ \([^)]*\)$/, '') : name.slice(1);
+      if (ev) Object.assign(ev, { title: `${l.type}] ${who}${l.type === '기타' && l.memo ? ` (${l.memo})` : ''}`, start: l.start, end: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, desc: l.memo || '' });
+      if (lv) Object.assign(lv, { type: l.type, start: l.start, end, memo: l.memo || '' });
+      return api.apiBootstrap();
+    },
+    apiAddLeave(l) {
+      const m = meInfo();
+      if (!m.name) throw new Error('[팀원] 시트에 등록된 사람만 휴가를 등록할 수 있습니다.');
+      const end = l.end || l.start;
+      const d = ld(end); d.setDate(d.getDate() + 1);
+      const evId = 'n' + events.length;
+      events.push({ id: evId, title: `${l.type}] ${m.name.slice(1)}${l.type === '기타' && l.memo ? ` (${l.memo})` : ''}`, start: l.start, end: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, allDay: true, location: '', desc: l.memo || '', kind: 'event' });
+      leaves.push({ id: String(++leaveSeq), name: m.name, type: l.type, start: l.start, end, memo: l.memo || '', source: '웹앱', ev: evId });
+      return api.apiBootstrap();
+    },
+    apiDeleteLeave(id) {
+      const i = leaves.findIndex(l => l.id === id);
+      if (i < 0) throw new Error('휴가를 찾을 수 없습니다.');
+      const j = events.findIndex(e => e.id === leaves[i].ev);
+      if (j >= 0) events.splice(j, 1);
+      leaves.splice(i, 1);
+      return api.apiBootstrap();
+    },
+    apiDeleteLeaveEvent(evId) {
+      const l = leaves.find(x => x.ev === evId);
+      if (l) return api.apiDeleteLeave(l.id);
+      const j = events.findIndex(e => e.id === evId || ('e' + events.indexOf(e)) === evId);
+      if (j >= 0) events.splice(j, 1);
+      return {};
+    },
+    apiToggleMark(name, w, task) {
+      if (!meInfo().isLeader) throw new Error('팀장만 굵게 표시할 수 있습니다.');
+      const m = marks[name] = marks[name] || { thisWeek: [], nextWeek: [] };
+      const list = m[w === 'next' ? 'nextWeek' : 'thisWeek'];
+      const i = list.indexOf(task);
+      if (i >= 0) list.splice(i, 1); else list.push(task);
+      return api.apiBootstrap();
+    },
+    apiSaveHr(e) {
+      const m = meInfo();
+      if (!m.name) throw new Error('[팀원] 시트에 등록된 사람만 인사현황을 등록할 수 있습니다.');
+      if (!String(e.target || '').trim()) throw new Error('대상 및 내용을 입력해 주세요.');
+      if (!e.start) throw new Error('일자를 골라 주세요. 날짜에 맞는 주에 들어갑니다.');
+      const v = { category: HR_CATS.includes(e.category) ? e.category : '기타', target: e.target.trim(), start: e.start || '', end: e.end || '', memo: e.memo || '' };
+      if (e.id) {
+        const x = hr.find(h => h.id === e.id);
+        if (!x) throw new Error('항목을 찾을 수 없습니다.');
+        if (x.author !== m.name && !m.isLeader && !m.isAdmin && !(x.imported && m.recruiter)) throw new Error('본인이 등록한 항목만 고칠 수 있습니다.');
+        Object.assign(x, v);
+        hrCal(x);
+      } else { const x = Object.assign({ id: String(++hrSeq), author: m.name }, v); hr.push(x); hrCal(x); }
+      return { hr: hrOut() };
+    },
+    apiDeleteHr(id) {
+      const m = meInfo();
+      const i = hr.findIndex(h => h.id === id);
+      if (i < 0) throw new Error('항목을 찾을 수 없습니다.');
+      if (hr[i].author !== m.name && !m.isLeader && !m.isAdmin && !(hr[i].imported && m.recruiter)) throw new Error('본인이 등록한 항목만 삭제할 수 있습니다.');
+      const gone = hr.splice(i, 1)[0];
+      const k = events.findIndex(ev => ev.hrId === gone.id); if (k >= 0) events.splice(k, 1);
+      return { hr: hrOut() };
+    },
+
+    apiAddPost(post) {
+      const m = meInfo();
+      board.push({ id: String(board.length + 1), date: stamp(), author: m.name, category: post.category, title: post.title, body: post.body, link: post.link, pinned: !!post.pinned && m.isLeader, comments: [], files: post.files || [] });
+      return api.apiBootstrap();
+    },
+    apiDeletePost(id) {
+      const i = board.findIndex(p => p.id === id);
+      if (i >= 0) board.splice(i, 1);
+      return api.apiBootstrap();
+    },
+    apiSaveRule(rule) {
+      const m = meInfo();
+      if (!m.isLeader) throw new Error('회사 기준은 팀장 또는 관리자만 등록·수정할 수 있습니다.');
+      const today = stamp().slice(0, 10);
+      let r = rules.find(x => x.id === rule.id);
+      if (r) {
+        Object.assign(r, { category: rule.category, title: rule.title, body: rule.body, effective: rule.effective, owner: rule.owner, link: rule.link, updated: today, editor: m.name, files: rule.files || [] });
+        r.history.unshift({ date: today, editor: m.name, note: rule.changeNote || '내용 수정' });
+      } else {
+        rules.push({ id: String(rules.length + 1), category: rule.category, title: rule.title, body: rule.body, effective: rule.effective, owner: rule.owner, link: rule.link, updated: today, editor: m.name, files: rule.files || [], history: [{ date: today, editor: m.name, note: '최초 등록' }] });
+      }
+      return api.apiBootstrap();
+    },
+    apiDeleteRule(id) {
+      const i = rules.findIndex(r => r.id === id);
+      if (i >= 0) rules.splice(i, 1);
+      return api.apiBootstrap();
+    },
+    apiAddComment(id, body) {
+      board.find(p => p.id === id).comments.push({ date: stamp(), author: meInfo().name, body });
+      return api.apiBootstrap();
+    },
+  };
+  return api;
+})();
+
+</script>
