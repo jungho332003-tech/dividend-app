@@ -98,6 +98,101 @@ const { chromium } = require('playwright');
     ok(forced === true, '일정 [새로고침] → apiSyncLeaves(force=true)');
   }
 
+  // 7) 대시보드 내 할 일: 최근 회의록에서 담당이 나이고 끝나지 않은 일만
+  const minji = users.find(u => u.name === '김민지');
+  await asUser(minji.email);
+  await page.evaluate(() => go('dash'));
+  await idle();
+  const todo = await page.evaluate(() => {
+    const panel = [...document.querySelectorAll('#main .panel')].find(p => /내 할 일/.test(p.textContent));
+    return panel ? [...panel.querySelectorAll('.todo-row .t')].map(t => t.textContent) : null;
+  });
+  ok(todo && todo.length === 3, '내 할 일: 김민지 담당 3건 (완료 항목 빼고)' + (todo ? ` [${todo.join(' | ')}]` : ''));
+  ok(todo && todo.some(t => /KPI 목표/.test(t)) && !todo.some(t => /임원 KPI 지급/.test(t)), '여러 명 담당도 포함, 완료는 뺌');
+  await page.click('#main .todo-row');
+  await idle();
+  ok(await page.evaluate(() => page === 'weekly' && weeklyTab === 'min'), '내 할 일을 누르면 회의록으로');
+
+  // 8) 지난 주간보고: 주차를 고르면 보관본(읽기 전용)이 보이고, 이번 주로 돌아온다
+  await page.evaluate(() => { go('weekly'); setTab('weekly', 'team'); });
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('#main .week-pick')), '팀 주간보고에 주차 고르기');
+  await page.selectOption('#main .week-pick', '2026-09-14');
+  await page.waitForFunction(() => /지난 주간보고/.test(document.querySelector('#main h1').textContent) && document.querySelector('#main table.report.team tbody tr'));
+  const pastInfo = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#main table.report.team tbody tr').length,
+    bold: document.querySelectorAll('#main table.report.team td.task.b').length,
+    hr: document.querySelectorAll('#main table.report.hr tbody tr').length,
+    banner: !!document.querySelector('#main .past-banner'),
+  }));
+  ok(pastInfo.rows >= 11 && pastInfo.bold >= 1 && pastInfo.banner, '지난 주간보고 표 (중요 업무 굵게, 보관본 안내)');
+  ok(pastInfo.hr >= 1, '지난 주간보고 인사현황 표');
+  // 9) 인쇄 미리 보기 (지난 주) → 회의록은 이번 주만, Esc 로 닫기
+  await page.evaluate(() => openPrint());
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('#printView').hidden && document.querySelectorAll('#printView .p-table tbody.p-mem').length >= 11), '인쇄 미리 보기 (사람마다 묶음)');
+  await page.keyboard.press('Escape');
+  ok(await page.evaluate(() => document.querySelector('#printView').hidden && !document.body.classList.contains('printing')), 'Esc 로 인쇄 미리 보기 닫힘');
+  await page.evaluate(() => pickWeek(''));
+  await idle();
+  ok(await page.evaluate(() => /팀 주간보고/.test(document.querySelector('#main h1').textContent)), '이번 주로 돌아옴');
+  await page.evaluate(() => openPrint());
+  await idle();
+  await page.click('#printView .print-bar label:nth-of-type(2) input');
+  await idle();
+  ok(await page.evaluate(() => /회의록/.test(document.querySelector('#printView .print-page').textContent) && document.querySelectorAll('#printView .p-table').length >= 4), '인쇄: 회의록 포함 선택');
+  await page.evaluate(() => closePrint());
+
+  // 10) 통합 검색: Ctrl+K → 낱말 → 묶음별 결과 → 누르면 그 글로
+  await page.evaluate(() => go('dash'));
+  await idle();
+  await page.keyboard.press('Control+k');
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('#searchIn') && document.activeElement.id === 'searchIn'), 'Ctrl+K 로 검색 창');
+  await page.fill('#searchIn', '연말정산');
+  await idle();
+  const groups = await page.evaluate(() => [...document.querySelectorAll('#searchOut .s-group h4')].map(h => h.textContent.trim()));
+  ok(groups.length >= 1 && groups.some(g => /이번 주 업무/.test(g)), '검색 결과 묶음: ' + groups.join(', '));
+  ok(await page.evaluate(() => document.querySelectorAll('#searchOut mark').length > 0), '찾은 낱말 강조');
+  await page.fill('#searchIn', '경조사 신청서');
+  await idle();
+  ok(await page.evaluate(() => /회사 기준/.test(document.querySelector('#searchOut').textContent)), '여러 낱말 (첨부 이름까지) 검색');
+  await page.click('#searchOut .s-hit');
+  await idle();
+  ok(await page.evaluate(() => page === 'rules' && document.querySelector('#scrim').hidden && !!document.querySelector('#main .rule-body')), '검색 결과를 누르면 그 기준이 펼쳐짐');
+  await page.keyboard.press('/');
+  await idle();
+  await page.fill('#searchIn', '없는낱말zz');
+  await idle();
+  ok(await page.evaluate(() => /해당하는 내용이 없습니다/.test(document.querySelector('#searchOut').textContent)), '결과 없음 안내');
+  await page.keyboard.press('Escape');
+
+  // 11) 연차 현황: 팀원은 본인 것만, 팀장은 전체 + 부여 일수 저장
+  await page.evaluate(() => go('calendar'));
+  await page.waitForTimeout(500);
+  await page.evaluate(() => openLeaveStats());
+  await page.waitForFunction(() => document.querySelector('#lvBox .lv-kpis'));
+  const mineLv = await page.evaluate(() => [...document.querySelectorAll('#lvBox .lv-kpis b')].map(b => b.textContent));
+  ok(mineLv.length === 3 && mineLv[0] === '15', '팀원: 본인 부여·사용·남음 ' + mineLv.join('/'));
+  await page.keyboard.press('Escape');
+  if (leader) {
+    await asUser(leader.email);
+    await page.evaluate(() => go('calendar'));
+    await page.waitForTimeout(500);
+    await page.evaluate(() => openLeaveStats());
+    await page.waitForFunction(() => document.querySelector('#lvBox table.lv-table tbody tr'));
+    const nRows = await page.evaluate(() => document.querySelectorAll('#lvBox table.lv-table tbody tr').length);
+    ok(nRows >= 10, '팀장: 전체 팀원 연차 표');
+    await page.click('#lvBox .lv-name');
+    await idle();
+    ok(await page.evaluate(() => !!document.querySelector('#lvBox .lv-detail .lv-items li')), '이름을 누르면 휴가 내역');
+    await page.fill('#lvBox input.lv-in[data-name="임채원"]', '15');
+    await page.click('#lvSave');
+    await page.waitForFunction(() => { const tr = [...document.querySelectorAll('#lvBox tbody tr')].find(t => /임채원/.test(t.textContent)); return tr && /14\.5/.test(tr.textContent); });
+    ok(true, '부여 일수 저장 → 남은 연차 14.5');
+    await page.keyboard.press('Escape');
+  }
+
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
   ok(JSON.stringify(safe) === JSON.stringify([true, true, false, false, false]), '링크 검사 okUrl');

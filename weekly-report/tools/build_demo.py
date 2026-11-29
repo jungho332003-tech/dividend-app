@@ -12,6 +12,8 @@ NOTO = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel=
 assert app.count(PRET) == 1 and app.count('<!-- MOCK -->') == 1
 html = app.replace(PRET, NOTO).replace('<!-- MOCK -->', mock)
 os.makedirs(out_dir, exist_ok=True)
+# 웹앱은 doGet 이 viewport 를 붙인다 → 화면 점검용 파일에도 붙여 휴대폰 화면이 제대로 보이게 (게시본은 게시할 때 붙는다)
+VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
 for name in ('hr-app-demo.html', 'hr-app-test.html'):
-    open(os.path.join(out_dir, name), 'w', encoding='utf8').write(html)
+    open(os.path.join(out_dir, name), 'w', encoding='utf8').write((VIEWPORT if name == 'hr-app-test.html' else '') + html)
 print('demo →', os.path.join(out_dir, 'hr-app-demo.html'))

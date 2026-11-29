@@ -974,11 +974,104 @@
     .filters button { padding: 6px 14px; }
   }
 
+
+  /* ===== 지난 주간보고 · 인쇄 · 검색 · 내 할 일 · 연차 현황 ===== */
+  .week-pick { width: auto !important; max-width: 260px; height: 36px; padding: 0 30px 0 10px; font-weight: 600; }
+  .past-banner { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; background: var(--panel-2); border: 1px dashed var(--line-strong); color: var(--ink-2); font-size: 13.5px; }
+  .past-banner svg { color: var(--muted); flex: none; }
+  .report td.task.b { font-weight: 700; }
+
+  .todo-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .todo-row:first-child { border-top: 0; padding-top: 2px; }
+  .todo-row:hover .t, .todo-row:focus-visible .t { color: var(--accent); }
+  .todo-row .t { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .todo-row .t small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .todo-row .dd { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .todo-row .dd.due-soon { color: var(--pend-ink); font-weight: 700; }
+
+  .top-search { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .top-search:hover, .top-search:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+  .top-search kbd { font: inherit; font-size: 11px; border: 1px solid var(--line-strong); border-radius: 4px; padding: 0 4px; color: var(--muted); }
+  .search-in { font-size: 15px; height: 44px; margin: 4px 0 6px; }
+  .search-out { display: flex; flex-direction: column; gap: 14px; max-height: min(60vh, 560px); overflow-y: auto; padding-right: 2px; }
+  .s-group h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); font-weight: 700; display: flex; gap: 6px; align-items: center; }
+  .s-hit { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 4px; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
+  .s-hit:first-of-type { border-top: 0; }
+  .s-hit:hover, .s-hit:focus-visible { background: var(--panel-2); outline: none; }
+  .s-hit b { display: block; font-weight: 600; font-size: 14px; }
+  .s-hit span { display: block; color: var(--ink-2); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+  .s-hit small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .s-hit mark, .s-more mark { background: var(--pend-bg); color: var(--pend-ink); border-radius: 3px; padding: 0 1px; }
+  .s-more { color: var(--muted); font-size: 12.5px; padding: 4px; }
+  .s-tip { color: var(--muted); font-size: 13px; padding: 6px 2px; line-height: 1.6; }
+
+  .lv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 2px 0 10px; }
+  .lv-year { width: auto !important; }
+  .lv-help { color: var(--muted); font-size: 12.5px; }
+  table.report.lv-table { width: 100%; min-width: 600px; }
+  .lv-table td, .lv-table th { white-space: nowrap; padding: 7px 8px; }
+  .lv-table td:nth-child(5), .lv-table td:nth-child(6) { white-space: normal; word-break: keep-all; font-size: 13px; color: var(--ink-2); }
+  .lv-table .neg { color: var(--warn-ink); }
+  .lv-name { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; padding: 0; }
+  .lv-name svg { color: var(--muted); transition: transform .15s; }
+  tr.open .lv-name svg { transform: rotate(90deg); }
+  .lv-in { width: 72px !important; height: 32px; text-align: center; padding: 0 6px; }
+  .lv-detail td { background: var(--panel-2); text-align: left !important; padding: 10px 16px !important; }
+  .lv-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .lv-items li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
+  .lv-items li span { min-width: 112px; color: var(--ink-2); }
+  .lv-items li em { font-style: normal; color: var(--muted); }
+  .lv-items li small { color: var(--muted); }
+  .lv-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 10px; }
+  .lv-kpis div { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .lv-kpis span { color: var(--muted); font-size: 12.5px; }
+  .lv-kpis b { font-size: 22px; font-variant-numeric: tabular-nums; }
+  .lv-sub, .lv-none { color: var(--ink-2); font-size: 13.5px; margin: 0 0 8px; }
+
+  .print-view { position: fixed; inset: 0; z-index: 45; background: var(--bg); overflow: auto; }
+  .print-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .print-bar label { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+  .print-bar .sp { flex: 1; }
+  .print-page { width: min(1120px, calc(100% - 32px)); margin: 20px auto 40px; background: #fff; color: #111; padding: 28px 30px; border-radius: 6px; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); font-size: 12.5px; }
+  .print-page h1 { font-size: 17px; margin: 0 0 2px; }
+  .print-page h2 { font-size: 14px; margin: 22px 0 6px; }
+  .print-page .p-sub { color: #555; margin: 0 0 10px; font-size: 12px; }
+  .p-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .p-table th, .p-table td { border: 1px solid #888; padding: 4px 6px; vertical-align: middle; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .p-table th { background: #efefef; font-weight: 700; text-align: center; }
+  .p-table td.c { text-align: center; white-space: nowrap; }
+  .p-table td.nm { text-align: center; font-weight: 700; }
+  .p-table td.nm.undone { background: #fde2e2; }
+  .p-table td.b { font-weight: 700; }
+  .p-table tbody.p-mem { border-top: 2px solid #333; }
+  .p-table .m-done td { color: #888; }
+  @media (max-width: 760px) {
+    .top-search { padding: 0; width: 34px; justify-content: center; }
+    .top-search span, .top-search kbd { display: none; }
+    .week-pick { max-width: 100%; flex: 1 1 100%; }
+    .lv-kpis b { font-size: 19px; }
+    .print-bar { padding: 10px 16px; }
+    .print-page { padding: 18px 14px; font-size: 11.5px; }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .toast { animation: up .18s ease-out; }
     @keyframes up { from { transform: translate(-50%, 8px); opacity: .5; } }
     .modal { animation: pop .16s ease-out; }
     @keyframes pop { from { transform: translateY(6px); opacity: .6; } }
+  }
+
+  /* 인쇄: 인쇄 미리 보기 내용만, A4 가로 */
+  @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    body.printing > *:not(#printView) { display: none !important; }
+    body.printing { background: #fff !important; }
+    body.printing #printView { position: static; overflow: visible; background: #fff; }
+    .print-bar { display: none !important; }
+    .print-page { width: auto; margin: 0; padding: 0; border-radius: 0; box-shadow: none; font-size: 10.5pt; }
+    .p-table tbody.p-mem, .p-table tr { break-inside: avoid; }
+    .p-table thead { display: table-header-group; }
+    .p-table td.nm.undone, .p-table th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
 
@@ -1008,6 +1101,7 @@
 </div>
 
 <div class="meet" id="meet" hidden role="dialog" aria-label="회의 모드"></div>
+<div class="print-view" id="printView" hidden role="dialog" aria-label="인쇄 미리 보기"></div>
 <div class="scrim" id="scrim" hidden><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" hidden></div>
 
@@ -1095,6 +1189,10 @@
     leave: '<path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/>',
     shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
     send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    print: '<path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14" rx="1"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    todo: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   };
   function ic(name, cls) {
     return `<svg class="i ${cls || ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -1264,6 +1362,7 @@
       <div class="crumb"><span>${esc(D.team)} 업무관리</span>${sep}<b>${PAGE_NAMES[page] || ''}</b>${sub ? `${sep}<span>${esc(sub)}</span>` : ''}</div>
       <div class="mbrand"><span class="logo">HR</span><div><b>${esc(D.team)} 업무관리</b><span>${esc(D.week.thisLabel)}</span></div></div>
       <div class="top-right">
+        <button type="button" class="top-search" onclick="openSearch()" title="통합 검색 (Ctrl+K)" aria-label="통합 검색">${ic('search', 'sm')}<span>검색</span><kbd>Ctrl K</kbd></button>
         <span class="week-pill">${ic('calendar', 'sm')}${esc(D.week.thisLabel)}</span>
         ${D.me.isAdmin && D.sheetUrl ? `<a class="sheet-link" href="${esc(D.sheetUrl)}" target="_blank" rel="noopener" title="구글 스프레드시트 열기 (관리자)">${ic('ext', 'sm')}<span>스프레드시트</span></a>` : ''}
         <button type="button" class="top-user" onclick="openMailPrefs()" title="${esc(D.me.email || '')} · 내 알림 메일 설정"><span class="avatar">${initials}</span><b>${esc(D.me.name || '')}</b></button>
@@ -1357,6 +1456,7 @@
             <div class="panel-head"><h2>이번 주 중요 업무 <small class="key-sub">팀원 ★ 표시</small></h2><button class="btn small" onclick="setTab('weekly','team', true)">팀 주간보고</button></div>
             <div>${dueRows}</div>
           </section>`,
+        W && D.me.name && todoPanelHtml(),
         BO && `<section class="panel">
             <div class="panel-head"><h2>공유게시판</h2><button class="btn small ghost" onclick="go('board')">전체 보기${ic('chev', 'sm')}</button></div>
             <div class="list">${boardPreview}</div>
@@ -1496,6 +1596,7 @@
 
     report() {
       if (minDraft) return minEditorHtml(); // 회의록 작성·수정은 넓게
+      if (pastKey) return pastReportView(); // 지난 주간보고 (보관본)
       const s = stats();
       let rows = '';
       D.members.forEach((m, mi) => {
@@ -1516,8 +1617,10 @@
         <div class="head">
           <div><h1>팀 주간보고</h1><p>작성완료 ${s.done}/${s.total}명 · <span class="dot-inline"></span> 미작성</p></div>
           <div class="head-actions">
+            ${weekPickHtml()}
             ${(D.me.isLeader || D.me.isAdmin) && s.total - s.done ? `<button class="btn" onclick="remind()">${ic('bell', 'sm')}미작성자 알림</button>` : ''}
             ${D.me.isAdmin && D.sheetUrl ? `<a class="btn" href="${esc(D.sheetUrl)}" target="_blank" rel="noopener">${ic('ext', 'sm')}시트에서 열기</a>` : ''}
+            <button class="btn" onclick="openPrint()">${ic('print', 'sm')}인쇄</button>
             <button class="btn primary" onclick="openMeeting()">${ic('users', 'sm')}회의 모드</button>
           </div>
         </div>
@@ -2678,6 +2781,7 @@
       <div class="head">
         <div class="cal-title"><h1>일정</h1>${calTogglesHtml(data)}</div>
         <div class="head-actions">
+          ${D.me.name ? `<button class="btn" onclick="openLeaveStats()">${ic('leave', 'sm')}연차 현황</button>` : ''}
           <button class="btn" onclick="calRefresh()">${ic('refresh', 'sm')}새로고침</button>
           <button class="btn primary" onclick="openEventForm()">${ic('plus', 'sm')}일정·휴가 추가</button>
         </div>
@@ -2875,7 +2979,7 @@
     const rows = list.map(p => {
       const open = openPost === p.id;
       const canDel = p.author === D.me.name || D.me.isLeader || D.me.isAdmin;
-      return `<article class="post">
+      return `<article class="post" data-post="${esc(p.id)}">
         <button class="post-head" onclick="togglePost('${esc(p.id)}')" aria-expanded="${open}">
           <span class="chip cat-${esc(p.category)}">${esc(p.category)}</span>
           <span class="post-title">${p.pinned ? `<span class="pin">${ic('pin', 'sm')}</span>` : ''}${esc(p.title)}${p.files && p.files.length ? `<span class="clip" title="첨부 파일">${ic('clip', 'sm')}</span>` : ''}${p.comments.length ? `<span class="cc">[${p.comments.length}]</span>` : ''}</span>
@@ -2979,7 +3083,7 @@
     return list.map(r => {
       const open = openRule === r.id || (ruleQuery && list.length <= 2);
       const first = r.body.split('\n').find(l => l.trim() && !/^\(.*\)$/.test(l.trim())) || '';
-      return `<article class="rule">
+      return `<article class="rule" data-rule="${esc(r.id)}">
         <button class="rule-head" onclick="toggleRule('${esc(r.id)}')" aria-expanded="${open}">
           <span class="rule-title">${hl(r.title)}${r.files && r.files.length ? `<span class="clip" title="첨부 파일">${ic('clip', 'sm')}</span>` : ''}</span>
           <span class="rule-date">${ruleCat === 'all' ? `<span class="chip plain">${esc(r.category)}</span> ` : ''}시행 ${esc(r.effective)}</span>
@@ -3639,7 +3743,18 @@
       });
   }
 
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#scrim').hidden) closeModal(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('#scrim').hidden) { closeModal(); return; }
+    if (e.key === 'Escape' && !$('#printView').hidden) { closePrint(); return; }
+    // 통합 검색: Ctrl+K (맥은 ⌘K), 또는 입력 중이 아닐 때 /
+    const typing = e.target && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable);
+    if (((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+      // 다른 창(글쓰기 등)이 열려 있으면 덮어쓰지 않는다
+      if (!D || !$('#meet').hidden || !$('#printView').hidden || !$('#scrim').hidden) return;
+      e.preventDefault();
+      openSearch();
+    }
+  });
   /* ================= 팀 주간보고: 기한 표시 / 회의 모드 ================= */
   /** 기한: 지났으면 빨강(금주만), 지속은 회색 칩 */
   function dueHtml(it, isThis) {
@@ -3876,6 +3991,367 @@
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); meetGo(meetIdx - 1); }
     else if (e.key === 'Escape') closeMeeting();
   });
+
+
+  /* ================= 지난 주간보고 · 인쇄 ================= */
+  // 보고서 모양 하나로 이번 주(화면 데이터)·지난주(보관본)·인쇄를 같이 그린다
+  // model: { title, thisLabel, nextLabel, members: [{ name, done, note, thisWeek: [{task, due, bold}], nextWeek }], hr: { groups: [{ category, items: [{a, b, memo}] }] } }
+  let pastKey = null;          // 보고 있는 지난 주 (null = 이번 주)
+  const pastData = {};         // 주 → 보관본 (한 번 받으면 다시 부르지 않는다)
+  let printOpts = { hr: true, min: false };
+
+  function currentReportModel() {
+    const tasks = (m, w) => (w === 'this' ? m.thisWeek : m.nextWeek).map(it => ({ task: it.task, due: it.due, bold: isMarked(m, w, it.task) }));
+    return {
+      title: D.week.title, thisLabel: D.week.thisLabel, nextLabel: D.week.nextLabel,
+      members: D.members.map(m => ({ name: m.name, done: m.done, note: noteOf(m), thisWeek: tasks(m, 'this'), nextWeek: tasks(m, 'next') })),
+      hr: currentHrModel(),
+    };
+  }
+  function currentHrModel() {
+    const h = hrData();
+    const groups = [];
+    hrCats().forEach(cat => {
+      const a = h.thisWeek.filter(x => x.category === cat), b = h.nextWeek.filter(x => x.category === cat);
+      const items = [];
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        items.push({
+          a: a[i] ? { target: a[i].target, when: a[i].when } : null,
+          b: b[i] ? { target: b[i].target, when: b[i].when } : null,
+          memo: [a[i] && a[i].memo, b[i] && b[i].memo].filter(Boolean).join(' / '),
+        });
+      }
+      if (items.length) groups.push({ category: cat, items });
+    });
+    return { groups };
+  }
+  /** 읽기 전용 보고서 표. forPrint: 인쇄용 (사람마다 tbody로 묶어 페이지에서 갈라지지 않게) */
+  function reportTableHtml(r, forPrint) {
+    const body = r.members.map((m, mi) => {
+      const n = Math.max(1, m.thisWeek.length, m.nextWeek.length);
+      let rows = '';
+      for (let i = 0; i < n; i++) {
+        const a = m.thisWeek[i], b = m.nextWeek[i];
+        const nm = forPrint
+          ? `<td class="nm ${m.done ? '' : 'undone'}" rowspan="${n}">${esc(m.name)}</td>`
+          : `<td class="nm" rowspan="${n}">${m.done ? '' : '<span class="dot" title="작성완료 미체크" aria-label="미작성"></span>'}<b>${esc(m.name)}</b></td>`;
+        rows += `<tr class="${i === 0 ? 'top' : ''} ${!forPrint && mi % 2 ? 'alt' : ''}">${i === 0 ? nm : ''}`
+          + `<td class="task ${a && a.bold ? 'b' : ''}">${esc(a ? a.task : '')}</td><td class="c">${esc(a ? a.due : '')}</td>`
+          + `<td class="task ${forPrint ? '' : 'split'} ${b && b.bold ? 'b' : ''}">${esc(b ? b.task : '')}</td><td class="c">${esc(b ? b.due : '')}</td>`
+          + (i === 0 ? `<td rowspan="${n}" class="${forPrint ? '' : 'split note'}">${esc(m.note)}</td>` : '') + '</tr>';
+      }
+      return forPrint ? `<tbody class="p-mem">${rows}</tbody>` : rows;
+    }).join('');
+    const head = `<thead><tr><th rowspan="2">이 름</th><th colspan="2" class="th-this">${forPrint ? '' : '<span class="wk this">금주</span>'}${esc(r.thisLabel)}</th><th colspan="2" class="th-next split">${forPrint ? '' : '<span class="wk next">차주</span>'}${esc(r.nextLabel)}</th><th rowspan="2" class="split">휴무계획/특이사항</th></tr>`
+      + `<tr><th class="th-this">금주 주요업무</th><th class="th-this">기한</th><th class="th-next split">차주 주요업무</th><th class="th-next">기한</th></tr></thead>`;
+    const cols = forPrint
+      ? '<colgroup><col style="width:8%"><col style="width:30%"><col style="width:8%"><col style="width:30%"><col style="width:8%"><col style="width:16%"></colgroup>'
+      : '<colgroup><col style="width:92px"><col><col style="width:96px"><col><col style="width:96px"><col style="width:15%"></colgroup>';
+    const empty = `<tbody><tr><td colspan="6" class="empty">작성 대상 팀원이 없습니다.</td></tr></tbody>`;
+    return forPrint
+      ? `<table class="p-table">${cols}${head}${body || empty}</table>`
+      : `<table class="report team">${cols}${head}<tbody>${body || '<tr><td colspan="6" class="empty">작성 대상 팀원이 없습니다.</td></tr>'}</tbody></table>`;
+  }
+  /** 휴대폰: 사람별 카드 (읽기 전용) */
+  function reportCardsStatic(r) {
+    const list = items => items.length ? `<ul>${items.map(it => `<li class="${it.bold ? 'mk' : ''}"><span>${esc(it.task)}</span><em>${esc(it.due)}</em></li>`).join('')}</ul>` : '<p class="none">작성한 업무가 없습니다.</p>';
+    return r.members.map(m => `<article class="mcard">
+        <div class="mcard-head"><b>${esc(m.name)}</b>${m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>'}</div>
+        <div class="msec wk-this"><h4><span class="wk this">금주</span>${esc(r.thisLabel)}</h4>${list(m.thisWeek)}</div>
+        <div class="msec wk-next"><h4><span class="wk next">차주</span>${esc(r.nextLabel)}</h4>${list(m.nextWeek)}</div>
+        ${m.note ? `<p class="mnote">${ic('leave', 'sm')}<span><b>휴무·특이사항</b> ${esc(m.note)}</span></p>` : ''}
+      </article>`).join('') || '<div class="notice">작성 대상 팀원이 없습니다.</div>';
+  }
+  /** 인사현황 표 (읽기 전용) */
+  function hrStaticHtml(hr, thisLabel, nextLabel, forPrint) {
+    const body = (hr.groups || []).map(g => g.items.map((it, i) => `<tr class="${i === 0 ? 'top' : ''}">${i === 0 ? `<td class="cat c" rowspan="${g.items.length}">${esc(g.category)}</td>` : ''}`
+      + `<td>${esc(it.a ? it.a.target : '')}</td><td class="c">${esc(it.a ? it.a.when : '')}</td><td>${esc(it.b ? it.b.target : '')}</td><td class="c">${esc(it.b ? it.b.when : '')}</td><td>${esc(it.memo)}</td></tr>`).join('')).join('');
+    return `<table class="${forPrint ? 'p-table' : 'report hr'}">
+      ${forPrint ? '<colgroup><col style="width:8%"><col style="width:30%"><col style="width:10%"><col style="width:30%"><col style="width:10%"><col style="width:12%"></colgroup>' : ''}
+      <thead><tr><th rowspan="2">구 분</th><th colspan="2">${esc(thisLabel)}</th><th colspan="2">${esc(nextLabel)}</th><th rowspan="2">비고</th></tr>
+      <tr><th>대상 및 내용</th><th>일자/기간</th><th>대상 및 내용</th><th>발령일</th></tr></thead>
+      <tbody>${body || '<tr><td colspan="6" class="empty c">등록된 인사현황이 없습니다.</td></tr>'}</tbody></table>`;
+  }
+
+  /** 팀 주간보고 위 주차 고르기 (이번 주 + 보관된 지난 주) */
+  function weekPickHtml() {
+    const weeks = D.pastWeeks || [];
+    if (!weeks.length) return '';
+    return `<select class="field-in week-pick" onchange="pickWeek(this.value)" aria-label="주차 고르기 (지난 주간보고)">
+      <option value="" ${pastKey ? '' : 'selected'}>이번 주 · ${esc(D.week.thisLabel)}</option>
+      ${weeks.map(w => `<option value="${esc(w.key)}" ${pastKey === w.key ? 'selected' : ''}>${esc(w.label)}</option>`).join('')}
+    </select>`;
+  }
+  function pickWeek(k) {
+    pastKey = k || null;
+    if (pastKey && !pastData[pastKey]) {
+      const want = pastKey;
+      call('apiPastReport', want)
+        .then(r => { pastData[want] = r; })
+        .catch(e => { if (pastKey === want) pastKey = null; fail(e); })
+        .then(() => { if (page === 'weekly' && weeklyTab === 'team') render(); });
+    }
+    render();
+  }
+  function pastLabel(k) { return ((D.pastWeeks || []).find(w => w.key === k) || {}).label || k; }
+  /** 지난 주간보고 (보관본, 읽기 전용) */
+  function pastReportView() {
+    const r = pastData[pastKey];
+    const head = `
+      <div class="head">
+        <div><h1>${ic('history', 'sm')}지난 주간보고</h1><p>${esc(pastLabel(pastKey))}${r && r.updated ? ` · 마지막 갱신 ${esc(r.updated)}` : ''}</p></div>
+        <div class="head-actions">
+          ${weekPickHtml()}
+          <button class="btn" onclick="pickWeek('')">이번 주로</button>
+          ${r ? `<button class="btn" onclick="openPrint()">${ic('print', 'sm')}인쇄</button>` : ''}
+        </div>
+      </div>
+      <div class="past-banner">${ic('history', 'sm')}주차를 넘길 때 보관한 주간보고입니다. 고칠 수 없고 보기만 합니다.</div>`;
+    if (!r) return head + '<section class="panel"><div class="loading">불러오는 중…</div></section>';
+    const done = r.members.filter(m => m.done).length;
+    return head + `
+      <section class="panel">
+        <p class="report-title">■ ${esc(r.title)}</p>
+        <p class="report-note">작성완료 ${done}/${r.members.length}명 · 굵은 글씨: 중요 업무</p>
+        <div class="mcards">${reportCardsStatic(r)}</div>
+        <div class="table-wrap desk">${reportTableHtml(r, false)}</div>
+        <div class="hr-sec">
+          <div class="panel-head"><h2>■ 인사 현황</h2></div>
+          <div class="table-wrap">${hrStaticHtml(r.hr, r.hr.thisLabel || r.thisLabel, r.hr.nextLabel || r.nextLabel, false)}</div>
+        </div>
+      </section>`;
+  }
+
+  /** 인쇄 미리 보기: 보고 있는 주(이번 주 또는 지난 주)를 종이 모양으로 → [인쇄] */
+  function openPrint() {
+    if (pastKey && !pastData[pastKey]) return;
+    $('#printView').hidden = false;
+    document.body.classList.add('printing');
+    drawPrint();
+    const b = $('#printView .print-bar .primary'); if (b) b.focus();
+  }
+  function closePrint() {
+    $('#printView').hidden = true;
+    $('#printView').innerHTML = '';
+    document.body.classList.remove('printing');
+  }
+  function drawPrint() {
+    const past = pastKey ? pastData[pastKey] : null;
+    const r = past || currentReportModel();
+    const hrThis = past ? (r.hr.thisLabel || r.thisLabel) : D.week.thisLabel, hrNext = past ? (r.hr.nextLabel || r.nextLabel) : D.week.nextLabel;
+    const m = !past ? minCur() : null;
+    const d = now();
+    $('#printView').innerHTML = `
+      <div class="print-bar">
+        <b>${ic('print', 'sm')} 인쇄 미리 보기</b>
+        <label><input type="checkbox" ${printOpts.hr ? 'checked' : ''} onchange="printOpts.hr=this.checked;drawPrint()">인사현황</label>
+        ${m ? `<label><input type="checkbox" ${printOpts.min ? 'checked' : ''} onchange="printOpts.min=this.checked;drawPrint()">회의록 (${esc(minDateText(m.date, ''))})</label>` : ''}
+        <span class="sp"></span>
+        <button class="btn primary" onclick="window.print()">${ic('print', 'sm')}인쇄</button>
+        <button class="btn" onclick="closePrint()">닫기</button>
+      </div>
+      <div class="print-page">
+        <h1>■ ${esc(r.title)}</h1>
+        <p class="p-sub">${past ? `지난 주간보고 (보관본) · ${esc(pastLabel(pastKey))}` : esc(D.week.thisLabel)} · 출력 ${d.getFullYear()}.${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${hm(d)}</p>
+        ${reportTableHtml(r, true)}
+        ${printOpts.hr ? `<h2>■ 인사 현황</h2>${hrStaticHtml(r.hr, hrThis, hrNext, true)}` : ''}
+        ${m && printOpts.min ? minPrintHtml(m) : ''}
+      </div>`;
+  }
+  function minPrintHtml(m) {
+    const sp = minSpans(m.items);
+    const rows = m.items.map((x, i) => `<tr class="${x.status === '완료' ? 'm-done' : ''}">`
+      + (sp.cat[i] ? `<td rowspan="${sp.cat[i]}">${esc(x.cat)}</td>` : '') + (sp.sub[i] ? `<td rowspan="${sp.sub[i]}">${esc(x.sub)}</td>` : '')
+      + `<td>${esc(x.content)}</td><td class="c">${esc(x.owner)}</td><td class="c">${esc(minDueText(x.due))}</td><td class="c">${esc(x.status)}</td></tr>`).join('');
+    return `<h2>■ 회의록</h2>
+      <table class="p-table"><colgroup><col style="width:9%"><col style="width:91%"></colgroup>
+        <tbody><tr><th>일 시</th><td>${esc(minDateText(m.date, m.time))}${m.place ? ` · ${esc(m.place)}` : ''}</td></tr>
+        <tr><th>참석자</th><td>${esc(m.attendees)}</td></tr>${m.vision ? `<tr><th>방향성</th><td>${esc(m.vision)}</td></tr>` : ''}</tbody></table>
+      <table class="p-table" style="margin-top:6px"><colgroup><col style="width:12%"><col style="width:12%"><col><col style="width:11%"><col style="width:11%"><col style="width:9%"></colgroup>
+        <thead><tr><th>구분</th><th>세부</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="c">항목이 없습니다.</td></tr>'}</tbody></table>`;
+  }
+
+  /* ================= 대시보드: 내 할 일 (회의록) ================= */
+  /** 가장 최근 회의록에서 담당이 나인 항목 중 완료가 아닌 것 (새 회의록은 지난 회의록의 남은 항목을 이어받는다) */
+  function myTodos() {
+    const m = minList()[0];
+    if (!m || !D.me.name) return { m: null, items: [] };
+    const me = D.me.name, short = me.length === 3 ? me.slice(1) : '';
+    const mine = x => minOwners(x.owner).some(o => o === me || (short && o === short));
+    const due = x => DUE_ISO.test(x.due || '') ? x.due : '9999';
+    const items = (m.items || []).map((x, i) => Object.assign({ _i: i }, x))
+      .filter(x => mine(x) && x.status !== '완료' && x.status !== '-' && String(x.content || x.sub || x.cat || '').trim())
+      .sort((a, b) => due(a).localeCompare(due(b)) || a._i - b._i);
+    return { m, items };
+  }
+  function todoPanelHtml() {
+    const t = myTodos();
+    const today = dkey(now());
+    const rows = t.items.map(x => {
+      const iso = DUE_ISO.test(x.due || '') ? x.due : '';
+      const days = iso ? Math.round((parseD(iso) - parseD(today)) / 864e5) : null;
+      const cls = days == null ? '' : days < 0 ? 'due-late' : days <= 2 ? 'due-soon' : '';
+      const title = days == null ? '' : days < 0 ? `${-days}일 지남` : days === 0 ? '오늘까지' : `${days}일 남음`;
+      return `<div class="todo-row" ${tapAttr(`minSel='${esc(t.m.id)}';setTab('weekly','min',true)`)}>
+        <span class="m-st ${minStatusCls(x.status)}">${esc(x.status || '-')}</span>
+        <span class="t">${esc(x.content || x.sub || x.cat)}${x.cat || x.sub ? `<small>${esc([x.cat, x.content ? x.sub : ''].filter(Boolean).join(' · '))}</small>` : ''}</span>
+        <span class="dd ${cls}" ${title ? `title="${title}"` : ''}>${esc(minDueText(x.due))}</span>
+      </div>`;
+    }).join('');
+    const sub = t.m ? `${esc(minDateText(t.m.date, ''))} 회의록` : '회의록 없음';
+    return `<section class="panel">
+      <div class="panel-head"><h2>${ic('todo', 'sm')}내 할 일 <small class="key-sub">${sub}</small></h2>${t.m ? `<button class="btn small" onclick="minSel='${esc(t.m.id)}';setTab('weekly','min',true)">회의록</button>` : ''}</div>
+      <div>${rows || `<div class="empty">${t.m ? '회의록에서 나에게 배정된, 끝나지 않은 일이 없습니다.' : '아직 회의록이 없습니다.'}</div>`}</div>
+    </section>`;
+  }
+
+  /* ================= 통합 검색 (게시판 · 회사 기준 · 회의록 · 이번 주 업무 · 인사현황) ================= */
+  let searchQ = '';
+  const reEsc = k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** 찾은 낱말을 <mark>로 (원문에서 찾고 조각마다 escape → 태그·엔티티가 깨지지 않게) */
+  function markToks(text, toks) {
+    const t = String(text || '');
+    if (!toks.length) return esc(t);
+    const re = new RegExp(toks.map(reEsc).join('|'), 'gi');
+    let out = '', last = 0, m;
+    while ((m = re.exec(t))) {
+      if (!m[0]) { re.lastIndex++; continue; }
+      out += esc(t.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>';
+      last = m.index + m[0].length;
+    }
+    return out + esc(t.slice(last));
+  }
+  /** 처음 찾은 곳 앞뒤만 잘라 보여 준다 */
+  function snippetOf(text, toks, len) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const low = t.toLowerCase();
+    let at = -1;
+    toks.forEach(k => { const i = low.indexOf(k); if (i >= 0 && (at < 0 || i < at)) at = i; });
+    if (at < 0) return '';
+    const w = len || 36, s = Math.max(0, at - w), e = Math.min(t.length, at + w * 2);
+    return (s > 0 ? '…' : '') + markToks(t.slice(s, e), toks) + (e < t.length ? '…' : '');
+  }
+  /** 검색 대상 (볼 권한이 있는 메뉴만, 화면이 이미 가진 데이터) */
+  function searchItems() {
+    const out = [];
+    if (can('weekly')) {
+      D.members.forEach(m => ['this', 'next'].forEach(w => (w === 'this' ? m.thisWeek : m.nextWeek).forEach(it => out.push({
+        kind: 'task', title: `${m.name} · ${w === 'this' ? '금주' : '차주'}`, text: it.task, meta: it.due || '', act: `showMember('${esc(m.name)}')`,
+      }))));
+      minList().forEach(m => out.push({
+        kind: 'min', title: `${minDateText(m.date, m.time)}${m.place ? ' · ' + m.place : ''}`,
+        text: [m.vision, m.attendees].concat((m.items || []).map(x => [x.cat, x.sub, x.content, x.owner].filter(Boolean).join(' '))).join(' / '),
+        meta: `항목 ${(m.items || []).length}개`, act: `minSel='${esc(m.id)}';setTab('weekly','min',true)`,
+      }));
+      const h = hrData();
+      h.thisWeek.concat(h.nextWeek, h.later || []).forEach(x => out.push({
+        kind: 'hr', title: `${x.category} · ${x.target}`, text: [x.target, x.memo, x.author].filter(Boolean).join(' '), meta: x.when || '', act: `setTab('weekly','hr',true)`,
+      }));
+    }
+    if (can('board')) D.board.forEach(p => out.push({
+      kind: 'board', title: p.title, text: [p.body].concat((p.comments || []).map(c => c.body), (p.files || []).map(f => f.name)).join(' / '),
+      meta: `${p.category} · ${p.author} · ${String(p.date).slice(0, 10)}`, act: `searchOpenPost('${esc(p.id)}')`,
+    }));
+    if (can('rules')) D.rules.forEach(r => out.push({
+      kind: 'rule', title: r.title, text: [r.body, r.category, r.owner].concat((r.history || []).map(x => x.note), (r.files || []).map(f => f.name)).join(' / '),
+      meta: `${r.category} · ${r.effective} 시행`, act: `searchOpenRule('${esc(r.id)}')`,
+    }));
+    return out;
+  }
+  const SEARCH_GROUPS = [['task', '이번 주 업무', 'weekly'], ['min', '회의록', 'todo'], ['board', '공유게시판', 'board'], ['rule', '회사 기준', 'rules'], ['hr', '인사현황', 'users']];
+  function searchResultsHtml(q) {
+    const toks = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!toks.length) return `<div class="s-tip">${[can('weekly') && '이번 주 업무·회의록·인사현황', can('board') && '공유게시판(댓글·첨부 이름 포함)', can('rules') && '회사 기준'].filter(Boolean).join(', ')}에서 찾습니다.<br>낱말을 띄어 쓰면 모두 들어 있는 것만 찾습니다. 단축키: <b>Ctrl+K</b> 또는 <b>/</b></div>`;
+    const hits = searchItems().filter(x => { const all = (x.title + ' ' + x.text + ' ' + x.meta).toLowerCase(); return toks.every(k => all.includes(k)); });
+    if (!hits.length) return `<div class="empty">"${esc(q)}"에 해당하는 내용이 없습니다.</div>`;
+    const MAX = 20;
+    return SEARCH_GROUPS.map(([kind, label, icon]) => {
+      const list = hits.filter(x => x.kind === kind);
+      if (!list.length) return '';
+      return `<div class="s-group"><h4>${ic(icon, 'xs')}${label} ${list.length}</h4>${list.slice(0, MAX).map(x => `<button type="button" class="s-hit" onclick="closeModal();${x.act}">
+          <b>${markToks(x.title, toks)}</b>${kind === 'task' ? '' : `<span>${snippetOf(x.text, toks) || markToks(String(x.text).slice(0, 80), toks)}</span>`}${kind === 'task' ? `<span>${markToks(x.text, toks)}</span>` : ''}${x.meta ? `<small>${esc(x.meta)}</small>` : ''}
+        </button>`).join('')}${list.length > MAX ? `<div class="s-more">… 외 ${list.length - MAX}건 (낱말을 더 넣어 좁혀 보세요)</div>` : ''}</div>`;
+    }).join('');
+  }
+  function openSearch() {
+    if (!D) return;
+    openModal(`<h3>${ic('search', 'sm')} 통합 검색</h3>
+      <input class="field-in search-in" id="searchIn" type="search" placeholder="찾을 낱말 (예: 연말정산, 채용, 4대보험)" value="${esc(searchQ)}" autocomplete="off" aria-label="검색어">
+      <div class="search-out" id="searchOut">${searchResultsHtml(searchQ)}</div>`);
+    $('#modal').classList.add('wide');
+    const inp = $('#searchIn');
+    inp.focus(); inp.select();
+    inp.oninput = () => { searchQ = inp.value; $('#searchOut').innerHTML = searchResultsHtml(searchQ); };
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const f = $('#searchOut .s-hit'); if (f) f.click(); } };
+  }
+  /** 찾은 글로 이동: 펼치고 그 자리로 */
+  function searchOpenPost(id) { openPost = id; boardFilter = 'all'; go('board'); scrollToEl(`[data-post="${id}"]`); }
+  function searchOpenRule(id) { openRule = id; ruleCat = 'all'; ruleQuery = ''; go('rules'); scrollToEl(`[data-rule="${id}"]`); }
+  function scrollToEl(sel) { setTimeout(() => { const el = document.querySelector(sel); if (el) el.scrollIntoView({ block: 'center' }); }, 60); }
+
+  /* ================= 연차 사용 현황 (일정 메뉴) ================= */
+  let lvYear = null, lvData = null, lvOpen = null, lvDraft = {};
+  const lvNum = x => String(Math.round(x * 100) / 100);
+  function lvDay(k) { const d = parseD(k); return `${d.getMonth() + 1}/${d.getDate()}(${DAY[d.getDay()]})`; }
+  function openLeaveStats(year) {
+    lvYear = year || lvYear || now().getFullYear();
+    if ($('#scrim').hidden || !$('#lvBox')) { // 닫았다가 다시 열 때도 창을 새로 연다
+      lvOpen = null; lvDraft = {};
+      openModal(`<h3>${ic('leave', 'sm')} 연차 사용 현황</h3><div id="lvBox"><div class="loading">불러오는 중…</div></div>`);
+      $('#modal').classList.add('wide');
+    } else $('#lvBox').innerHTML = '<div class="loading">불러오는 중…</div>';
+    const y = lvYear;
+    call('apiLeaveStats', y).then(d => { if (y !== lvYear) return; lvData = d; drawLeaveStats(); })
+      .catch(e => { const b = $('#lvBox'); if (b) b.innerHTML = `<div class="notice">${esc(e.message || e)}</div>`; });
+  }
+  function lvToggle(name) { lvOpen = lvOpen === name ? null : name; drawLeaveStats(); }
+  function drawLeaveStats() {
+    const d = lvData, box = $('#lvBox');
+    if (!box || !d) return;
+    const yearSel = `<select class="field-in lv-year" onchange="openLeaveStats(+this.value)" aria-label="연도">${d.years.map(y => `<option value="${y}" ${y === d.year ? 'selected' : ''}>${y}년</option>`).join('')}</select>`;
+    const parts = p => [p.full ? `연차 ${lvNum(p.full)}일` : '', p.half ? `반차 ${p.half}회` : '', p.quarter ? `반반차 ${p.quarter}회` : ''].filter(Boolean).join(' · ') || '-';
+    const others = p => Object.keys(p.other).map(k => `${k} ${lvNum(p.other[k])}일`).join(' · ') || '-';
+    const remain = p => p.remain == null ? '-' : `<b class="${p.remain < 0 ? 'neg' : ''}">${lvNum(p.remain)}</b>`;
+    const detail = p => p.items.length
+      ? `<ul class="lv-items">${p.items.map(it => `<li><span>${esc(it.start === it.end ? lvDay(it.start) : `${lvDay(it.start)}~${lvDay(it.end)}`)}</span><b>${esc(it.type)}</b><em>${lvNum(it.days)}일${it.counted ? '' : ' · 연차에서 빼지 않음'}</em>${it.memo ? `<small>${esc(it.memo)}</small>` : ''}</li>`).join('')}</ul>`
+      : '<p class="lv-none">이 해에 등록된 휴가가 없습니다.</p>';
+    const help = '<span class="lv-help">근무일 기준 (주말·공휴일 빼고) · 연차 1일 · 반차 0.5일 · 반반차 0.25일</span>';
+    if (!d.all) {
+      const p = d.rows[0];
+      box.innerHTML = `<div class="lv-bar">${yearSel}${help}</div>` + (p ? `
+        <div class="lv-kpis"><div><span>부여</span><b>${p.granted == null ? '-' : lvNum(p.granted)}</b></div><div><span>사용</span><b>${lvNum(p.used)}</b></div><div><span>남음</span>${p.remain == null ? '<b>-</b>' : remain(p)}</div></div>
+        <p class="lv-sub">${parts(p)}${Object.keys(p.other).length ? ` · 그 밖의 휴가: ${others(p)}` : ''}</p>
+        ${detail(p)}
+        ${p.granted == null ? '<p class="lv-help">부여 일수는 팀장·관리자가 입력하면 보입니다.</p>' : ''}` : '<div class="empty">[팀원] 시트에 등록된 사람만 볼 수 있습니다.</div>')
+        + '<div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">닫기</button></div>';
+      return;
+    }
+    const val = p => p.name in lvDraft ? lvDraft[p.name] : (p.granted == null ? '' : lvNum(p.granted));
+    const rows = d.rows.map(p => `<tr class="${lvOpen === p.name ? 'open' : ''}">
+        <td><button type="button" class="lv-name" onclick="lvToggle('${esc(p.name)}')" aria-expanded="${lvOpen === p.name}">${esc(p.name)}${ic('chev', 'xs')}</button></td>
+        <td class="c">${d.canEdit ? `<input class="field-in lv-in" inputmode="decimal" data-name="${esc(p.name)}" value="${esc(val(p))}" oninput="lvDraft[this.dataset.name]=this.value" aria-label="${esc(p.name)} 부여 일수">` : (p.granted == null ? '-' : lvNum(p.granted))}</td>
+        <td class="c"><b>${lvNum(p.used)}</b></td>
+        <td class="c">${remain(p)}</td>
+        <td>${parts(p)}</td>
+        <td>${others(p)}</td>
+      </tr>${lvOpen === p.name ? `<tr class="lv-detail"><td colspan="6">${detail(p)}</td></tr>` : ''}`).join('');
+    box.innerHTML = `<div class="lv-bar">${yearSel}${help}<span class="lv-help">· 이름을 누르면 내역</span></div>
+      <div class="table-wrap"><table class="report lv-table">
+        <thead><tr><th>이름</th><th>부여</th><th>사용</th><th>남음</th><th>연차 내역</th><th>그 밖의 휴가</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="6" class="empty">팀원이 없습니다.</td></tr>'}</tbody>
+      </table></div>
+      <div class="modal-actions">${d.canEdit ? '<button type="button" class="btn primary" id="lvSave" onclick="saveLeaveGrants()">부여 일수 저장</button>' : ''}<button type="button" class="btn" onclick="closeModal()">닫기</button></div>`;
+  }
+  function saveLeaveGrants() {
+    const list = Array.from(document.querySelectorAll('#lvBox .lv-in')).map(el => ({ name: el.dataset.name, days: el.value.trim() }));
+    const bad = list.find(x => x.days !== '' && !(Number(x.days) >= 0 && Number(x.days) <= 100));
+    if (bad) { toast(`${bad.name}: 부여 일수는 0~100 사이 숫자로 넣어 주세요.`); return; }
+    const btn = $('#lvSave'); if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    call('apiSaveLeaveGrants', lvData.year, list)
+      .then(d => { lvData = d; lvDraft = {}; drawLeaveStats(); toast('부여 일수를 저장했습니다.'); })
+      .catch(e => { if (btn) { btn.disabled = false; btn.textContent = '부여 일수 저장'; } fail(e); });
+  }
 
   /* ================= 대시보드: 눌러서 자세히 ================= */
   /** 누를 수 있는 카드/줄 (키보드 Enter로도) */
@@ -4634,7 +5110,7 @@
     bar.hidden = false;
     bar.innerHTML = `<b>예시 화면</b><span>모든 이름·금액은 예시 데이터입니다.</span>
       <label>보는 사람 <select id="demoUser">${MockApi.users().map(u => `<option value="${esc(u.email)}" ${u.email === D.me.email ? 'selected' : ''}>${esc(u.name)} (${esc(u.role)})</option>`).join('')}</select></label>`;
-    $('#demoUser').onchange = e => { MockApi.setUser(e.target.value); draft = draftMine = draftPre = null; upcoming = null; calCache = {}; A = null; load(); };
+    $('#demoUser').onchange = e => { MockApi.setUser(e.target.value); draft = draftMine = draftPre = null; upcoming = null; calCache = {}; A = null; pastKey = null; lvData = null; load(); };
   }
 
   load();

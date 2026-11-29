@@ -194,6 +194,39 @@ const next = call('새 주 첫 화면', 'apiBootstrap', [], MINJI, { now: new Da
 ok(next.week.key === '2026-12-07', '다음 주차로 넘어감');
 ok(next.members.find(m => m.name === '김민지').thisWeek.some(t => t.task === '1월 업무'), '미리 쓴 내용이 금주로');
 
+/* ---------- 지난 주간보고 (보관_ 시트) ---------- */
+ok((next.pastWeeks || []).some(w => w.key === '2026-11-30' && /11월/.test(w.label)), '지난 주간보고 목록에 지난주');
+const past = call('지난 주간보고', 'apiPastReport', ['2026-11-30'], JUNHO, { measure: true });
+const pm = past.members.find(m => m.name === '김민지');
+ok(pm && pm.thisWeek[0].task === '연말정산 안내문 작성' && pm.thisWeek[0].bold === true, '지난 보고: 업무와 중요 표시(굵게)');
+ok(pm.thisWeek.length === 2 && pm.thisWeek[1].bold === false, '지난 보고: 중요 아닌 업무는 보통 글씨');
+ok(pm.done === true && past.members.find(m => m.name === '이준호').done === false, '지난 보고: 작성완료 여부');
+ok(/12\/4/.test(pm.note), '지난 보고: 휴무계획/특이사항');
+ok(past.thisLabel && past.nextLabel && /주간업무/.test(past.title), '지난 보고: 주차 제목');
+ok(past.hr.groups.some(g => g.category === '입사' && g.items.some(x => x.a && /홍길동/.test(x.a.target))), '지난 보고: 인사현황 표');
+call('지난 주간보고 (캐시)', 'apiPastReport', ['2026-11-30'], MINJI, { measure: true });
+expectError('apiPastReport', ['2020-01-06'], JUNHO, /보관된 주간보고가 없습니다/, '보관본이 없는 주');
+
+/* ---------- 연차 현황 ---------- */
+const ls = call('연차 현황 (팀장)', 'apiLeaveStats', [2026], LEADER, { measure: true });
+const lr = name => ls.rows.find(r => r.name === name);
+ok(ls.canEdit && ls.rows.length >= 4, '팀장은 전체를 본다');
+ok(lr('김민지').used === 1 && lr('김민지').full === 1, '김민지: 연차 1일');
+ok(lr('이준호').used === 0.5 && lr('이준호').half === 1, '이준호: 오전반차 0.5일');
+ok(lr('정하은').used === 1 && lr('정하은').other['기타'] === 1, '정하은: 연차 1일 + 기타 1일 (기타는 연차에서 빼지 않음)');
+ok(lr('김민지').granted === null && lr('김민지').remain === null, '부여 일수가 없으면 남은 연차는 비움');
+const lsMine = call('연차 현황 (팀원)', 'apiLeaveStats', [2026], MINJI);
+ok(lsMine.rows.length === 1 && lsMine.rows[0].name === '김민지' && !lsMine.canEdit, '팀원은 본인 것만');
+expectError('apiSaveLeaveGrants', [2026, [{ name: '김민지', days: 15 }]], MINJI, /팀장·관리자만/, '팀원은 부여 일수를 못 넣음');
+expectError('apiSaveLeaveGrants', [2026, [{ name: '김민지', days: 'abc' }]], LEADER, /0~100/, '부여 일수 숫자 검사');
+const lsSaved = call('부여 일수 저장', 'apiSaveLeaveGrants', [2026, [{ name: '김민지', days: 15 }, { name: '이준호', days: '16.5' }]], LEADER);
+ok(lsSaved.rows.find(r => r.name === '김민지').remain === 14, '남은 연차 = 부여 - 사용');
+ok(lsSaved.rows.find(r => r.name === '이준호').remain === 16, '반차는 0.5일로 뺀다');
+const lsMine2 = call('연차 현황 (팀원, 부여 후)', 'apiLeaveStats', [2026], MINJI);
+ok(lsMine2.rows[0].granted === 15 && lsMine2.rows[0].remain === 14, '팀원도 본인 부여·남은 연차를 본다');
+call('부여 일수 지우기', 'apiSaveLeaveGrants', [2026, [{ name: '이준호', days: '' }]], ADMIN);
+ok(call('연차 현황 (관리자)', 'apiLeaveStats', [2026], ADMIN).rows.find(r => r.name === '이준호').granted === null, '부여 일수를 비우면 지워진다');
+
 /* ---------- 결과 ---------- */
 console.log(`\n${passes} 통과, ${fails} 실패`);
 console.log('\n호출 수 (캐시 / 속성 / 시트읽기 / 시트쓰기 / 캘린더읽기 / 잠금)');

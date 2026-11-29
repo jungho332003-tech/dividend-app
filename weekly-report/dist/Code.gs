@@ -542,8 +542,8 @@ function applyProtections_(ctx) {
   const budget = ss.getSheetByName(BUDGET.SHEET);
   if (budget) warnOnlyProtect_(budget);
 
-  // 회사 기준: 팀장·관리자만 수정
-  [RULES.SHEET, RULES.HISTORY].forEach(name => {
+  // 회사 기준·연차 부여: 팀장·관리자만 수정
+  [RULES.SHEET, RULES.HISTORY, GRANT.SHEET].forEach(name => {
     const sh = ss.getSheetByName(name);
     if (sh) protectSheet_(sh, leaders.concat(admins));
   });
@@ -804,6 +804,106 @@ function buildReport_(ctx, onlyIfChanged) {
   return true;
 }
 
+/* ---------- 지난 주간보고 (보관_ 시트) ----------
+ * 매주 월요일 주차를 넘길 때 만든 "보관_yyyy-MM-dd" 시트를 읽어 웹앱에서 보여 준다 (읽기만).
+ * 보관본은 바뀌지 않으므로 목록·내용을 6시간 캐시한다 (새로 보관하면 그 주 캐시를 지운다).
+ */
+const PAST_TTL = 21600;
+const PAST_UNDONE_BG = '#fde2e2'; // 보고서에서 작성완료 미체크자 이름 칸 색
+
+/** 'yyyy-MM-dd' → 그날 0시 */
+function dateOfKey_(k) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(k || ''));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+/** 보관된 주 목록 (최근 주부터): [{ key: '2026-11-23', label: '11월 4주 (11/23~11/27)' }] */
+function listPastWeeks_(ctx) {
+  const pre = SHEET.ARCHIVE_PREFIX;
+  return ctx.ss.getSheets()
+    .map(sh => sh.getName())
+    .filter(n => n.indexOf(pre) === 0 && dateOfKey_(n.slice(pre.length)))
+    .map(n => n.slice(pre.length))
+    .sort().reverse()
+    .map(k => ({ key: k, label: getWeekInfo(dateOfKey_(k), ctx.holidays).label }));
+}
+
+/** 지난 주간보고 한 주 (팀원별 업무·중요 표시·작성완료·휴무, 인사현황 표) */
+function apiPastReport(key) {
+  const ctx = getContext();
+  requireMenu_(currentMember_(ctx.members), 'weekly');
+  if (!dateOfKey_(key)) throw new Error('주차를 골라 주세요.');
+  return cached_('past:' + key, () => readPastReport_(ctx, key), PAST_TTL);
+}
+
+/**
+ * 보관 시트 → 화면용. 이름 칸·휴무 칸은 사람마다 합쳐져 있어 첫 줄에만 값이 있다.
+ * 굵은 글씨 = 중요 업무, 이름 칸이 붉으면 작성완료 미체크. 예전 양식(팀장 코멘트 칸이 있던 7칸)도 읽는다.
+ */
+function readPastReport_(ctx, key) {
+  const sh = ctx.ss.getSheetByName(SHEET.ARCHIVE_PREFIX + key);
+  if (!sh) throw new Error('그 주의 보관된 주간보고가 없습니다.');
+  const last = sh.getLastRow();
+  const v = last >= 1 ? sh.getRange(1, 1, last, REPORT.COLS).getValues() : [];
+  const str = x => (x instanceof Date ? fmt(x, 'MM/dd') : String(x == null ? '' : x)).trim();
+  const empty = r => !r.some(x => str(x));
+  // 머리글("이 름") 줄을 찾는다 (양식이 바뀌어도 읽히게)
+  let h = v.findIndex(r => /^이\s*름$/.test(str(r[0])));
+  if (h < 0) h = REPORT.HEADER_ROW - 1;
+  const first = h + 2; // 0부터 센 본문 첫 줄
+  const hrAt = v.findIndex(r => str(r[0]).indexOf('■ 인사 현황') === 0);
+  let end = first;
+  while (end < v.length && end !== hrAt && !empty(v[end])) end++;
+  const n = end - first;
+  const weights = n > 0 ? sh.getRange(first + 1, 2, n, 4).getFontWeights() : [];
+  const bgs = n > 0 ? sh.getRange(first + 1, 1, n, 1).getBackgrounds() : [];
+
+  const members = [];
+  for (let i = 0; i < n; i++) {
+    const r = v[first + i];
+    if (str(r[0])) {
+      members.push({ name: str(r[0]), done: String(bgs[i][0]).toLowerCase() !== PAST_UNDONE_BG, note: str(r[5]), thisWeek: [], nextWeek: [] });
+    }
+    const m = members[members.length - 1];
+    if (!m) continue;
+    if (str(r[1])) m.thisWeek.push({ task: str(r[1]), due: str(r[2]), bold: weights[i][0] === 'bold' });
+    if (str(r[3])) m.nextWeek.push({ task: str(r[3]), due: str(r[4]), bold: weights[i][2] === 'bold' });
+  }
+
+  // 인사현황 표: "■ 인사 현황" 아래 머리글 두 줄, 그다음부터 구분별 줄 (구분 칸도 합쳐져 있다)
+  const hr = { thisLabel: '', nextLabel: '', groups: [] };
+  if (hrAt >= 0) {
+    hr.thisLabel = str((v[hrAt + 1] || [])[1]);
+    hr.nextLabel = str((v[hrAt + 1] || [])[3]);
+    let g = null;
+    for (let i = hrAt + 3; i < v.length; i++) {
+      const r = v[i];
+      if (empty(r)) continue;
+      if (str(r[0])) { g = { category: str(r[0]), items: [] }; hr.groups.push(g); }
+      if (!g) continue; // "등록된 인사현황이 없습니다" 줄
+      const item = {
+        a: str(r[1]) ? { target: str(r[1]), when: str(r[2]) } : null,
+        b: str(r[3]) ? { target: str(r[3]), when: str(r[4]) } : null,
+        memo: str(r[5]),
+      };
+      if (item.a || item.b || item.memo) g.items.push(item);
+    }
+    hr.groups = hr.groups.filter(x => x.items.length);
+  }
+
+  const upd = /갱신\s*([\d/]+\s+[\d:]+)/.exec(str((v[1] || [])[0]));
+  return {
+    key: key,
+    label: getWeekInfo(dateOfKey_(key), ctx.holidays).label,
+    title: str((v[0] || [])[0]).replace(/^■\s*/, ''),
+    thisLabel: str((v[h] || [])[1]),
+    nextLabel: str((v[h] || [])[3]),
+    updated: upd ? upd[1] : '',
+    members: members,
+    hr: hr,
+  };
+}
+
 // ===================================================================
 // Automation.gs
 // ===================================================================
@@ -908,6 +1008,7 @@ function archiveReport_(ctx) {
   const copy = sh.copyTo(ss).setName(name);
   protectSheet_(copy, []);
   copy.hideSheet();
+  cacheRemove_(['past:' + ctx.thisWeek.key, CK.pastWeeks]); // 웹앱 "지난 주간보고" 목록·내용을 새로
 }
 
 /* ---------- 알림 ---------- */
@@ -3837,6 +3938,138 @@ function startOfDay_(d) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+/* ---------- 연차 사용 현황 ----------
+ * [휴가] 시트로 사람별·연도별 사용 일수를 센다 (근무일만: 주말·[공휴일] 제외).
+ *  - 연차 1일 · 반차 0.5일 · 반반차 0.25일 → "사용" (남은 연차에서 뺀다)
+ *  - 정기휴가·경조휴가·대체휴무·기타 → "그 밖의 휴가"로 따로 (연차에서 빼지 않는다). 출장·교육은 휴가가 아니라 세지 않는다.
+ * [연차] 시트 (연도 | 이름 | 부여일수 | 메모): 팀장·관리자가 웹앱에서 부여 일수를 넣으면 남은 연차가 나온다.
+ * 팀장·관리자는 전체, 팀원은 본인 것만 본다.
+ */
+const GRANT = { SHEET: '연차', HEADER: ['연도', '이름', '부여일수', '메모'] };
+const LEAVE_WEIGHT = { '연차': 1, '오전반차': 0.5, '오후반차': 0.5, '반차': 0.5, '오전반반차': 0.25, '오후반반차': 0.25, '반반차': 0.25 };
+const LEAVE_OTHER = ['정기휴가', '경조휴가', '대체휴무', '기타'];
+
+/** s~e(그날 0시) 사이 근무일 수 (주말·공휴일 제외) */
+function workDays_(s, e, holidays) {
+  let n = 0;
+  for (let d = new Date(s.getFullYear(), s.getMonth(), s.getDate()); d <= e; d.setDate(d.getDate() + 1)) {
+    const w = d.getDay();
+    if (w !== 0 && w !== 6 && !holidays.has(ymd(d))) n++;
+  }
+  return n;
+}
+
+function readGrants_(ss, year) {
+  const sh = ss.getSheetByName(GRANT.SHEET);
+  const out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(r => {
+    const name = String(r[1]).trim();
+    if (Number(r[0]) === year && name && String(r[2]).trim() !== '' && !isNaN(Number(r[2]))) out[name] = Number(r[2]);
+  });
+  return out;
+}
+
+function setupGrantSheet_(ss) {
+  const sh = ss.getSheetByName(GRANT.SHEET) || ss.insertSheet(GRANT.SHEET);
+  if (String(sh.getRange(1, 1).getValue()) !== GRANT.HEADER[0]) {
+    sh.getRange(1, 1, 1, GRANT.HEADER.length).setValues([GRANT.HEADER]);
+    styleHeader_(sh.getRange(1, 1, 1, GRANT.HEADER.length));
+    [70, 100, 90, 240].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setFrozenRows(1);
+    sh.getRange('A1').setNote('그해 부여한 연차 일수 (이월분 포함해 적어도 됩니다). 웹앱 [일정 → 연차 현황]에서 팀장·관리자가 입력합니다.');
+  }
+  return sh;
+}
+
+/** year 의 연차 사용 현황. 결과: { year, years, rows: [{name, granted, used, remain, full, half, quarter, other, items}], all, canEdit } */
+function apiLeaveStats(year) {
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'calendar');
+  const all = !!(me.isLeader || me.isAdmin);
+  const thisYear = new Date().getFullYear();
+  const y = Number(year) || thisYear;
+  const rows = leaveRows_(ctx.ss.getSheetByName(LEAVE.SHEET))
+    .filter(r => String(r[0]) && String(r[LCOL.DELETED - 1]).toUpperCase() !== 'Y' && r[LCOL.START - 1] instanceof Date);
+  const years = {};
+  years[thisYear] = true;
+  rows.forEach(r => { years[r[LCOL.START - 1].getFullYear()] = true; });
+  const from = new Date(y, 0, 1), to = new Date(y, 11, 31);
+  const grants = readGrants_(ctx.ss, y);
+  const names = ctx.members.filter(m => m.name).map(m => m.name);
+  const people = {};
+  const person = name => people[name] || (people[name] = {
+    name: name, granted: name in grants ? grants[name] : null, used: 0, full: 0, half: 0, quarter: 0, other: {}, items: [],
+  });
+  names.forEach(person); // [팀원] 순서대로
+  rows.forEach(r => {
+    const name = String(r[LCOL.NAME - 1]).trim();
+    const type = String(r[LCOL.TYPE - 1]).trim();
+    const s = r[LCOL.START - 1];
+    const e = r[LCOL.END - 1] instanceof Date && r[LCOL.END - 1] >= s ? r[LCOL.END - 1] : s;
+    if (!name || e < from || s > to) return;
+    const w = LEAVE_WEIGHT[type];
+    if (w == null && LEAVE_OTHER.indexOf(type) < 0) return; // 출장·교육
+    const days = workDays_(s < from ? from : s, e > to ? to : e, ctx.holidays);
+    const p = person(name);
+    if (w != null) {
+      p.used += w * days;
+      if (w === 1) p.full += days; else if (w === 0.5) p.half += days; else p.quarter += days;
+    } else {
+      p.other[type] = (p.other[type] || 0) + days;
+    }
+    p.items.push({ start: ymd(s), end: ymd(e), type: type, days: w != null ? w * days : days, counted: w != null, memo: String(r[LCOL.MEMO - 1] || '').trim() });
+  });
+  const r2 = x => Math.round(x * 100) / 100;
+  let list = Object.keys(people).map(k => people[k])
+    .filter(p => names.indexOf(p.name) >= 0 || p.items.length); // 예전 팀원은 휴가가 있을 때만
+  if (!all) list = list.filter(p => p.name === me.name);
+  list.forEach(p => {
+    p.used = r2(p.used);
+    p.remain = p.granted == null ? null : r2(p.granted - p.used);
+    p.items.sort((a, b) => a.start.localeCompare(b.start));
+  });
+  return { year: y, years: Object.keys(years).map(Number).sort((a, b) => b - a), rows: list, all: all, canEdit: all };
+}
+
+/** 부여 일수 저장 (팀장·관리자). list: [{ name, days }] — days 가 비어 있으면 지운다 */
+function apiSaveLeaveGrants(year, list) {
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'calendar');
+  if (!me.isLeader && !me.isAdmin) throw new Error('팀장·관리자만 부여 일수를 입력할 수 있습니다.');
+  const y = Number(year);
+  if (!(y >= 2000 && y <= 2100)) throw new Error('연도를 확인해 주세요.');
+  const clean = {};
+  (list || []).forEach(x => {
+    const name = String((x && x.name) || '').trim();
+    const v = String(x && x.days != null ? x.days : '').trim();
+    if (!name) return;
+    if (v === '') { clean[name] = ''; return; }
+    const n = Number(v);
+    if (!(n >= 0 && n <= 100)) throw new Error(`${name}: 부여 일수는 0~100 사이 숫자로 입력해 주세요.`);
+    clean[name] = Math.round(n * 100) / 100;
+  });
+  const sh = setupGrantSheet_(ctx.ss);
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try {
+    const last = sh.getLastRow();
+    const rows = last >= 2 ? sh.getRange(2, 1, last - 1, 3).getValues() : [];
+    const add = [];
+    Object.keys(clean).forEach(name => {
+      const i = rows.findIndex(r => Number(r[0]) === y && String(r[1]).trim() === name);
+      if (i >= 0) { if (String(rows[i][2]) !== String(clean[name])) sh.getRange(i + 2, 3).setValue(clean[name]); }
+      else if (clean[name] !== '') add.push([y, name, clean[name], '']);
+    });
+    if (add.length) sh.getRange(last + 1, 1, add.length, GRANT.HEADER.length).setValues(add);
+  } finally {
+    lock.releaseLock();
+  }
+  return apiLeaveStats(y);
+}
+
 // ===================================================================
 // Files.gs
 // ===================================================================
@@ -4420,6 +4653,7 @@ const CK = {
   rules: 'rules',
   minutes: 'minutes',
   owner: 'owner',
+  pastWeeks: 'pastWeeks', // 보관된 주간보고 목록 (Report.gs)
 };
 const CACHE_MEMO = {}; // 키 → 캐시 문자열 (없으면 null). 이번 실행 동안만
 
@@ -4517,7 +4751,7 @@ function digest_(text) {
 
 /** 첫 화면·자동 갱신에서 쓰는 캐시 키를 한 번에 읽어 두고 컨텍스트를 돌려준다 */
 function warmContext_() {
-  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes]);
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes, CK.pastWeeks]);
   const ctx = getContext();
   cachePrefetch_([CK.members(ctx), CK.hr(ctx)]);
   return ctx;
@@ -4577,6 +4811,7 @@ function apiBootstrap() {
   return Object.assign(base, {
     members: [], hr: { thisWeek: [], nextWeek: [] }, budget: { accounts: [], requests: [] }, board: [], rules: [], minutes: [],
     people: can('weekly') ? ctx.members.filter(m => m.name).map(m => m.name) : [], // 회의록 담당 고르기용 (주간보고를 안 쓰는 팀장도 포함)
+    pastWeeks: can('weekly') ? cached_(CK.pastWeeks, () => listPastWeeks_(ctx), PAST_TTL) : [], // 지난 주간보고 고르기
   }, screenParts_(ctx, base.me, null));
 }
 

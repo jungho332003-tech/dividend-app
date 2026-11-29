@@ -38,25 +38,26 @@ window.MockApi = (function () {
   const memoStore = { 'minji.kim@example.com': { '2026-09-29': '면접 후 평가표 취합\n채용 공고 수정 요청 확인', '2026-09-25': '추석 선물 발송 누락자 확인', '2026-09-22': '3분기 교육비 정산 서류 재무팀 전달\n연말정산 일정 공지 초안', '2026-08-14': '하계휴가 복귀자 면담', '2025-12-30': '연말 결산 자료 백업' } };
 
   // 회의록 (예시)
-  const I = (cat, sub, content, owner, due, status) => ({ cat, sub, content, owner, due, status });
+  // 기한은 실제 앱처럼 날짜면 yyyy-mm-dd 로 저장 (화면에는 10/02 (금)처럼 보인다)
+  const I = (cat, sub, content, owner, due, status) => ({ cat, sub, content, owner, due: /^\d{2}\/\d{2}/.test(due) ? `2026-${due.slice(0, 2)}-${due.slice(3, 5)}` : due, status });
   const minutes = [{ id: '1', date: '2026-09-28', time: '13:30~', place: '10층 1번 회의실', attendees: '오세진, 김민지, 이준호, 박서연, 최도윤, 정하은',
     vision: '인사팀의 방향성\n- 내부 : 팀원&업무를 연결하고, 연결을 통해 확장하며, 함께 성장하는 인사팀\n- 외부 : 조직과 사람을 연결하고, 가능성을 확장하며, 함께 성장을 만들어가는 인사팀',
     editor: '김민지', updated: '2026-09-28 15:10',
     items: [
       I('공유사항 / Next Step', '사업계획', '27년 인건비 계획 수립', '', '-', '진행중'),
-      I('공유사항 / Next Step', '사업계획', '27년 인사팀 사업계획 예산', '', '09/30 (수)', '진행중'),
+      I('공유사항 / Next Step', '사업계획', '27년 인사팀 사업계획 예산', '김민지', '09/30 (수)', '진행중'),
       I('공유사항 / Next Step', '사업계획', '생산성 분석', '', '-', '진행중'),
-      I('공유사항 / Next Step', '평가/보상', '26년 상반기 임원 KPI 지급', '', '10/08 (목)', '완료'),
-      I('공유사항 / Next Step', '평가/보상', '26년 하반기 KPI 목표 설정', '', '10/02 (금)', '진행중'),
+      I('공유사항 / Next Step', '평가/보상', '26년 상반기 임원 KPI 지급', '김민지', '10/08 (목)', '완료'),
+      I('공유사항 / Next Step', '평가/보상', '26년 하반기 KPI 목표 설정', '김민지, 이준호', '10/02 (금)', '진행중'),
       I('공유사항 / Next Step', '승진', '임원 승진 대상 그룹 회신', '', 'CVO보고후', '진행중'),
       I('공유사항 / Next Step', '채용', '매일 아침 공채 지원자 현황 보고', '', '10/14 (수)', '완료'),
-      I('공유사항 / Next Step', '채용', 'scoring 및 자소서 심사 가이드 작성', '', '10/12 (월)', '진행중'),
+      I('공유사항 / Next Step', '채용', 'scoring 및 자소서 심사 가이드 작성', '정하은', '10/12 (월)', '진행중'),
       I('공유사항 / Next Step', '인사관리', 'SC업무개편 및 컴플라이언스 강화', '', '10/07 (수)', '완료'),
-      I('공유사항 / Next Step', '인사관리', '안전/보건관리자 수당인상 기안/적용', '', '10/15 (목)', '진행중'),
-      I('공유사항 / Next Step', '인사관리', '지점장 직책생성 / 수당 50만원 반영', '', '10/16 (금)', '진행예정'),
+      I('공유사항 / Next Step', '인사관리', '안전/보건관리자 수당인상 기안/적용', '박서연', '10/15 (목)', '진행중'),
+      I('공유사항 / Next Step', '인사관리', '지점장 직책생성 / 수당 50만원 반영', '김민지', '10/16 (금)', '진행예정'),
       I('공유사항 / Next Step', '노사', '직장내 괴롭힘 (DD판매) 진행', '', '-', '진행중'),
       I('공유사항 / Next Step', '노사', '노동청 보고자료 보완', '', '10/08 (목)', '완료'),
-      I('일가정양립 법 개정', '', '일가정양립 변경제도 공지', '', 'ERP수정후', '진행중'),
+      I('일가정양립 법 개정', '', '일가정양립 변경제도 공지', '최도윤', 'ERP수정후', '진행중'),
       I('일가정양립 법 개정', '', '4시간 근로시 휴게 면제 신청 관련 워크스캔 변경', '', '12/10 (목)', '진행중'),
       I('신 ERP 관련', '', '경조휴가 일/공휴일 제한 미적용', '', '지속', '진행중'),
       I('신 ERP 관련', '', '검증/개선', '인사팀', '지속', '진행중'),
@@ -292,6 +293,82 @@ window.MockApi = (function () {
   access['jihoon.kang@example.com'].calendar = 'none';
   access['taeo.han@example.com'] = { sheet: 'viewer', folder: 'none', calendar: 'reader', input: 'unprotected' };
 
+
+  // ---- 지난 주간보고 (보관본) 예시 ----
+  const PAST_WEEKS = [
+    { key: '2026-09-21', label: '9월 3주 (9/21~9/23)' },
+    { key: '2026-09-14', label: '9월 2주 (9/14~9/18)' },
+    { key: '2026-09-07', label: '9월 1주 (9/07~9/11)' },
+  ];
+  const PAST_POOL = ['8월 급여 마감 검토', '근태 마감 및 이상자 확인', '추석 상여 지급 준비', '하반기 채용 공고 게시', '입사자 4대보험 취득신고', '퇴사자 4대보험 상실신고',
+    '원천세 신고 자료 정리', '복리후생 포인트 정산', '교육 수료증 발급', '인사기록카드 정리', '노사협의회 안건 정리', '연차 촉진 1차 안내 준비', '건강검진 대상자 안내',
+    '사내 동호회 지원금 지급', '평가 일정 공지 초안', '조직도 변경사항 반영', '경력증명서 발급 대응', '채용 면접 일정 조율', '퇴직금 중간정산 검토', '급여명세서 발송'];
+  const pastDue = (key, plus) => { const d = new Date(key + 'T00:00:00'); d.setDate(d.getDate() + plus); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} (${'일월화수목금토'[d.getDay()]})`; };
+  const pastMd = (key, plus) => { const d = new Date(key + 'T00:00:00'); d.setDate(d.getDate() + plus); return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`; };
+  function pastReport(key) {
+    const wi = PAST_WEEKS.findIndex(w => w.key === key);
+    if (wi < 0) throw new Error('그 주의 보관된 주간보고가 없습니다.');
+    const n = PAST_POOL.length;
+    const members = people.filter(p => p.write).map((p, i) => {
+      const t = (k, plus, bold) => ({ task: PAST_POOL[(i * 3 + wi * 5 + k) % n], due: k === 4 ? '지속' : pastDue(key, plus), bold: !!bold });
+      return {
+        name: p.name, done: (i + wi) % 6 !== 4,
+        note: i === 2 ? `${pastMd(key, 2)} 연차` : i === 5 ? `${pastMd(key, 1)} 오후반차, 외부 교육` : '',
+        thisWeek: [t(0, 1, i % 3 === 0), t(7, 3)].concat(i % 2 ? [t(4, 0)] : []),
+        nextWeek: [t(11, 9), t(13, 10)].slice(0, i % 3 === 1 ? 1 : 2),
+      };
+    });
+    const within = (x, from, days) => { const s0 = new Date(from + 'T00:00:00'), e0 = new Date(s0); e0.setDate(e0.getDate() + days); const d = new Date(x.start + 'T00:00:00'); return d >= s0 && d < e0; };
+    const nextKey = (() => { const d = new Date(key + 'T00:00:00'); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    const groups = [];
+    HR_CATS.forEach(cat => {
+      const a = hr.filter(x => x.category === cat && within(x, key, 7)), b = hr.filter(x => x.category === cat && within(x, nextKey, 7));
+      const items = [];
+      for (let k = 0; k < Math.max(a.length, b.length); k++) items.push({ a: a[k] ? { target: a[k].target, when: hrWhen(a[k].start, a[k].end) } : null, b: b[k] ? { target: b[k].target, when: hrWhen(b[k].start, b[k].end) } : null, memo: [a[k] && a[k].memo, b[k] && b[k].memo].filter(Boolean).join(' / ') });
+      if (items.length) groups.push({ category: cat, items });
+    });
+    const next = PAST_WEEKS[wi - 1] ? PAST_WEEKS[wi - 1].label : '9월 4주 (9/28~10/02)';
+    return { key, label: PAST_WEEKS[wi].label, title: '인사팀 주간업무 (매주 목요일 오후 2시까지)', thisLabel: PAST_WEEKS[wi].label, nextLabel: next, updated: pastDue(key, 3).slice(0, 5) + ' 14:00', members, hr: { thisLabel: PAST_WEEKS[wi].label, nextLabel: next, groups } };
+  }
+
+  // ---- 연차 사용 현황 예시 ----
+  const PAST_LEAVES = [
+    ['김민지', '연차', '2026-03-02', '2026-03-03'], ['김민지', '오후반차', '2026-05-15', '2026-05-15'], ['김민지', '연차', '2026-08-03', '2026-08-07'],
+    ['이준호', '연차', '2026-07-27', '2026-07-31'], ['이준호', '오전반반차', '2026-06-12', '2026-06-12'],
+    ['박서연', '연차', '2026-04-20', '2026-04-21'], ['박서연', '경조휴가', '2026-06-01', '2026-06-03'],
+    ['최도윤', '연차', '2026-08-10', '2026-08-14'], ['정하은', '오전반차', '2026-02-13', '2026-02-13'], ['정하은', '연차', '2026-09-07', '2026-09-08'],
+    ['강지훈', '연차', '2026-01-30', '2026-01-30'], ['윤수아', '연차', '2026-05-04', '2026-05-06'], ['한태오', '대체휴무', '2026-07-03', '2026-07-03'],
+    ['서지우', '연차', '2026-08-24', '2026-08-26'], ['임채원', '오후반차', '2026-09-04', '2026-09-04'], ['문준서', '연차', '2026-03-23', '2026-03-27'],
+    ['오세진', '연차', '2026-08-17', '2026-08-19'], ['김민지', '연차', '2025-12-29', '2025-12-31'],
+  ].map(([name, type, start, end]) => ({ name, type, start, end, memo: '' }));
+  const LV_WEIGHT = { '연차': 1, '오전반차': 0.5, '오후반차': 0.5, '반차': 0.5, '오전반반차': 0.25, '오후반반차': 0.25, '반반차': 0.25 };
+  const LV_OTHER = ['정기휴가', '경조휴가', '대체휴무', '기타'];
+  const grants = { 2026: { '김민지': 15, '이준호': 16, '박서연': 15, '최도윤': 17, '정하은': 15, '강지훈': 15, '윤수아': 18, '한태오': 15, '서지우': 11, '문준서': 19, '오세진': 22 } };
+  function leaveStats(year) {
+    const m = meInfo(), all = m.isLeader || m.isAdmin, y = Number(year) || 2026;
+    const holiSet = new Set(holidays.map(h => h[0]));
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const work = (a, b) => { let n = 0; for (let d = new Date(a + 'T00:00:00'); iso(d) <= b; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && !holiSet.has(iso(d))) n++; return n; };
+    const src = PAST_LEAVES.concat(leaves.map(l => ({ name: l.name, type: l.type, start: l.start, end: l.end || l.start, memo: l.memo || '' })));
+    const years = [...new Set([2026].concat(src.map(l => +l.start.slice(0, 4))))].sort((a, b) => b - a);
+    const g = grants[y] || {};
+    const rows = people.map(p => ({ name: p.name, granted: p.name in g ? g[p.name] : null, used: 0, full: 0, half: 0, quarter: 0, other: {}, items: [] }));
+    src.forEach(l => {
+      const r = rows.find(x => x.name === l.name);
+      if (!r) return;
+      const s0 = l.start < `${y}-01-01` ? `${y}-01-01` : l.start, e0 = l.end > `${y}-12-31` ? `${y}-12-31` : l.end;
+      if (s0 > e0) return;
+      const w = LV_WEIGHT[l.type];
+      if (w == null && LV_OTHER.indexOf(l.type) < 0) return;
+      const days = work(s0, e0);
+      if (w != null) { r.used += w * days; if (w === 1) r.full += days; else if (w === 0.5) r.half += days; else r.quarter += days; }
+      else r.other[l.type] = (r.other[l.type] || 0) + days;
+      r.items.push({ start: l.start, end: l.end, type: l.type, days: w != null ? w * days : days, counted: w != null, memo: l.memo });
+    });
+    rows.forEach(r => { r.used = Math.round(r.used * 100) / 100; r.remain = r.granted == null ? null : Math.round((r.granted - r.used) * 100) / 100; r.items.sort((a, b) => a.start.localeCompare(b.start)); });
+    return { year: y, years, rows: all ? rows : rows.filter(r => r.name === m.name), all, canEdit: all };
+  }
+
   function meInfo() {
     const p = people.find(x => x.email === me);
     const info = { email: p.email, name: p.name, role: p.role, writer: p.write, isLeader: p.role === '팀장', isAdmin: !!p.admin, budgetManager: !!p.budget, recruiter: !!p.recruit };
@@ -360,6 +437,7 @@ window.MockApi = (function () {
           title: '인사팀 주간업무 (매주 목요일 오후 2시까지)', thisStart: '2026-09-28', thisEnd: '2026-10-02', afterLabel: '10월 2주 (10/12~10/16)',
         },
         people: !meInfo().menus.includes('weekly') ? [] : people.map(p => p.name),
+        pastWeeks: !meInfo().menus.includes('weekly') ? [] : PAST_WEEKS.slice(),
         members: !meInfo().menus.includes('weekly') ? [] : people.filter(p => p.write).map(p => {
           const x = inputs[p.name];
           const pr = x.pre || { exists: false, note: '', thisWeek: [], nextWeek: [] };
@@ -670,6 +748,21 @@ window.MockApi = (function () {
     apiAddComment(id, body) {
       board.find(p => p.id === id).comments.push({ date: stamp(), author: meInfo().name, body });
       return api.apiBootstrap();
+    },
+    apiPastReport(key) { return JSON.parse(JSON.stringify(pastReport(key))); },
+    apiLeaveStats(year) { return leaveStats(year); },
+    apiSaveLeaveGrants(year, list) {
+      const m = meInfo();
+      if (!m.isLeader && !m.isAdmin) throw new Error('팀장·관리자만 부여 일수를 입력할 수 있습니다.');
+      const g = grants[year] = grants[year] || {};
+      (list || []).forEach(x => {
+        const v = String(x.days == null ? '' : x.days).trim();
+        if (v === '') { delete g[x.name]; return; }
+        const n = Number(v);
+        if (!(n >= 0 && n <= 100)) throw new Error(`${x.name}: 부여 일수는 0~100 사이 숫자로 입력해 주세요.`);
+        g[x.name] = Math.round(n * 100) / 100;
+      });
+      return leaveStats(year);
     },
   };
   return api;

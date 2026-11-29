@@ -98,6 +98,7 @@ function archiveReport_(ctx) {
   const copy = sh.copyTo(ss).setName(name);
   protectSheet_(copy, []);
   copy.hideSheet();
+  cacheRemove_(['past:' + ctx.thisWeek.key, CK.pastWeeks]); // 웹앱 "지난 주간보고" 목록·내용을 새로
 }
 
 /* ---------- 알림 ---------- */

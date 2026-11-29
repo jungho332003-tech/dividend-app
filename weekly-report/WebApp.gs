@@ -41,6 +41,7 @@ const CK = {
   rules: 'rules',
   minutes: 'minutes',
   owner: 'owner',
+  pastWeeks: 'pastWeeks', // 보관된 주간보고 목록 (Report.gs)
 };
 const CACHE_MEMO = {}; // 키 → 캐시 문자열 (없으면 null). 이번 실행 동안만
 
@@ -138,7 +139,7 @@ function digest_(text) {
 
 /** 첫 화면·자동 갱신에서 쓰는 캐시 키를 한 번에 읽어 두고 컨텍스트를 돌려준다 */
 function warmContext_() {
-  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes]);
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes, CK.pastWeeks]);
   const ctx = getContext();
   cachePrefetch_([CK.members(ctx), CK.hr(ctx)]);
   return ctx;
@@ -198,6 +199,7 @@ function apiBootstrap() {
   return Object.assign(base, {
     members: [], hr: { thisWeek: [], nextWeek: [] }, budget: { accounts: [], requests: [] }, board: [], rules: [], minutes: [],
     people: can('weekly') ? ctx.members.filter(m => m.name).map(m => m.name) : [], // 회의록 담당 고르기용 (주간보고를 안 쓰는 팀장도 포함)
+    pastWeeks: can('weekly') ? cached_(CK.pastWeeks, () => listPastWeeks_(ctx), PAST_TTL) : [], // 지난 주간보고 고르기
   }, screenParts_(ctx, base.me, null));
 }
 

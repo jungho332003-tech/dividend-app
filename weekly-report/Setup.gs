@@ -151,8 +151,8 @@ function applyProtections_(ctx) {
   const budget = ss.getSheetByName(BUDGET.SHEET);
   if (budget) warnOnlyProtect_(budget);
 
-  // 회사 기준: 팀장·관리자만 수정
-  [RULES.SHEET, RULES.HISTORY].forEach(name => {
+  // 회사 기준·연차 부여: 팀장·관리자만 수정
+  [RULES.SHEET, RULES.HISTORY, GRANT.SHEET].forEach(name => {
     const sh = ss.getSheetByName(name);
     if (sh) protectSheet_(sh, leaders.concat(admins));
   });

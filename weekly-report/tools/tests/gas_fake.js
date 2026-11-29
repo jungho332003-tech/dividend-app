@@ -67,7 +67,7 @@ function makeSpreadsheet(state, M) {
   };
   function makeSheet(name) {
     const sh = {
-      _name: name, _data: [], _id: sheetSeq++, _maxRows: 1000,
+      _name: name, _data: [], _fmt: {}, _id: sheetSeq++, _maxRows: 1000,
       getName() { return sh._name; },
       setName(n) { sh._name = n; return sh; },
       getSheetId() { return sh._id; },
@@ -86,7 +86,10 @@ function makeSpreadsheet(state, M) {
         if (typeof a === 'string') { const x = parseA1(a, sh.getMaxRows()); return makeRange(sh, x.row, x.col, x.nr, x.nc); }
         return makeRange(sh, a, b, c || 1, d || 1);
       },
-      getRangeList() { return chain(); },
+      getRangeList(list) {
+        const ranges = (list || []).map(a1 => sh.getRange(a1));
+        return chain({ setFontWeight(w) { ranges.forEach(r => r.setFontWeight(w)); return this; } });
+      },
       appendRow(vals) { M.sheetWrites++; sh._data.push(vals.slice()); return sh; },
       deleteRow(r) { M.sheetWrites++; sh._data.splice(r - 1, 1); return sh; },
       insertRowsAfter(after, n) { sh._maxRows += n; return sh; },
@@ -94,7 +97,7 @@ function makeSpreadsheet(state, M) {
       insertColumnBefore(col) { return sh.insertColumnsBefore(col, 1); },
       getProtections() { return []; },
       protect() { return chain(); },
-      copyTo(dest) { const cp = (dest || ss).insertSheet(sh._name + ' 사본 ' + sheetSeq); cp._data = sh._data.map(r => (r || []).slice()); return cp; },
+      copyTo(dest) { const cp = (dest || ss).insertSheet(sh._name + ' 사본 ' + sheetSeq); cp._data = sh._data.map(r => (r || []).slice()); cp._fmt = JSON.parse(JSON.stringify(sh._fmt)); return cp; },
       hideSheet() { return sh; },
       hideColumns(c, n) { sh._hidden = sh._hidden || {}; for (let i = 0; i < (n || 1); i++) sh._hidden[c + i] = true; return sh; },
       setColumnWidth() { return sh; },
@@ -113,6 +116,8 @@ function makeSpreadsheet(state, M) {
     row[c - 1] = v instanceof Date ? new Date(v.getTime()) : v;
   }
   function makeRange(sh, row, col, nr, nc) {
+    const each = fn => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) fn(row + i, col + j); };
+    const grid = fn => { const out = []; for (let i = 0; i < nr; i++) { const line = []; for (let j = 0; j < nc; j++) line.push(fn(row + i, col + j)); out.push(line); } return out; };
     const rg = chain({
       getValues() {
         M.sheetReads++;
@@ -131,7 +136,11 @@ function makeSpreadsheet(state, M) {
       setFormulas(vals) { M.sheetWrites++; vals.forEach((l, i) => l.forEach((v, j) => put(sh, row + i, col + j, v))); return rg; },
       setValue(v) { M.sheetWrites++; put(sh, row, col, v); return rg; },
       clearContent() { M.sheetWrites++; for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (cell(sh, row + i, col + j) !== '') put(sh, row + i, col + j, ''); return rg; },
-      clear() { return rg.clearContent(); },
+      clear() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) delete sh._fmt[(row + i) + ',' + (col + j)]; return rg.clearContent(); },
+      setFontWeight(w) { each((r, c) => { const f = sh._fmt[r + ',' + c] = sh._fmt[r + ',' + c] || {}; f.w = w; }); return rg; },
+      setBackground(bg) { each((r, c) => { const f = sh._fmt[r + ',' + c] = sh._fmt[r + ',' + c] || {}; if (bg) f.bg = bg; else delete f.bg; }); return rg; },
+      getFontWeights() { M.sheetReads++; return grid((r, c) => (sh._fmt[r + ',' + c] || {}).w || 'normal'); },
+      getBackgrounds() { M.sheetReads++; return grid((r, c) => (sh._fmt[r + ',' + c] || {}).bg || '#ffffff'); },
       getA1Notation() { return `${colLetters(col)}${row}:${colLetters(col + nc - 1)}${row + nr - 1}`; },
       getSheet() { return sh; },
       getRow() { return row; },
