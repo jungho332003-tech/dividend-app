@@ -50,8 +50,7 @@ const INPUT = {
 const REPORT = {
   HEADER_ROW: 4,
   FIRST_ROW: 6,
-  COLS: 7,
-  COMMENT_COL: 7,
+  COLS: 6,
   MIN_BLOCK_ROWS: 1, // 빈 줄 없이 쓴 만큼만 (아무것도 안 썼으면 이름 줄 하나)
 };
 
@@ -130,6 +129,20 @@ function deadlineText(ctx) {
   return `(${regular} / 이번주만 ${fmt(d, 'M/dd')} (${DAY_KO[d.getDay()]}) ${hourKo(d.getHours())}까지)`;
 }
 
+/** 메일 본문(HTML)에 넣는 글자: 이름·메모에 <, & 가 있어도 그대로 보이게 */
+function htmlEsc_(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** 사용자가 넣은 링크: http(s) 주소만 (javascript: 등은 버린다). 주소만 쓰면 https:// 를 붙인다 */
+function safeUrl_(u) {
+  const s = String(u || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return ''; // 다른 형식(javascript:, data: 등)
+  return /^[^\s/]+\.[^\s]+/.test(s) ? 'https://' + s : '';
+}
+
 /* ---------- 시트 데이터 ---------- */
 
 function getConfig() {
@@ -143,16 +156,27 @@ function getConfig() {
 }
 
 function setConfigValue(key, value) {
+  setConfigValues_({ [key]: value });
+}
+
+/**
+ * 여러 항목을 한 번에: 시트를 한 번만 읽고, 값이 바뀐 칸만 쓴다 (다른 칸은 건드리지 않는다). 없는 항목은 아래에 붙인다.
+ * (예전에는 항목마다 시트를 다시 읽었다)
+ */
+function setConfigValues_(map) {
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.CONFIG);
-  const keys = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
-  for (let i = 0; i < keys.length; i++) {
-    if (String(keys[i][0]).trim() === key) {
-      sh.getRange(i + 1, 2).setValue(value);
-      clearContextCache_();
-      return;
-    }
-  }
-  sh.appendRow([key, value]);
+  const last = sh.getLastRow();
+  const rows = last ? sh.getRange(1, 1, last, 2).getValues() : [];
+  const same = (a, b) => (a instanceof Date || b instanceof Date)
+    ? a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
+    : String(a == null ? '' : a) === String(b == null ? '' : b);
+  const add = [];
+  Object.keys(map).forEach(key => {
+    const i = rows.findIndex(r => String(r[0]).trim() === key);
+    if (i < 0) add.push([key, map[key]]);
+    else if (!same(rows[i][1], map[key])) sh.getRange(i + 1, 2).setValue(map[key]);
+  });
+  if (add.length) sh.getRange(last + 1, 1, add.length, 2).setValues(add);
   clearContextCache_();
 }
 
@@ -199,6 +223,16 @@ const MAIL_PREF_PREFIX = 'mailPref:';
 const MAIL_MAX_ADDR = 5;
 let MAIL_PREF_CACHE = null; // 한 번 실행하는 동안만
 
+/** 속성 값 → {off, to, extra}. 새 형식(mailPref)이 있으면 그것, 없으면 예전 형식(mailOff: 끈 종류만) */
+function parseMailPref_(pref, oldOff) {
+  if (pref) {
+    let v = {};
+    try { v = JSON.parse(pref) || {}; } catch (err) { v = {}; }
+    return { off: v.off || [], to: v.to || [], extra: v.extra || [] };
+  }
+  return { off: String(oldOff || '').split(',').filter(Boolean), to: [], extra: [] };
+}
+
 /** { 이메일(소문자): {off, to, extra} } */
 function mailPrefMap_() {
   if (MAIL_PREF_CACHE) return MAIL_PREF_CACHE;
@@ -206,21 +240,16 @@ function mailPrefMap_() {
   try {
     const all = PropertiesService.getDocumentProperties().getProperties();
     Object.keys(all).forEach(k => {
-      if (k.indexOf(MAIL_OFF_PREFIX) === 0) {
-        const e = k.slice(MAIL_OFF_PREFIX.length);
-        out[e] = out[e] || { off: [], to: [], extra: [] };
-        out[e].off = String(all[k] || '').split(',').filter(Boolean);
-      } else if (k.indexOf(MAIL_PREF_PREFIX) === 0) {
-        const e = k.slice(MAIL_PREF_PREFIX.length);
-        let v = {};
-        try { v = JSON.parse(all[k]) || {}; } catch (err) { v = {}; }
-        out[e] = { off: v.off || [], to: v.to || [], extra: v.extra || [] };
-      }
+      const e = k.indexOf(MAIL_PREF_PREFIX) === 0 ? k.slice(MAIL_PREF_PREFIX.length)
+        : k.indexOf(MAIL_OFF_PREFIX) === 0 ? k.slice(MAIL_OFF_PREFIX.length) : '';
+      if (e && !out[e]) out[e] = parseMailPref_(all[MAIL_PREF_PREFIX + e], all[MAIL_OFF_PREFIX + e]);
     });
   } catch (e) { /* 못 읽으면 기본값 */ }
   MAIL_PREF_CACHE = out;
   return out;
 }
+
+
 
 /** { 이메일(소문자): [끈 종류] } */
 function mailOffMap_() {
@@ -271,28 +300,45 @@ function getContext() {
 }
 
 /**
- * 설정·공휴일·팀원 시트는 거의 바뀌지 않으므로 60초간 캐시한다 (요청마다 시트 3개를 읽지 않도록).
- * 웹앱·메뉴에서 바꾸면 바로 지우고, 시트를 직접 고친 내용은 최대 60초 뒤 반영된다.
+ * 설정·공휴일·팀원 시트는 거의 바뀌지 않으므로 캐시한다 (요청마다 시트 3개를 읽지 않도록).
+ * 웹앱·메뉴에서 바꾸면 바로 지우고, 시트를 직접 고친 내용은 매시간 자동 실행 때(또는 최대 30분 뒤) 반영된다.
+ * 한 번 실행하는 동안은 BASE_MEMO 에 기억해 두어, 같은 실행에서 여러 번 불러도 다시 풀지 않는다.
  */
 const CTX_KEY = 'ctx';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+let BASE_MEMO = null;
 
 function sheetBase_() {
+  if (BASE_MEMO) return BASE_MEMO;
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus']); // 거의 모든 호출이 같이 쓰는 값 (접속자 확인용): 캐시 왕복 한 번에
   try {
     const hit = cacheGet_(CTX_KEY);
-    if (hit) return JSON.parse(hit, (k, v) => (typeof v === 'string' && ISO_DATE.test(v) ? new Date(v) : v));
+    if (hit) return (BASE_MEMO = JSON.parse(hit, (k, v) => (typeof v === 'string' && ISO_DATE.test(v) ? new Date(v) : v)));
   } catch (e) { /* 캐시 오류는 무시하고 새로 읽는다 */ }
   const base = { cfg: getConfig(), holidays: Array.from(getHolidaySet()), members: getMembers() };
   putCache_(CTX_KEY, base);
-  return base;
+  return (BASE_MEMO = base);
 }
 
 function clearContextCache_() {
-  try { CacheService.getDocumentCache().remove(CTX_KEY); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CTX_KEY); // BASE_MEMO 도 같이 비운다
 }
+
+/**
+ * 시트를 고치지 않고 읽기만 하는 구간(매시간 자동 실행의 보고서·알림·캐시 채우기)에서만 켠다:
+ * 같은 입력시트·인사현황을 여러 번 읽지 않도록 이번 실행 동안 기억한다.
+ */
+let READ_MEMO = null;
 
 /** 팀원 입력시트 읽기 */
 function readInput(ss, name) {
+  if (READ_MEMO && READ_MEMO.input[name]) return READ_MEMO.input[name];
+  const out = readInputSheet_(ss, name);
+  if (READ_MEMO) READ_MEMO.input[name] = out;
+  return out;
+}
+
+function readInputSheet_(ss, name) {
   const sh = ss.getSheetByName(SHEET.INPUT_PREFIX + name);
   if (!sh) return { exists: false, done: false, note: '', thisWeek: [], nextWeek: [], pre: emptyPre_() };
   // 작성완료·특이사항·업무 목록·미리 쓰기를 한 번에 읽는다 (시트 요청 1회)

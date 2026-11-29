@@ -28,6 +28,7 @@ function doGet() {
  * 웹앱에서 저장하면 해당 부분 캐시를 바로 갱신하고, 시트를 직접 고친 내용은 최대 30분 뒤 반영된다.
  * (매시간 자동 실행이 캐시를 미리 채워 두어, 아침 첫 접속도 빠르다)
  * 캐시 한 칸은 100KB까지라, 팀원·게시글·예산 내역이 쌓여 커지면 여러 칸에 나눠 담는다.
+ * 한 번 실행하는 동안 읽은 값은 CACHE_MEMO 에 기억하고, 여러 칸은 cachePrefetch_ 로 한 번에 읽는다 (캐시 왕복을 줄인다).
  */
 
 const CACHE_TTL = 1800; // 30분. 웹앱에서 저장하면 바로 고치므로, 시트를 직접 고친 내용만 늦게 보인다
@@ -41,6 +42,7 @@ const CK = {
   minutes: 'minutes',
   owner: 'owner',
 };
+const CACHE_MEMO = {}; // 키 → 캐시 문자열 (없으면 null). 이번 실행 동안만
 
 function cached_(key, build, ttl) {
   try {
@@ -54,8 +56,9 @@ function cached_(key, build, ttl) {
 
 function putCache_(key, value, ttl) {
   try {
-    const cache = CacheService.getDocumentCache();
     const text = JSON.stringify(value);
+    CACHE_MEMO[key] = text;
+    const cache = CacheService.getDocumentCache();
     if (text.length <= CACHE_CHUNK) return cache.put(key, text, ttl || CACHE_TTL);
     // 큰 값: key#0, key#1 … 에 나눠 담고 key 에는 조각 수만 적는다
     const parts = {};
@@ -66,15 +69,79 @@ function putCache_(key, value, ttl) {
   } catch (e) { /* 캐시할 수 없으면 건너뛴다 */ }
 }
 
-/** 캐시 문자열 (나눠 담은 값은 다시 잇는다). 없거나 조각이 빠졌으면 null */
-function cacheGet_(key) {
-  const cache = CacheService.getDocumentCache();
-  const head = cache.get(key);
-  if (!head || head.indexOf('#chunks:') !== 0) return head;
+/** 나눠 담은 값의 조각 키 목록 (나눠 담지 않았으면 null) */
+function chunkKeys_(key, head) {
+  if (!head || head.indexOf('#chunks:') !== 0) return null;
   const keys = [];
   for (let i = 0, n = Number(head.slice(8)); i < n; i++) keys.push(key + '#' + i);
-  const got = cache.getAll(keys);
-  return keys.every(k => got[k] != null) ? keys.map(k => got[k]).join('') : null;
+  return keys;
+}
+
+/** 캐시 문자열 (나눠 담은 값은 다시 잇는다). 없거나 조각이 빠졌으면 null */
+function cacheGet_(key) {
+  if (key in CACHE_MEMO) return CACHE_MEMO[key];
+  const cache = CacheService.getDocumentCache();
+  const head = cache.get(key);
+  const keys = chunkKeys_(key, head);
+  let text = head;
+  if (keys) {
+    const got = cache.getAll(keys);
+    text = keys.every(k => got[k] != null) ? keys.map(k => got[k]).join('') : null;
+  }
+  CACHE_MEMO[key] = text;
+  return text;
+}
+
+/** 여러 키를 한 번에 읽어 둔다 (나눠 담은 값은 조각도 한 번 더 모아서) */
+function cachePrefetch_(keys) {
+  const want = keys.filter(k => !(k in CACHE_MEMO));
+  if (!want.length) return;
+  try {
+    const cache = CacheService.getDocumentCache();
+    const got = cache.getAll(want);
+    const split = {};
+    want.forEach(k => {
+      const ks = chunkKeys_(k, got[k]);
+      if (ks) split[k] = ks; else CACHE_MEMO[k] = got[k] != null ? got[k] : null;
+    });
+    const all = [].concat.apply([], Object.keys(split).map(k => split[k]));
+    if (!all.length) return;
+    const more = cache.getAll(all);
+    Object.keys(split).forEach(k => {
+      CACHE_MEMO[k] = split[k].every(x => more[x] != null) ? split[k].map(x => more[x]).join('') : null;
+    });
+  } catch (e) { /* 못 읽은 키는 쓸 때 하나씩 읽는다 */ }
+}
+
+/** 캐시 지우기 (이번 실행에서 기억한 값도 같이) */
+function cacheRemove_(keys) {
+  keys = [].concat(keys);
+  keys.forEach(k => { delete CACHE_MEMO[k]; if (k === CTX_KEY) BASE_MEMO = null; });
+  try { CacheService.getDocumentCache().removeAll(keys); } catch (e) { /* 캐시 없음 */ }
+}
+
+/** 짧은 표시값(달력 버전, 맞춘 시각 등)을 그대로 넣는다 */
+function cachePutRaw_(key, text, ttl) {
+  CACHE_MEMO[key] = text;
+  try { CacheService.getDocumentCache().put(key, text, ttl); } catch (e) { /* 캐시 없음 */ }
+}
+
+/** 캐시에 든 값의 지문 → 자동 갱신 때 바뀐 부분만 보낸다 */
+function cacheVer_(key) {
+  const text = CACHE_MEMO[key];
+  return text ? digest_(text) : 'n' + Date.now(); // 캐시에 못 넣은 값은 늘 새로 보낸다
+}
+
+function digest_(text) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8)).slice(0, 16);
+}
+
+/** 첫 화면·자동 갱신에서 쓰는 캐시 키를 한 번에 읽어 두고 컨텍스트를 돌려준다 */
+function warmContext_() {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes]);
+  const ctx = getContext();
+  cachePrefetch_([CK.members(ctx), CK.hr(ctx)]);
+  return ctx;
 }
 
 /** 매시간 자동 실행 때 화면 데이터를 미리 읽어 캐시에 넣는다 → 아침 첫 접속도 시트를 읽지 않고 바로 뜬다 */
@@ -94,39 +161,50 @@ function warmCaches_(ctx) {
 
 /* ---------- 조회 ---------- */
 
+/**
+ * 메뉴별 화면 데이터 (권한 있는 것만). have: 화면이 가진 지문 — 같은 부분은 빼고 보낸다.
+ * 돌려주는 ver 에 각 부분의 지문이 들어 있다.
+ */
+function screenParts_(ctx, me, have) {
+  const can = k => me.menus.indexOf(k) >= 0;
+  const ss = ctx.ss;
+  const out = { ver: {} };
+  const part = (name, key, build) => {
+    // 화면이 가진 것과 같으면 캐시 글자를 풀지도 않고 지문만 돌려준다
+    let text = null;
+    try { text = cacheGet_(key); } catch (e) { /* 캐시 오류 → 아래에서 새로 읽는다 */ }
+    if (text && have && have[name] && have[name] === digest_(text)) { out.ver[name] = have[name]; return; }
+    const value = cached_(key, build);
+    out.ver[name] = cacheVer_(key);
+    if (!have || have[name] !== out.ver[name]) out[name] = value;
+  };
+  if (can('weekly')) {
+    part('members', CK.members(ctx), () => readMembers_(ctx));
+    part('hr', CK.hr(ctx), () => readHr_(ctx));
+    part('minutes', CK.minutes, () => readMinutes_(ss));
+  }
+  if (can('budget')) part('budget', CK.budget, () => readBudget_(ss));
+  if (can('board')) part('board', CK.board, () => readBoard_(ss));
+  if (can('rules')) part('rules', CK.rules, () => readRules_(ss));
+  return out;
+}
+
 /** 화면 전체 데이터. google.script.run 은 Date를 넘길 수 없어 문자열로 변환한다. */
 function apiBootstrap() {
-  const ctx = getContext();
-  const ss = ctx.ss;
+  const ctx = warmContext_();
   const base = baseData_(ctx);
   const can = k => base.me.menus.indexOf(k) >= 0;
   // 권한 없는 메뉴의 데이터는 아예 보내지 않는다
   return Object.assign(base, {
-    members: can('weekly') ? forViewer_(base.me, cached_(CK.members(ctx), () => readMembers_(ctx))) : [],
-    hr: can('weekly') ? cached_(CK.hr(ctx), () => readHr_(ctx)) : { thisWeek: [], nextWeek: [] },
-    budget: can('budget') ? cached_(CK.budget, () => readBudget_(ss)) : { accounts: [], requests: [] },
-    board: can('board') ? cached_(CK.board, () => readBoard_(ss)) : [],
-    rules: can('rules') ? cached_(CK.rules, () => readRules_(ss)) : [],
-    minutes: can('weekly') ? cached_(CK.minutes, () => readMinutes_(ss)) : [],
+    members: [], hr: { thisWeek: [], nextWeek: [] }, budget: { accounts: [], requests: [] }, board: [], rules: [], minutes: [],
     people: can('weekly') ? ctx.members.filter(m => m.name).map(m => m.name) : [], // 회의록 담당 고르기용 (주간보고를 안 쓰는 팀장도 포함)
-  });
+  }, screenParts_(ctx, base.me, null));
 }
 
-/** 화면을 열어 둔 동안 주기적으로: 다른 사람이 저장한 내용 (캐시에서 읽어 가볍다) */
-function apiRefresh() {
-  const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  const can = k => (me.menus || []).indexOf(k) >= 0;
-  const ss = ctx.ss;
-  const out = {};
-  if (can('weekly')) {
-    out.members = forViewer_(me, cached_(CK.members(ctx), () => readMembers_(ctx)));
-    out.hr = cached_(CK.hr(ctx), () => readHr_(ctx));
-    out.minutes = cached_(CK.minutes, () => readMinutes_(ss));
-  }
-  if (can('board')) out.board = cached_(CK.board, () => readBoard_(ss));
-  if (can('budget')) out.budget = cached_(CK.budget, () => readBudget_(ss));
-  return out;
+/** 화면을 열어 둔 동안 1분마다: 다른 사람이 저장해 지문이 바뀐 부분만 보낸다 (안 바뀌면 지문만) */
+function apiRefresh(have) {
+  const ctx = warmContext_();
+  return screenParts_(ctx, currentMember_(ctx.members), have || {});
 }
 
 /** 매번 계산해도 가벼운 부분 (접속자, 주차) */
@@ -165,7 +243,7 @@ function mailPrefs_(ctx, me) {
   if (me.writer) kinds.push('remind');
   if (me.isLeader) kinds.push('close');
   if (me.recruiter) kinds.push('recruit');
-  const p = mailPrefMap_()[me.email] || { off: [], to: [], extra: [] };
+  const p = mailPrefMap_()[me.email] || parseMailPref_('', '');
   const base = [m.email, m.notify].map(x => String(x || '').toLowerCase()).filter(Boolean);
   const choices = base.concat(p.extra || []).filter((v, i, a) => a.indexOf(v) === i);
   return {
@@ -200,12 +278,11 @@ function apiSaveMailPrefs(off, to, extra) {
 }
 
 function readMembers_(ctx) {
-  const report = ctx.ss.getSheetByName(SHEET.REPORT);
-  const comments = report ? readLeaderComments_(report, ctx.thisWeek.key) : {};
-  return ctx.members.filter(m => m.write).map(m => readMember_(ctx, m.name, comments[m.name]));
+  return ctx.members.filter(m => m.write).map(m => readMember_(ctx, m.name));
 }
 
-function readMember_(ctx, name, comment) {
+/** keep: 휴가·강조를 다시 읽지 않고 그대로 쓸 예전 값 (입력시트만 바뀐 저장일 때) */
+function readMember_(ctx, name, keep) {
   const input = readInput(ctx.ss, name);
   return {
     name: name,
@@ -214,12 +291,11 @@ function readMember_(ctx, name, comment) {
     note: input.note,
     thisWeek: input.thisWeek.map(toClientItem_),
     nextWeek: input.nextWeek.map(toClientItem_),
-    comment: String(comment || ''),
     // 캘린더·휴가 등록에서 자동으로 붙는 휴무 (이번 주~다음 주 / 미리 쓰기는 다음 주~다다음 주)
-    leaves: memberLeaves_(ctx, name, ctx.thisWeek.monday, 2),
-    preLeaves: memberLeaves_(ctx, name, ctx.nextWeek.monday, 2),
+    leaves: keep ? keep.leaves : memberLeaves_(ctx, name, ctx.thisWeek.monday, 2),
+    preLeaves: keep ? keep.preLeaves : memberLeaves_(ctx, name, ctx.nextWeek.monday, 2),
     // 팀장이 굵게 표시한 업무
-    marks: marksOf_(ctx)[name] || { thisWeek: [], nextWeek: [] },
+    marks: keep ? keep.marks : (marksOf_(ctx)[name] || { thisWeek: [], nextWeek: [] }),
     pre: {
       exists: input.pre.exists,
       note: input.pre.note,
@@ -229,21 +305,20 @@ function readMember_(ctx, name, comment) {
   };
 }
 
-/** 팀원 한 명만 다시 읽어 캐시를 고치고, 화면에 돌려줄 조각을 만든다 */
-function memberPatch_(ctx, name, comment) {
+/**
+ * 팀원 한 명만 다시 읽어 캐시를 고치고, 화면에 돌려줄 조각을 만든다.
+ * inputOnly: 입력시트만 바뀐 저장(내 주간업무·미리 쓰기) → 휴가·강조 시트는 다시 읽지 않는다
+ */
+function memberPatch_(ctx, name, inputOnly) {
   const key = CK.members(ctx);
-  const list = cached_(key, () => readMembers_(ctx));
-  const old = list.find(m => m.name === name);
-  const patch = readMember_(ctx, name, comment !== undefined ? comment : (old ? old.comment : ''));
+  let built = false;
+  const list = cached_(key, () => { built = true; return readMembers_(ctx); });
   const i = list.findIndex(m => m.name === name);
+  if (built && i >= 0) return { memberPatch: list[i] }; // 방금 전부 새로 읽었다
+  const patch = readMember_(ctx, name, inputOnly && i >= 0 ? list[i] : null);
   if (i >= 0) list[i] = patch; else list.push(patch);
   putCache_(key, list);
-  return { memberPatch: forViewer_(currentMember_(ctx.members), [patch])[0] };
-}
-
-/** 팀장 코멘트는 지금 쓰지 않으므로 누구에게도 보내지 않는다 */
-function forViewer_(me, list) {
-  return list.map(m => Object.assign({}, m, { comment: '' }));
+  return { memberPatch: patch };
 }
 
 /** 저장 후 바뀐 부분만 새로 읽어 캐시에 넣고 화면에 돌려준다 */
@@ -267,8 +342,10 @@ function toClientItem_(item) {
   };
 }
 
-/** 접속자 → 팀원 정보 */
+/** 접속자 → 팀원 정보 (같은 실행에서 같은 팀원 목록이면 한 번만 계산한다) */
+let ME_MEMO = null;
 function currentMember_(members) {
+  if (ME_MEMO && ME_MEMO.list === members) return ME_MEMO.me;
   const email = (Session.getActiveUser().getEmail() || '').toLowerCase();
   const m = members.find(x => x.email && x.email.toLowerCase() === email);
   const owner = ownerEmail_();
@@ -285,12 +362,13 @@ function currentMember_(members) {
     recruiter: !!(m && m.recruit),
   };
   me.menus = allowedMenus_(me);
+  ME_MEMO = { list: members, me: me };
   return me;
 }
 
 function readBudget_(ss) {
   // 예전 양식이면 코스트 + 계정코드 + 계정과목 양식으로 바꾼다 (권한이 없으면 관리자가 "권한 한 번에 적용" 때 바뀐다)
-  try { migrateBudgetSheets_(ss); } catch (e) { /* 권한 없음 */ }
+  try { migrateBudgetOnce_(ss); } catch (e) { /* 권한 없음 */ }
   const reqSh = ss.getSheetByName(BUDGET.SHEET);
   const reqRows = reqSh && reqSh.getLastRow() >= 2
     ? reqSh.getRange(2, 1, reqSh.getLastRow() - 1, BCOL.MONTH).getValues()
@@ -300,7 +378,7 @@ function readBudget_(ss) {
   // 계정코드가 비어 있는 예전 신청은 [예산과목]의 코드로 보여준다
   const codeOf = (cost, name, v) => String(v || '').trim()
     || (accounts.find(a => a.cost === String(cost).trim() && a.name === String(name).trim()) || {}).code || '';
-  const lists = readBudgetLists_(ss);
+  const lists = readBudgetLists_(ss, accounts);
   return {
     accounts: accounts,
     costs: lists.costs,       // 코스트센터 목록 [{code, name}]
@@ -347,15 +425,13 @@ function apiSaveMyWeek(payload) {
     .slice(0, INPUT.ROWS)
     .map(x => [String(x.task).trim(), parseDue_(x.due), x.imp ? INPUT.IMP_MARK : '']);
 
-  const thisRows = toRows(payload.thisWeek);
-  const nextRows = toRows(payload.nextWeek);
+  const thisRows = padRows_(toRows(payload.thisWeek));
+  const nextRows = padRows_(toRows(payload.nextWeek));
 
-  // 지우기+쓰기를 한 번에: 빈 줄까지 채워서 통째로 덮어쓴다
-  sh.getRange(INPUT.FIRST_ROW, 1, INPUT.ROWS, 3).setValues(padRows_(thisRows));
-  sh.getRange(INPUT.FIRST_ROW, 4, INPUT.ROWS, 3).setValues(padRows_(nextRows));
-  sh.getRange(INPUT.NOTE_CELL).setValue(String(payload.note || '').trim());
-  sh.getRange(INPUT.DONE_CELL).setValue(!!payload.done);
-  return memberPatch_(ctx, me.name);
+  // 지우기+쓰기를 한 번에: 빈 줄까지 채워 금주(A:C)·차주(D:F)를 통째로 덮어쓰고, 작성완료(B2)·특이사항(B3)도 한 번에
+  sh.getRange(INPUT.FIRST_ROW, 1, INPUT.ROWS, 6).setValues(thisRows.map((r, i) => r.concat(nextRows[i])));
+  sh.getRange(`${INPUT.DONE_CELL}:${INPUT.NOTE_CELL}`).setValues([[!!payload.done], [String(payload.note || '').trim()]]);
+  return memberPatch_(ctx, me.name, true);
 }
 
 /**
@@ -375,7 +451,7 @@ function createMyInputSheet_(ctx, me) {
     } catch (e) {
       // 잠금은 관리자가 "권한 한 번에 적용"을 누르면 다시 걸린다
     }
-    try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
+    cacheRemove_(CK.members(ctx));
     return sh;
   } catch (e) {
     throw new Error('입력시트를 만들 수 없습니다. 스프레드시트 편집 권한이 있는지 관리자에게 확인하세요. (관리 → 권한 한 번에 적용)');
@@ -400,12 +476,11 @@ function apiSavePreWeek(payload) {
     .filter(x => String(x.task || '').trim())
     .slice(0, INPUT.ROWS)
     .map(x => [String(x.task).trim(), parseDue_(x.due), x.imp ? INPUT.IMP_MARK : '']);
-  // 지우기도 같은 경로: 빈 줄로 통째로 덮어쓴다
-  sh.getRange(INPUT.FIRST_ROW, INPUT.PRE_THIS_COL, INPUT.ROWS, 3).setValues(padRows_(toRows(payload.thisWeek)));
-  sh.getRange(INPUT.FIRST_ROW, INPUT.PRE_NEXT_COL, INPUT.ROWS, 3).setValues(padRows_(toRows(payload.nextWeek)));
-  sh.getRange(INPUT.PRE_NOTE).setValue(payload.clear ? '' : String(payload.note || '').trim());
-  sh.getRange(INPUT.PRE_FLAG).setValue(payload.clear ? '' : 'Y');
-  return memberPatch_(ctx, me.name);
+  // 지우기도 같은 경로: 빈 줄로 통째로 덮어쓴다 (G:I 금주 · J:L 차주를 한 번에, 표시(H2)·특이사항(H3)도 한 번에)
+  const thisRows = padRows_(toRows(payload.thisWeek)), nextRows = padRows_(toRows(payload.nextWeek));
+  sh.getRange(INPUT.FIRST_ROW, INPUT.PRE_THIS_COL, INPUT.ROWS, 6).setValues(thisRows.map((r, i) => r.concat(nextRows[i])));
+  sh.getRange(`${INPUT.PRE_FLAG}:${INPUT.PRE_NOTE}`).setValues([[payload.clear ? '' : 'Y'], [payload.clear ? '' : String(payload.note || '').trim()]]);
+  return memberPatch_(ctx, me.name, true);
 }
 
 /** 입력 칸 수(INPUT.ROWS)만큼 빈 줄을 채운다 */
@@ -420,28 +495,6 @@ function parseDue_(v) {
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return s;
-}
-
-/* ---------- 팀장 코멘트 ---------- */
-
-function apiSaveComment(name, comment) {
-  const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'weekly');
-  if (!me.isLeader) throw new Error('팀장만 코멘트를 남길 수 있습니다.');
-
-  const sh = ctx.ss.getSheetByName(SHEET.REPORT);
-  const current = PropertiesService.getDocumentProperties().getProperty(PROP.REPORT_WEEK) === ctx.thisWeek.key;
-  if (!sh || !current || sh.getLastRow() < REPORT.FIRST_ROW) {
-    throw new Error('이번 주 주간보고가 아직 만들어지지 않았습니다. 잠시 후 다시 시도하세요.');
-  }
-  const names = sh.getRange(REPORT.FIRST_ROW, 1, sh.getLastRow() - REPORT.FIRST_ROW + 1, 1).getValues();
-  const idx = names.findIndex(([v]) => String(v).trim() === name);
-  if (idx < 0) throw new Error(`주간보고에서 ${name}님을 찾을 수 없습니다.`);
-
-  const text = String(comment || '').trim();
-  sh.getRange(REPORT.FIRST_ROW + idx, REPORT.COMMENT_COL).setValue(text);
-  return memberPatch_(ctx, name, text);
 }
 
 /* ---------- 팀장 강조(굵게) ---------- */

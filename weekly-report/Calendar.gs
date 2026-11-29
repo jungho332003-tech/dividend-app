@@ -40,23 +40,35 @@ const CAL_TTL = 300;
 const MY_CAL_TTL = 120;
 
 function calVersion_() {
-  try { return CacheService.getDocumentCache().get('calver') || '0'; } catch (e) { return '0'; }
+  try { return cacheGet_('calver') || '0'; } catch (e) { return '0'; }
 }
 
 function bumpCalendar_() {
-  try { CacheService.getDocumentCache().put('calver', String(Date.now()), 21600); } catch (e) { /* 캐시 없음 */ }
+  cachePutRaw_('calver', String(Date.now()), 21600);
 }
 
-function userCached_(key, build, ttl) {
-  let cache = null;
-  try {
-    cache = CacheService.getUserCache();
-    const hit = cache.get(key);
-    if (hit) return JSON.parse(hit);
-  } catch (e) { /* 캐시 오류는 무시 */ }
-  const value = build();
-  try { if (cache) cache.put(key, JSON.stringify(value), ttl); } catch (e) { /* 100KB 초과 등 */ }
-  return value;
+/**
+ * 본인 캐시 여러 칸을 한 번에 읽는다. specs: [{ key, build, ttl, fallback? }] → 값 목록
+ * 없는 칸만 새로 만들어 TTL별로 한 번에 넣는다. build 가 실패하면 fallback (있을 때)을 쓰고 캐시하지 않는다.
+ */
+function userCachedAll_(specs) {
+  let cache = null, got = {};
+  try { cache = CacheService.getUserCache(); got = cache.getAll(specs.map(x => x.key)) || {}; } catch (e) { /* 캐시 오류는 무시 */ }
+  const put = {}; // ttl → { key: text }
+  const out = specs.map(x => {
+    if (got[x.key]) { try { return JSON.parse(got[x.key]); } catch (e) { /* 새로 읽는다 */ } }
+    let value;
+    try { value = x.build(); } catch (e) { if ('fallback' in x) return x.fallback; throw e; }
+    (put[x.ttl] = put[x.ttl] || {})[x.key] = JSON.stringify(value);
+    return value;
+  });
+  if (cache) Object.keys(put).forEach(ttl => {
+    try { cache.putAll(put[ttl], Number(ttl)); } catch (e) {
+      // 한 칸이 100KB를 넘으면 묶음 전체가 실패한다 → 들어가는 것만 하나씩
+      Object.keys(put[ttl]).forEach(k => { try { cache.put(k, put[ttl][k], Number(ttl)); } catch (err) { /* 너무 큼 */ } });
+    }
+  });
+  return out;
 }
 
 /** 구글 캘린더 설명은 HTML(목록·굵게 등)로 저장되기도 한다 → 글자만 (목록은 "· " 줄) */
@@ -85,18 +97,20 @@ function eventJson_(e, kind) {
 
 /** startIso ~ endIso 사이 일정 + 공휴일 */
 function apiCalendar(startIso, endIso, fresh) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', 'calver']); // 캐시 왕복 한 번에
   const ctx = getContext(); // 팀원 목록은 캐시에서
-  requireMenu_(currentMember_(ctx.members), 'calendar');
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'calendar');
   if (fresh) bumpCalendar_(); // [새로고침]: 구글 캘린더에서 바로 다시 읽는다
   const start = new Date(startIso);
   const end = new Date(endIso);
   const shared = teamCalendarSet_(ctx);
-  const ver = calVersion_();
-  const key = `cal:${ver}:${startIso}:${endIso}`;
+  const teamId = String(ctx.cfg[CFG.CALENDAR] || '').trim();
+  const key = `cal:${calVersion_()}:${startIso}:${endIso}`;
+  const names = ctx.members.map(m => m.name);
 
   const readTeam = () => {
     const cal = getTeamCalendar_();
-    const names = ctx.members.map(m => m.name);
     const events = cal.getEvents(start, end).map(e => {
       const ev = eventJson_(e, isLeaveTitle_(e.getTitle(), names) ? 'leave' : 'event');
       ev.title = leaveTitle_(ev.title, names) || ev.title;
@@ -109,79 +123,77 @@ function apiCalendar(startIso, endIso, fresh) {
       if (ev.kind === 'event') { const t = leaveTagTitle_(ev.title); if (t) { ev.kind = 'leave'; ev.title = t; ev.ro = true; } }
       return ev;
     });
+    const hs = addDays(start, -1);
     const sh = ctx.ss.getSheetByName(SHEET.HOLIDAYS);
     if (sh && sh.getLastRow() >= 2) {
       sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(([d, name]) => {
-        if (d instanceof Date && d >= addDays(start, -1) && d < end) {
+        if (d instanceof Date && d >= hs && d < end) {
           events.push({ id: 'h-' + ymd(d), title: String(name), start: ymd(d), end: ymd(addDays(d, 1)), allDay: true, location: '', desc: '', kind: 'holiday' });
         }
       });
     }
     return { name: cal.getName(), events: events };
   };
-  // 팀 캘린더를 안 정했으면 각자 기본 캘린더 → 다른 사람에게 보이면 안 되므로 본인 캐시에
-  const team = shared ? cached_(key, readTeam, CAL_TTL) : userCached_(key, readTeam, CAL_TTL);
-
-  // 내 개인 캘린더 (나만 보기) — 팀 캘린더가 따로 있을 때만. 웹앱은 접속자 본인 계정으로 돌아서 본인 것만 보인다
-  let mine = { name: '', events: [] };
-  if (shared) {
+  // 캘린더 하나 읽기 (함께 볼 캘린더·내가 추가로 보는 캘린더): 볼 수 없으면 ok:false
+  const readCals = (list, kind, idx) => list.map((id, i) => {
     try {
-      mine = userCached_('my' + key, () => {
-        const my = CalendarApp.getDefaultCalendar();
-        if (my.getId() === String(ctx.cfg[CFG.CALENDAR] || '').trim()) return { name: '', events: [] };
-        return { name: my.getName(), events: my.getEvents(start, end).map(e => eventJson_(e, 'mine')) };
-      }, MY_CAL_TTL);
-    } catch (e) { /* 개인 캘린더를 못 읽으면 팀 일정만 보여준다 */ }
+      const c = CalendarApp.getCalendarById(id);
+      if (!c) return { name: '', ok: false, events: [] };
+      return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => Object.assign(eventJson_(e, kind), { [idx]: i, calName: c.getName() })) };
+    } catch (e) { return { name: '', ok: false, events: [] }; }
+  });
+
+  // 팀 캘린더를 안 정했으면 각자 기본 캘린더 → 다른 사람에게 보이면 안 되므로 본인 캐시에
+  const team = shared ? cached_(key, readTeam, CAL_TTL) : null;
+  const ids = extraCalendarIds_(ctx.cfg);
+  const recOk = canRecruitCal_(ctx, me);
+  // 내가 추가로 보는 캘린더 (각자 고른 것, 나만 보임)
+  const ownIds = myCalendarIds_().filter(id => id !== teamId && ids.indexOf(id) < 0);
+  const none = { name: '', events: [] };
+  // 본인 캐시에 두는 것들을 한 번에 읽는다
+  const specs = [];
+  if (!shared) specs.push({ part: 'team', key: key, ttl: CAL_TTL, build: readTeam });
+  // 내 개인 캘린더 (나만 보기) — 팀 캘린더가 따로 있을 때만. 웹앱은 접속자 본인 계정으로 돌아서 본인 것만 보인다
+  if (shared) {
+    specs.push({ part: 'mine', key: 'my' + key, ttl: MY_CAL_TTL, fallback: none, build: () => {
+      const my = CalendarApp.getDefaultCalendar();
+      if (my.getId() === teamId) return none;
+      return { name: my.getName(), events: my.getEvents(start, end).map(e => eventJson_(e, 'mine')) };
+    } });
   }
   // 함께 볼 캘린더 — 볼 수 있는지는 사람마다 다르므로 본인 캐시에
-  const ids = extraCalendarIds_(ctx.cfg);
-  let extras = [];
-  if (ids.length) {
-    extras = userCached_('x' + key + ':' + ids.join(','), () => ids.map((id, i) => {
-      try {
-        const c = CalendarApp.getCalendarById(id);
-        if (!c) return { name: '', ok: false, events: [] };
-        return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => Object.assign(eventJson_(e, 'extra'), { cal: i, calName: c.getName() })) };
-      } catch (e) { return { name: '', ok: false, events: [] }; }
-    }), CAL_TTL);
+  if (ids.length) specs.push({ part: 'extras', key: 'x' + key + ':' + ids.join(','), ttl: CAL_TTL, build: () => readCals(ids, 'extra', 'cal') });
+  // 채용 캘린더 (채용담당만)
+  if (recOk) {
+    specs.push({ part: 'rec', key: 'r' + key, ttl: CAL_TTL, fallback: { name: '', ok: false, events: [] }, build: () => {
+      const c = getRecruitCalendar_(ctx);
+      return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => eventJson_(e, 'recruit')) };
+    } });
   }
-  // 채용 캘린더 (채용담당만) — 팀 캘린더와 같이 등록한 일정은 한 번만 보이게 제목·시작으로도 겹침을 뺀다
-  const me = currentMember_(ctx.members);
-  let rec = null;
-  if (canRecruitCal_(ctx, me)) {
-    try {
-      rec = userCached_('r' + key, () => {
-        const c = getRecruitCalendar_(ctx);
-        return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => eventJson_(e, 'recruit')) };
-      }, CAL_TTL);
-    } catch (e) { rec = { name: '', ok: false, events: [] }; }
-  }
+  if (ownIds.length) specs.push({ part: 'owns', key: 'o' + key + ':' + ownIds.join(','), ttl: MY_CAL_TTL, build: () => readCals(ownIds, 'own', 'ocal') });
+  const got = {};
+  userCachedAll_(specs).forEach((v, i) => { got[specs[i].part] = v; });
+
+  const teamData = team || got.team;
+  const mine = got.mine || none;
+  const extras = got.extras || [];
+  const rec = got.rec || null;
+  const owns = got.owns || [];
   const seen = {};
   const once = list => list.filter(e => !seen[e.id] && (seen[e.id] = true));
   // 같은 일정이 여러 캘린더에 있으면(초대 등) 한 번만: 팀 → 내 캘린더 → 함께 볼 캘린더 순
-  const events = once(team.events).concat(once(mine.events));
+  const events = once(teamData.events).concat(once(mine.events));
+  // 채용 캘린더 — 팀 캘린더와 같이 등록한 일정은 한 번만 보이게 제목·시작으로도 겹침을 뺀다
   if (rec) {
     const same = {};
     events.forEach(e => { same[e.title + '|' + e.start] = true; });
     events.push.apply(events, once(rec.events).filter(e => !same[e.title + '|' + e.start]));
   }
   extras.forEach(x => { events.push.apply(events, once(x.events)); });
-  // 내가 추가로 보는 캘린더 (각자 고른 것, 나만 보임)
-  const ownIds = myCalendarIds_().filter(id => id !== String(ctx.cfg[CFG.CALENDAR] || '').trim() && ids.indexOf(id) < 0);
-  let owns = [];
-  if (ownIds.length) {
-    owns = userCached_('o' + key + ':' + ownIds.join(','), () => ownIds.map((id, i) => {
-      try {
-        const c = CalendarApp.getCalendarById(id);
-        if (!c) return { name: '', ok: false, events: [] };
-        return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => Object.assign(eventJson_(e, 'own'), { ocal: i, calName: c.getName() })) };
-      } catch (e) { return { name: '', ok: false, events: [] }; }
-    }), MY_CAL_TTL);
-  }
   owns.forEach(x => { events.push.apply(events, once(x.events)); });
-  const merged = mergeLeaves_(events, ctx.members.map(m => m.name));
+  const merged = mergeLeaves_(events, names);
   return {
-    calendarName: team.name,
+    calendarName: teamData.name,
     myCalendarName: mine.name,
     extraCalendars: extras.map((x, i) => ({ cal: i, name: x.name, ok: x.ok })),
     ownCalendars: owns.map((x, i) => ({ cal: i, name: x.name, ok: x.ok })),
@@ -191,10 +203,6 @@ function apiCalendar(startIso, endIso, fresh) {
   };
 }
 
-/**
- * 구글 캘린더에 공휴일이 일정으로 들어 있으면(공휴일 캘린더를 합쳐 둔 경우 등) [공휴일] 시트의 공휴일과 두 번 보인다.
- * 같은 날의 종일 일정 중 이름이 공휴일과 같거나 서로 포함되면 빼고, 빨간 공휴일만 남긴다.
- */
 /** "[연차] 민경", "오전반차] 소영" → 팀 양식 "연차] 민경" (휴가 단어로 시작하는 제목). 아니면 '' */
 function leaveTagTitle_(title) {
   const m = /^\s*\[?\s*([가-힣]+?)\s*\]\s*(.+)$/.exec(String(title || ''));
@@ -233,6 +241,10 @@ function mergeLeaves_(events, names) {
   });
 }
 
+/**
+ * 구글 캘린더에 공휴일이 일정으로 들어 있으면(공휴일 캘린더를 합쳐 둔 경우 등) [공휴일] 시트의 공휴일과 두 번 보인다.
+ * 같은 날의 종일 일정 중 이름이 공휴일과 같거나 서로 포함되면 빼고, 빨간 공휴일만 남긴다.
+ */
 function dropHolidayDupes_(events) {
   const norm = t => String(t || '').replace(/[\s()\[\]·]/g, '');
   const words = t => String(t || '').split(/[\s()\[\]·]+/).filter(Boolean);
@@ -261,29 +273,46 @@ function dropHolidayDupes_(events) {
 /**
  * 캘린더에 넣은/지운 휴가 일정을 주간보고에 반영.
  * 달력을 그린 뒤 화면이 따로 부른다 → 달력 표시를 늦추지 않는다. 매시간 자동 실행 때도 맞춘다.
+ * 여러 사람이 달력을 열어도 팀 전체에서 SYNC_GAP 초에 한 번만 맞춘다. force: [새로고침]을 누르면 바로
  */
-function apiSyncLeaves() {
+const SYNC_GAP = 180;
+const SYNC_KEY = { team: 'sync:team', rec: 'sync:rec' };
+
+/** 맞출 차례인지 (맞추기로 하면 시각을 적어 둔다) */
+function syncDue_(key, force) {
+  try { if (!force && cacheGet_(key)) return false; } catch (e) { /* 캐시를 못 읽으면 그냥 맞춘다 */ }
+  cachePutRaw_(key, String(Date.now()), SYNC_GAP);
+  return true;
+}
+
+function apiSyncLeaves(force) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', SYNC_KEY.team, SYNC_KEY.rec]);
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireMenu_(me, 'calendar');
-  let changed;
-  if (teamCalendarSet_(ctx)) {
-    // 이번 주~다다음 주 (주간보고에 나오는 범위)를 읽어 맞춘다
-    const start = ctx.thisWeek.monday, end = addDays(ctx.afterWeek.monday, 7);
-    const cal = getTeamCalendar_();
-    changed = syncLeaveEvents_(ctx, cal.getEvents(start, end), start, end, cal);
-  } else {
-    changed = syncMyLeaves_(ctx, me); // 팀 캘린더가 없으면 내 캘린더에서 지운 내 휴가만
+  const shared = teamCalendarSet_(ctx);
+  // 팀 캘린더가 없으면 각자 내 캘린더를 맞추므로 사람마다 따로 센다
+  const doTeam = syncDue_(shared ? SYNC_KEY.team : SYNC_KEY.team + ':' + me.email, force);
+  const doRec = canRecruitCal_(ctx, me) && syncDue_(SYNC_KEY.rec, force);
+  let changed = false, hrChanged = false;
+  if (doTeam) {
+    if (shared) {
+      // 팀 캘린더를 한 번 읽어 휴가(주간보고에 나오는 3주)와 인사현황(석 달)을 같이 맞춘다
+      const r = syncTeamCalendar_(ctx);
+      changed = r.leave;
+      hrChanged = r.hr;
+    } else {
+      changed = syncMyLeaves_(ctx, me); // 팀 캘린더가 없으면 내 캘린더에서 지운 내 휴가만
+    }
   }
-  // 채용담당이 열면 채용 캘린더의 채용담당 휴가도 맞춘다
-  if (canRecruitCal_(ctx, me)) { try { changed = syncRecruitLeaves_(ctx) || changed; } catch (e) { /* 다음에 다시 */ } }
-  // 채용담당: 채용 캘린더에 넣은 입사·인터뷰를 인사현황으로
-  let hrChanged = false;
-  try { hrChanged = syncTeamHr_(ctx); } catch (e) { /* 다음에 다시 */ } // 팀 캘린더에서 고친 인사현황 일정
-  if (canRecruitCal_(ctx, me)) { try { hrChanged = syncRecruitHr_(ctx) || hrChanged; } catch (e) { /* 다음에 다시 */ } }
+  if (doRec) {
+    // 채용담당이 열면: 채용 캘린더의 채용담당 휴가 → [휴가], 채용 캘린더에 넣은 입사·인터뷰 → 인사현황
+    try { changed = syncRecruitLeaves_(ctx) || changed; } catch (e) { /* 다음에 다시 */ }
+    try { hrChanged = syncRecruitHr_(ctx) || hrChanged; } catch (e) { /* 다음에 다시 */ }
+  }
   if (!changed && !hrChanged) return { changed: false };
   const out = { changed: true };
-  if (changed) out.members = forViewer_(currentMember_(ctx.members), cached_(CK.members(ctx), () => readMembers_(ctx)));
+  if (changed) out.members = cached_(CK.members(ctx), () => readMembers_(ctx));
   if (hrChanged) out.hr = cached_(CK.hr(ctx), () => readHr_(ctx));
   return out;
 }

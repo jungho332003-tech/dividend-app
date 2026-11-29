@@ -140,9 +140,11 @@ function applyProtections_(ctx) {
     if (sh) protectSheet_(sh, budgetEditors);
   });
 
-  // 주간보고: 관리자만, 단 팀장 코멘트 칸은 팀장 편집 가능
+  // 주간보고: 관리자만 (자동으로 만들어지는 시트). 예전의 팀장 코멘트 칸 보호는 지운다
   const report = ss.getSheetByName(SHEET.REPORT) || ss.insertSheet(SHEET.REPORT, 0);
-  protectSheetWithLeaderRange_(report, report.getRange(REPORT.FIRST_ROW, REPORT.COMMENT_COL, report.getMaxRows() - REPORT.FIRST_ROW + 1, 1), leaders.concat(admins), false, admins);
+  report.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => p.remove());
+  report.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => { if (p.getUnprotectedRanges().length) p.remove(); });
+  protectSheet_(report, admins);
 
   // 예산전용: 웹앱·메뉴로 신청 (직접 수정 시 경고만). 예전 양식이면 코스트 + 계정과목 양식으로 바꾼다
   migrateBudgetSheets_(ss);
@@ -243,32 +245,6 @@ function protectSheet_(sh, editors) {
   const p = sh.protect().setDescription(`${sh.getName()} 보호`);
   restrictEditors_(p, editors);
   return p;
-}
-
-/**
- * 시트는 관리자만(warningOnly면 경고만), leaderRange는 팀장만 편집.
- */
-function protectSheetWithLeaderRange_(sh, leaderRange, leaders, warningOnly, admins) {
-  const sheetP = sh.getProtections(SpreadsheetApp.ProtectionType.SHEET);
-  const rangeP = sh.getProtections(SpreadsheetApp.ProtectionType.RANGE);
-  if (sheetP.length === 1 && rangeP.length === 1
-    && sheetP[0].isWarningOnly() === !!warningOnly
-    && (warningOnly || sameEditors_(sheetP[0], admins || []))
-    && rangeP[0].getRange().getA1Notation() === leaderRange.getA1Notation()
-    && sameEditors_(rangeP[0], leaders)) return;
-  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => p.remove());
-  sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => p.remove());
-
-  const sp = sh.protect().setDescription(`${sh.getName()} 보호`);
-  if (warningOnly) {
-    sp.setWarningOnly(true);
-  } else {
-    restrictEditors_(sp, admins || []);
-    sp.setUnprotectedRanges([leaderRange]);
-  }
-
-  const rp = leaderRange.protect().setDescription(`${sh.getName()} 팀장 전용`);
-  restrictEditors_(rp, leaders);
 }
 
 /** 보호의 편집자가 (실행한 관리자 + 소유자 + editors)와 정확히 같은지 */

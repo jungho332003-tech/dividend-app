@@ -34,13 +34,22 @@ function setupHrSheet_(ss) {
   sh.setFrozenRows(1);
 }
 
+/** [인사현황] 2행부터 전부 (읽기만 하는 구간에서는 한 번만 읽는다: READ_MEMO) */
+function hrRows_(ctx) {
+  if (READ_MEMO && READ_MEMO.hrRows) return READ_MEMO.hrRows;
+  const sh = ctx.ss.getSheetByName(HR.SHEET);
+  const rows = sh && sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.SOURCE).getValues() : [];
+  if (READ_MEMO) READ_MEMO.hrRows = rows;
+  return rows;
+}
+
 /** 이번 주·다음 주 항목 + 그 뒤에 미리 등록한 항목(later) */
 function readHr_(ctx) {
-  const sh = ctx.ss.getSheetByName(HR.SHEET);
+  if (READ_MEMO && READ_MEMO.hr) return READ_MEMO.hr;
   const out = { thisWeek: [], nextWeek: [], later: [] };
-  if (!sh || sh.getLastRow() < 2) return out;
+  if (READ_MEMO) READ_MEMO.hr = out; // 아래에서 채운다
   const thisKey = ctx.thisWeek.key, nextKey = ctx.nextWeek.key;
-  sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.SOURCE).getValues().forEach(r => {
+  hrRows_(ctx).forEach(r => {
     if (!String(r[0]) || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y') return;
     const start = r[HCOL.START - 1], end = r[HCOL.END - 1];
     // 주차: 일자가 있으면 그 날짜의 주, 없으면 (예전에 금주/차주를 골라 저장한) 주차 칸
@@ -150,14 +159,16 @@ function apiSaveHr(entry) {
   const memo = String(entry.memo || '').trim();
 
   const sh = ctx.ss.getSheetByName(HR.SHEET) || (setupHrSheet_(ctx.ss), ctx.ss.getSheetByName(HR.SHEET));
-  ensureHeader_(sh, HCOL.EVENT, '캘린더ID');
-  ensureHeader_(sh, HCOL.REC_EVENT, '채용캘린더ID');
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   let row, oldEvent = '', oldRec = '', imported = false;
   try {
     const last = sh.getLastRow();
-    const ids = last >= 2 ? sh.getRange(2, 1, last - 1, HCOL.SOURCE).getValues() : [];
+    const all = sh.getRange(1, 1, Math.max(last, 1), HCOL.SOURCE).getValues(); // 머리글까지 한 번에
+    // 예전 시트에 캘린더 ID 칸 제목이 없으면 채운다
+    if (!all[0][HCOL.EVENT - 1]) ensureHeader_(sh, HCOL.EVENT, '캘린더ID');
+    if (!all[0][HCOL.REC_EVENT - 1]) ensureHeader_(sh, HCOL.REC_EVENT, '채용캘린더ID');
+    const ids = all.slice(1);
     if (entry.id) {
       const idx = ids.findIndex(r => String(r[0]) === String(entry.id));
       if (idx < 0) throw new Error('항목을 찾을 수 없습니다.');
@@ -275,10 +286,29 @@ function hrImported_(r) {
   return String(r[HCOL.SOURCE - 1] || '') === RECRUIT_AUTHOR || String(r[HCOL.AUTHOR - 1] || '') === RECRUIT_AUTHOR;
 }
 
-/** 채용 캘린더 일정을 만든 사람이 채용담당이면 그 이름, 아니면 '' (담당자가 넣은 일정만 가져온다) */
-function recruitCreator_(ev, ctx) {
-  let emails = [];
-  try { emails = (ev.getCreators() || []).map(x => String(x).toLowerCase()); } catch (e) { return ''; }
+/**
+ * 일정을 만든 사람의 구글 계정 기억: 만든 사람은 바뀌지 않으므로 6시간 캐시한다 (일정마다 조회가 느리다).
+ * 이름이 아니라 계정을 기억해, 채용담당을 바꾸면 바로 반영된다.
+ */
+function creatorMemo_() {
+  let map = {};
+  try { map = JSON.parse(cacheGet_('recCreators') || '{}') || {}; } catch (e) { map = {}; }
+  let dirty = false;
+  return {
+    get: id => map[id],
+    set: (id, emails) => { map[id] = emails; dirty = true; },
+    save: () => { if (dirty) putCache_('recCreators', map, 21600); },
+  };
+}
+
+/** 채용담당이 만든 일정이면 그 사람 이름, 아니면 ''. 만든 사람을 못 읽으면 null (지운 것으로 보지 않도록) */
+function recruitCreatorOf_(ev, ctx, memo) {
+  const id = ev.getId();
+  let emails = memo.get(id);
+  if (!emails) {
+    try { emails = (ev.getCreators() || []).map(x => String(x).toLowerCase()); } catch (e) { return null; }
+    memo.set(id, emails);
+  }
   const m = ctx.members.find(x => x.recruit && x.email && emails.indexOf(x.email.toLowerCase()) >= 0);
   return m ? m.name : '';
 }
@@ -320,87 +350,101 @@ function syncRecruitHr_(ctx) {
   const from = ctx.thisWeek.monday, to = addDays(from, RECRUIT_SYNC_DAYS);
   let events;
   try { events = getRecruitCalendar_(ctx).getEvents(from, to); } catch (e) { return false; }
+  const sh = ctx.ss.getSheetByName(HR.SHEET);
+  const memo = creatorMemo_();
+  const read = () => (sh && sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.SOURCE).getValues() : []);
+  // 잠그지 않고 먼저 따져 본다 (만든 사람 조회가 느려서) → 바뀐 게 없으면 시트를 잠그지 않는다
+  const first = recruitHrPlan_(ctx, events, read(), from, to, memo);
+  memo.save();
+  if (!first.ops.length && !first.add.length) return false;
 
-  const sh = ctx.ss.getSheetByName(HR.SHEET) || (setupHrSheet_(ctx.ss), ctx.ss.getSheetByName(HR.SHEET));
-  ensureHeader_(sh, HCOL.EVENT, '캘린더ID');
-  ensureHeader_(sh, HCOL.REC_EVENT, '채용캘린더ID');
-  ensureHeader_(sh, HCOL.SOURCE, '출처');
-  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const key = v => (v instanceof Date ? ymd(v) : '');
-
+  const target = sh || (setupHrSheet_(ctx.ss), ctx.ss.getSheetByName(HR.SHEET));
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
-  let changed = false;
   try {
-    const last = sh.getLastRow();
-    const rows = last >= 2 ? sh.getRange(2, 1, last - 1, HCOL.SOURCE).getValues() : [];
-    const linked = {};
-    rows.forEach((r, i) => {
-      const id = String(r[HCOL.REC_EVENT - 1] || '');
-      if (id && String(r[HCOL.DELETED - 1]).toUpperCase() !== 'Y') linked[id] = i;
-    });
-    let nextId = rows.reduce((m, r) => Math.max(m, Number(r[0]) || 0), 0);
-    const seen = {};
-    const add = [];
-    events.forEach(e => {
-      const cat = recruitCategory_(e.getTitle());
-      const id = e.getId();
-      if (!cat || seen[id]) return; // 반복 일정은 첫 번만
-      const creator = recruitCreator_(e, ctx);
-      if (!creator) return; // 채용담당이 넣은 일정만 (다른 사람이 넣은 것은 가져오지 않는다)
-      seen[id] = true;
-      const start = day(e.getStartTime());
-      let end = e.isAllDayEvent() ? addDays(day(e.getEndTime()), -1) : day(e.getEndTime());
-      if (end <= start) end = '';
-      const memo = [e.isAllDayEvent() ? '' : `${hm(e.getStartTime())}~${hm(e.getEndTime())}`, e.getLocation()].filter(Boolean).join(' · ');
-      const target = recruitTarget_(e.getTitle());
-      const week = ymd(mondayOf(start));
-      const i = linked[id];
-      if (i == null) {
-        add.push([String(++nextId), new Date(), creator, week, cat, target, start, end, memo, '', '', id, RECRUIT_AUTHOR]);
-        return;
-      }
-      const r = rows[i];
-      const row = i + 2;
-      if (hrImported_(r)) {
-        // 캘린더에서 가져온 항목: 캘린더가 기준 (등록자 = 그 일정을 넣은 채용담당)
-        if (r[HCOL.AUTHOR - 1] !== creator || String(r[HCOL.SOURCE - 1] || '') !== RECRUIT_AUTHOR) {
-          sh.getRange(row, HCOL.AUTHOR).setValue(creator);
-          sh.getRange(row, HCOL.SOURCE).setValue(RECRUIT_AUTHOR);
-          changed = true;
-        }
-        if (r[HCOL.CATEGORY - 1] !== cat || r[HCOL.TARGET - 1] !== target || key(r[HCOL.START - 1]) !== ymd(start)
-          || key(r[HCOL.END - 1]) !== key(end) || String(r[HCOL.MEMO - 1] || '') !== memo) {
-          sh.getRange(row, HCOL.WEEK, 1, 6).setValues([[week, cat, target, start, end, memo]]);
-          changed = true;
-        }
-      } else if (key(r[HCOL.START - 1]) !== ymd(start)) {
-        // 웹앱에서 등록한 항목: 캘린더에서 날짜를 옮긴 것만 따라간다
-        sh.getRange(row, HCOL.WEEK).setValue(week);
-        sh.getRange(row, HCOL.START, 1, 2).setValues([[start, end]]);
-        changed = true;
-      }
-    });
-    if (add.length) {
-      sh.getRange(last + 1, HCOL.WEEK, add.length, 1).setNumberFormat('@');
-      sh.getRange(last + 1, 1, add.length, HCOL.SOURCE).setValues(add);
-      changed = true;
+    ensureHeader_(target, HCOL.EVENT, '캘린더ID');
+    ensureHeader_(target, HCOL.REC_EVENT, '채용캘린더ID');
+    ensureHeader_(target, HCOL.SOURCE, '출처');
+    // 그 사이 다른 사람이 고쳤을 수 있으니 잠근 뒤 다시 읽어 따진다 (만든 사람은 기억해 둔 것을 쓴다)
+    const last = target.getLastRow();
+    const plan = recruitHrPlan_(ctx, events, last >= 2 ? target.getRange(2, 1, last - 1, HCOL.SOURCE).getValues() : [], from, to, memo);
+    plan.ops.forEach(op => target.getRange(op.row, op.col, 1, op.values.length).setValues([op.values]));
+    if (plan.add.length) {
+      target.getRange(last + 1, HCOL.WEEK, plan.add.length, 1).setNumberFormat('@');
+      target.getRange(last + 1, 1, plan.add.length, HCOL.SOURCE).setValues(plan.add);
     }
-    // 캘린더에서 지운 일정 → 가져온 항목도 지운다 (맞추는 기간 안의 것만)
-    rows.forEach((r, i) => {
-      const id = String(r[HCOL.REC_EVENT - 1] || '');
-      const st = r[HCOL.START - 1];
-      if (!id || seen[id] || !hrImported_(r) || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y') return;
-      if (!(st instanceof Date) || st < from || st >= to) return;
-      sh.getRange(i + 2, HCOL.DELETED).setValue('Y');
-      changed = true;
-    });
+    if (!plan.ops.length && !plan.add.length) return false;
   } finally {
     lock.releaseLock();
   }
-  if (changed) refreshHr_(ctx);
-  return changed;
+  refreshHr_(ctx);
+  return true;
+}
+
+/**
+ * 채용 캘린더 일정 ↔ 인사현황 줄 비교 → 고칠 칸(ops: {row, col, values})과 새 줄(add)
+ *  - 채용담당이 넣은 입사·인터뷰 일정만 (만든 사람을 못 읽은 일정은 이번엔 건드리지 않는다)
+ *  - 캘린더에서 가져온 줄: 캘린더가 기준 / 웹앱에서 등록한 줄: 캘린더에서 날짜를 옮긴 것만 따라간다
+ *  - 캘린더에서 지운 일정 → 가져온 줄도 지운다 (맞추는 기간 안의 것만)
+ */
+function recruitHrPlan_(ctx, events, rows, from, to, memo) {
+  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const key = v => (v instanceof Date ? ymd(v) : '');
+  const linked = {};
+  rows.forEach((r, i) => {
+    const id = String(r[HCOL.REC_EVENT - 1] || '');
+    if (id && String(r[HCOL.DELETED - 1]).toUpperCase() !== 'Y') linked[id] = i;
+  });
+  let nextId = rows.reduce((m, r) => Math.max(m, Number(r[0]) || 0), 0);
+  const seen = {};
+  const ops = [], add = [];
+  events.forEach(e => {
+    const cat = recruitCategory_(e.getTitle());
+    const id = e.getId();
+    if (!cat || seen[id]) return; // 반복 일정은 첫 번만
+    const i = linked[id];
+    const r = i == null ? null : rows[i];
+    const start = day(e.getStartTime());
+    let end = e.isAllDayEvent() ? addDays(day(e.getEndTime()), -1) : day(e.getEndTime());
+    if (end <= start) end = '';
+    const week = ymd(mondayOf(start));
+    const row = i + 2;
+    if (r && !hrImported_(r)) {
+      // 웹앱에서 등록한 항목: 캘린더에서 날짜를 옮긴 것만 따라간다 (만든 사람은 따지지 않는다)
+      seen[id] = true;
+      if (key(r[HCOL.START - 1]) !== ymd(start)) {
+        ops.push({ row: row, col: HCOL.WEEK, values: [week] }, { row: row, col: HCOL.START, values: [start, end] });
+      }
+      return;
+    }
+    const creator = recruitCreatorOf_(e, ctx, memo);
+    if (creator === null) { seen[id] = true; return; } // 못 읽음 → 이번엔 그대로 둔다
+    if (!creator) return; // 채용담당이 넣은 일정만 (다른 사람이 넣은 것은 가져오지 않는다)
+    seen[id] = true;
+    const memoText = [e.isAllDayEvent() ? '' : `${hm(e.getStartTime())}~${hm(e.getEndTime())}`, e.getLocation()].filter(Boolean).join(' · ');
+    const target = recruitTarget_(e.getTitle());
+    if (!r) {
+      add.push([String(++nextId), new Date(), creator, week, cat, target, start, end, memoText, '', '', id, RECRUIT_AUTHOR]);
+      return;
+    }
+    // 캘린더에서 가져온 항목: 캘린더가 기준 (등록자 = 그 일정을 넣은 채용담당)
+    if (r[HCOL.AUTHOR - 1] !== creator || String(r[HCOL.SOURCE - 1] || '') !== RECRUIT_AUTHOR) {
+      ops.push({ row: row, col: HCOL.AUTHOR, values: [creator] }, { row: row, col: HCOL.SOURCE, values: [RECRUIT_AUTHOR] });
+    }
+    if (r[HCOL.CATEGORY - 1] !== cat || r[HCOL.TARGET - 1] !== target || key(r[HCOL.START - 1]) !== ymd(start)
+      || key(r[HCOL.END - 1]) !== key(end) || String(r[HCOL.MEMO - 1] || '') !== memoText) {
+      ops.push({ row: row, col: HCOL.WEEK, values: [week, cat, target, start, end, memoText] });
+    }
+  });
+  rows.forEach((r, i) => {
+    const id = String(r[HCOL.REC_EVENT - 1] || '');
+    const st = r[HCOL.START - 1];
+    if (!id || seen[id] || !hrImported_(r) || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y') return;
+    if (!(st instanceof Date) || st < from || st >= to) return;
+    ops.push({ row: i + 2, col: HCOL.DELETED, values: ['Y'] });
+  });
+  return { ops: ops, add: add };
 }
 
 /** 가져온 일정의 제목에서 "대상" 부분만 바꾼다. 형식을 알아볼 수 없으면 "구분] 대상" */
@@ -417,13 +461,15 @@ function recruitRetitle_(old, category, target) {
  * 웹앱 인사현황이 팀 캘린더에 만든 "구분] 대상" 일정을 구글 캘린더에서 고치면(제목·날짜) 인사현황도 따라간다.
  * 캘린더에서 지우면 인사현황에서도 지운다. 이번 주 월요일부터 석 달을 맞춘다.
  */
-function syncTeamHr_(ctx) {
+/** cal, events: 이미 읽은 팀 캘린더와 이번 주 월요일부터 석 달 일정 (없으면 여기서 읽는다) */
+function syncTeamHr_(ctx, cal, events) {
   if (!teamCalendarSet_(ctx)) return false;
   const sh = ctx.ss.getSheetByName(HR.SHEET);
   if (!sh || sh.getLastRow() < 2) return false;
   const from = ctx.thisWeek.monday, to = addDays(from, RECRUIT_SYNC_DAYS);
-  let cal, events;
-  try { cal = getTeamCalendar_(); events = cal.getEvents(from, to); } catch (e) { return false; }
+  if (!cal || !events) {
+    try { cal = getTeamCalendar_(); events = cal.getEvents(from, to); } catch (e) { return false; }
+  }
   const byId = {};
   events.forEach(e => { byId[e.getId()] = e; });
   const key = v => (v instanceof Date ? ymd(v) : '');
@@ -513,15 +559,15 @@ function apiDeleteHr(id) {
   if (idx < 0) throw new Error('항목을 찾을 수 없습니다.');
   if (!canEditHrRow_(me, rows[idx])) throw new Error('본인이 등록한 항목만 삭제할 수 있습니다.');
   sh.getRange(idx + 2, HCOL.DELETED).setValue('Y');
-  // 팀 캘린더 일정도 지운다
-  const eventId = sh.getLastColumn() >= HCOL.EVENT ? String(sh.getRange(idx + 2, HCOL.EVENT).getValue() || '') : '';
+  // 팀 캘린더 일정도 지운다 (일정 ID는 위에서 읽은 줄에 있다)
+  const eventId = String(rows[idx][HCOL.EVENT - 1] || '');
   if (eventId) {
     try {
       const ev = getTeamCalendar_().getEventById(eventId);
       if (ev) { ev.deleteEvent(); bumpCalendar_(); }
     } catch (e) { /* 캘린더 권한이 없으면 인사현황에서만 지운다 */ }
   }
-  const recId = sh.getLastColumn() >= HCOL.REC_EVENT ? String(sh.getRange(idx + 2, HCOL.REC_EVENT).getValue() || '') : '';
+  const recId = String(rows[idx][HCOL.REC_EVENT - 1] || '');
   if (recId && recruitCalendarId_(ctx.cfg)) {
     try {
       const ev = getRecruitCalendar_(ctx).getEventById(recId);
@@ -597,8 +643,9 @@ function hrMailCheck_(ctx, now) {
   if (now.getHours() < HR_MAIL.HOUR) return [];
   const off = mailOffMap_();
   const to = ctx.members.filter(m => m.recruit && wantsMail_(m, 'recruit', off)).map(mailTo_).filter(Boolean);
-  const sh = ctx.ss.getSheetByName(HR.SHEET);
-  if (!to.length || !sh || sh.getLastRow() < 2) return [];
+  if (!to.length) return [];
+  const rows = hrRows_(ctx);
+  if (!rows.length) return [];
   const today = startOfDay_(now);
   const props = PropertiesService.getDocumentProperties();
   const team = ctx.cfg[CFG.TEAM] || '';
@@ -606,13 +653,14 @@ function hrMailCheck_(ctx, now) {
   const md = d => `${d.getMonth() + 1}/${d.getDate()}(${DAY_KO[d.getDay()]})`;
   const sent = [];
 
-  sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.DELETED).getValues().forEach(r => {
+  rows.forEach(r => {
     const id = String(r[0]).trim();
     const cat = String(r[HCOL.CATEGORY - 1]).trim();
     const start = r[HCOL.START - 1];
     if (!id || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y' || !(start instanceof Date)) return;
     const target = String(r[HCOL.TARGET - 1]).trim();
     const memo = String(r[HCOL.MEMO - 1] || '').trim();
+    const t = htmlEsc_(target), m = htmlEsc_(memo); // 메일 본문(HTML)에 그대로 넣지 않는다
     const day = startOfDay_(start);
 
     let due = null, mail = null;
@@ -621,16 +669,16 @@ function hrMailCheck_(ctx, now) {
       mail = {
         subject: `[${team}] 수습평가 안내 - ${target} (입사 ${HR_MAIL.PROBATION_DAYS}일)`,
         htmlBody: `채용 담당자님, 아래 입사자가 입사 ${HR_MAIL.PROBATION_DAYS}일이 되었습니다. 수습평가 진행을 준비해 주세요.<br><br>` +
-          `· 대상: <b>${target}</b><br>· 입사일: ${md(day)}<br>· 입사 ${HR_MAIL.PROBATION_DAYS}일: ${md(due)}<br>` +
-          (memo ? `· 비고: ${memo}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
+          `· 대상: <b>${t}</b><br>· 입사일: ${md(day)}<br>· 입사 ${HR_MAIL.PROBATION_DAYS}일: ${md(due)}<br>` +
+          (memo ? `· 비고: ${m}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
       };
     } else if (cat === '인터뷰') {
       due = addDays(day, -1);
       mail = {
         subject: `[${team}] 내일 인터뷰 안내 - ${target} (${md(day)})`,
         htmlBody: `채용 담당자님, 내일 인터뷰 일정이 있습니다.<br><br>` +
-          `· 내용: <b>${target}</b><br>· 일자: ${hrPeriod_(start, r[HCOL.END - 1])}<br>` +
-          (memo ? `· 비고: ${memo}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
+          `· 내용: <b>${t}</b><br>· 일자: ${hrPeriod_(start, r[HCOL.END - 1])}<br>` +
+          (memo ? `· 비고: ${m}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
       };
     } else return;
 

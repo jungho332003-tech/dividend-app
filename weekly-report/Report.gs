@@ -1,7 +1,7 @@
 /**
  * 주간보고 시트 생성 (보고 양식 그대로 조립)
  *
- *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 휴무계획/특이사항 | 팀장 코멘트
+ *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 휴무계획/특이사항
  *  그 아래에 인사현황 표 (Personnel.gs)
  */
 
@@ -10,16 +10,16 @@ function generateReport() {
   withReportLock_(ctx => buildReport_(ctx));
 }
 
-/** 매시간 자동 새로고침: 내용이 바뀌었을 때만 다시 그린다 (시트 쓰기 수십 번을 아낀다) */
-function refreshReportIfChanged_() {
-  withReportLock_(ctx => buildReport_(ctx, true));
+/** 매시간 자동 새로고침: 내용이 바뀌었을 때만 다시 그린다 (시트 쓰기 수십 번을 아낀다). ctx: 이미 읽은 컨텍스트 */
+function refreshReportIfChanged_(ctx) {
+  withReportLock_(c => buildReport_(c, true), ctx);
 }
 
-function withReportLock_(fn) {
+function withReportLock_(fn, ctx) {
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   try {
-    fn(getContext());
+    fn(ctx || getContext());
   } finally {
     lock.releaseLock();
   }
@@ -30,7 +30,6 @@ function buildReport_(ctx, onlyIfChanged) {
   const ss = ctx.ss;
   const existing = ss.getSheetByName(SHEET.REPORT);
   const sh = existing || ss.insertSheet(SHEET.REPORT, 0);
-  const comments = readLeaderComments_(sh, ctx.thisWeek.key);
   const title = `■ ${ctx.cfg[CFG.TEAM] || ''} 주간업무 ${deadlineText(ctx)}`;
 
   // 본문 (쓰기 전에 먼저 모은다)
@@ -54,7 +53,6 @@ function buildReport_(ctx, onlyIfChanged) {
         a ? a.task : '', a ? formatDue(a.due) : '',
         b ? b.task : '', b ? formatDue(b.due) : '',
         i === 0 ? combineNote_(memberLeaves_(ctx, m.name, ctx.thisWeek.monday, 2), input.note) : '',
-        i === 0 ? (comments[m.name] || '') : '',
       ]);
     }
     blocks.push({ row: row, n: n, done: input.done });
@@ -78,10 +76,10 @@ function buildReport_(ctx, onlyIfChanged) {
   // 헤더 (2줄)
   const h = REPORT.HEADER_ROW;
   sh.getRange(h, 1, 2, REPORT.COLS).setValues([
-    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '휴무계획/특이사항', '팀장 코멘트'],
-    ['', '금주 주요업무', '기한', '차주 주요업무', '기한', '', ''],
+    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '휴무계획/특이사항'],
+    ['', '금주 주요업무', '기한', '차주 주요업무', '기한', ''],
   ]);
-  ['A', 'F', 'G'].forEach(c => sh.getRange(`${c}${h}:${c}${h + 1}`).merge());
+  ['A', 'F'].forEach(c => sh.getRange(`${c}${h}:${c}${h + 1}`).merge());
   sh.getRange(h, 2, 1, 2).merge();
   sh.getRange(h, 4, 1, 2).merge();
   sh.getRange(h, 1, 2, REPORT.COLS)
@@ -92,11 +90,10 @@ function buildReport_(ctx, onlyIfChanged) {
     const body = sh.getRange(REPORT.FIRST_ROW, 1, rows.length, REPORT.COLS);
     body.setNumberFormat('@').setValues(rows).setVerticalAlignment('middle').setWrap(true);
     [3, 5].forEach(c => sh.getRange(REPORT.FIRST_ROW, c, rows.length, 1).setHorizontalAlignment('center'));
-    sh.getRange(REPORT.FIRST_ROW, REPORT.COMMENT_COL, rows.length, 1).setBackground('#fffbea');
 
     if (bold.length) sh.getRangeList(bold).setFontWeight('bold');
     blocks.forEach(b => {
-      [1, 6, REPORT.COMMENT_COL].forEach(c => sh.getRange(b.row, c, b.n, 1).merge());
+      [1, 6].forEach(c => sh.getRange(b.row, c, b.n, 1).merge());
       sh.getRange(b.row, 1, b.n, 1).setHorizontalAlignment('center').setBackground(b.done ? null : '#fde2e2');
     });
   }
@@ -109,25 +106,14 @@ function buildReport_(ctx, onlyIfChanged) {
   // 인사현황 표 (입사·휴직·복직·퇴사·인터뷰·기타)
   writeHrTable_(sh, ctx, h + 2 + rows.length + 2, hrTable);
 
-  [110, 330, 95, 330, 95, 170, 240].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  [110, 330, 95, 330, 95, 170].forEach((w, i) => sh.setColumnWidth(i + 1, w));
   sh.setFrozenRows(h + 1);
-  sh.hideColumns(REPORT.COMMENT_COL); // 팀장 코멘트 칸은 쓰지 않으므로 숨긴다
+  // 예전 보고서에서 숨겼던 팀장 코멘트 칸(G)은 다시 보이게 (이제 쓰지 않아 비어 있다)
+  if (sh.getMaxColumns() > REPORT.COLS && sh.isColumnHiddenByUser(REPORT.COLS + 1)) sh.showColumns(REPORT.COLS + 1);
 
   const saved = {};
   saved[PROP.REPORT_WEEK] = ctx.thisWeek.key;
   saved[PROP.REPORT_HASH] = digest;
   props.setProperties(saved);
   return true;
-}
-
-/** 같은 주차 보고서를 다시 만들 때 팀장 코멘트를 유지하기 위해 먼저 읽어둔다 */
-function readLeaderComments_(sh, weekKey) {
-  const map = {};
-  if (PropertiesService.getDocumentProperties().getProperty(PROP.REPORT_WEEK) !== weekKey) return map;
-  const last = sh.getLastRow();
-  if (last < REPORT.FIRST_ROW) return map;
-  sh.getRange(REPORT.FIRST_ROW, 1, last - REPORT.FIRST_ROW + 1, REPORT.COLS).getValues().forEach(r => {
-    if (r[0] && r[REPORT.COMMENT_COL - 1]) map[String(r[0]).trim()] = r[REPORT.COMMENT_COL - 1];
-  });
-  return map;
 }

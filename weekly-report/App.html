@@ -29,7 +29,6 @@
     --pend-ink: #8a5a00;
     --ok-bg: #e5f5ea;
     --ok-ink: #1f7a3a;
-    --comment-bg: #f6f7f6;
     --side-bg: #0f1a16;
     --side-ink: #c4d1cb;
     --side-muted: #7a8d85;
@@ -48,7 +47,7 @@
       --line: #25302b; --line-strong: #3a4641; --field-line: #33403a;
       --accent: #3fbf95; --accent-2: #74d9b7; --accent-ink: #04140e; --accent-soft: #15322a;
       --next: #aab5b0; --mine: #8e9b95; --row-alt: #18201d; --grid: #9aa6a0; --wk-next: #8fb3f5; --wk-next-ink: #0b1630; --next-soft: #1c2522; --warn-bg: #3d1d1a; --warn-ink: #ffab9f; --pend-bg: #3a2f14; --pend-ink: #f2cd78; --ok-bg: #173323; --ok-ink: #9fdcb0;
-      --comment-bg: #1a2320; --side-bg: #080c0a;
+      --side-bg: #080c0a;
       --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 18px 48px rgba(0, 0, 0, .55);
     }
   }
@@ -58,7 +57,7 @@
     --line: #25302b; --line-strong: #3a4641; --field-line: #33403a;
     --accent: #3fbf95; --accent-2: #74d9b7; --accent-ink: #04140e; --accent-soft: #15322a;
     --next: #aab5b0; --mine: #8e9b95; --row-alt: #18201d; --grid: #9aa6a0; --wk-next: #8fb3f5; --wk-next-ink: #0b1630; --next-soft: #1c2522; --warn-bg: #3d1d1a; --warn-ink: #ffab9f; --pend-bg: #3a2f14; --pend-ink: #f2cd78; --ok-bg: #173323; --ok-ink: #9fdcb0;
-    --comment-bg: #1a2320; --side-bg: #080c0a;
+    --side-bg: #080c0a;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 18px 48px rgba(0, 0, 0, .55);
   }
 
@@ -241,7 +240,7 @@
   .who-pick { display: flex; flex-wrap: wrap; gap: 8px; }
   .chip-check { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; font-weight: 500; cursor: pointer; }
   .chip-check:has(input:disabled) { opacity: .6; cursor: default; }
-  .hist-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
+  .hist-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 10px; }
   .hist-bar .field-in { width: auto; padding: 6px 10px; }
   .hist-bar select.field-in { width: auto !important; flex: none; padding-right: 28px; }
   .hist-bar input.field-in { flex: 1; min-width: 160px; }
@@ -253,8 +252,6 @@
   .dd-items li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(127, 127, 127, .18); font-size: 14px; }
   .dd-items li:first-child { border-top: 0; }
   .dd-items em { font-style: normal; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
-  .dd-cm { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); font-size: 14px; white-space: pre-wrap; }
-  .dd-cm b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
   .dd-dl { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px 12px; margin: 8px 0 0; font-size: 14px; }
   .dd-dl dt { color: var(--muted); }
   .dd-dl dd { margin: 0; }
@@ -333,15 +330,10 @@
   .report tr.top td { box-shadow: inset 0 1px 0 var(--line-strong); } /* 사람(구분)마다 조금 진한 선 */
   .report td.nm { text-align: center; font-weight: 600; white-space: nowrap; }
   .report td.nm.pending { background: var(--warn-bg); color: var(--warn-ink); }
-  .report td.cm { background: var(--comment-bg); min-width: 220px; white-space: pre-wrap; }
-  .report td.cm.editable { cursor: pointer; }
-  .report td.cm.editable:hover { box-shadow: inset 0 0 0 2px var(--accent); }
-  .report td.cm textarea { width: 100%; min-height: 70px; border: 1px solid var(--field-line); border-radius: 6px; padding: 6px; background: var(--panel); }
   .report-title { font-weight: 700; margin: 0 0 4px; }
   /* 팀 주간보고: 회의 때 같이 보기 좋게 */
   table.report.team { font-size: 14.5px; line-height: 1.5; width: 100%; table-layout: fixed; } /* 금주·차주 업무 칸 너비를 똑같이 */
   .report.team th, .report.team td { padding: 10px 12px; word-break: keep-all; overflow-wrap: anywhere; } /* 띄어쓰기 단위로 줄바꿈 */
-  .report.team td.cm { background: none; }
   .report.team tr.alt td { background: var(--row-alt); }
   .report.team td.nm { vertical-align: middle; text-align: center; }
   .report.team td.nm b { display: inline; font-size: 15.5px; }
@@ -381,9 +373,6 @@
   .meet .meet-cols li .t { display: inline; }
   .meet .meet-cols li .d { float: right; white-space: nowrap; margin-left: 14px; font-size: .8em; color: var(--ink-2); padding-top: .2em; }
   .meet-cols .none { color: var(--muted); font-size: 1.1em; }
-  .meet-cm { background: var(--comment-bg); border-radius: 12px; padding: 12px 18px; }
-  .meet-cm .lbl { display: flex; align-items: center; gap: 8px; font-size: .9em; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
-  .meet-cm .txt { font-size: 1.15em; white-space: pre-wrap; }
   .meet-hr h2 { margin: 0 0 12px; }
   .meet-hr table.hr { font-size: 1.05em; }
   .meet-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
@@ -419,16 +408,12 @@
   .mcard li.hr-li { cursor: pointer; }
   .mcard li.hr-li small { display: block; color: var(--muted); font-size: 12px; }
   .report-note { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
-  .cm-actions { display: flex; gap: 6px; margin-top: 6px; justify-content: flex-end; }
 
   /* ===== 내 주간업무 ===== */
   .edit-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .items { display: flex; flex-direction: column; gap: 8px; }
   .item { display: grid; grid-template-columns: auto minmax(0, 1fr) 142px auto auto; gap: 6px; align-items: start; }
   /* 내 메모 메뉴 */
-  .hist-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 10px; }
-  .hist-day { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
-  .hist-day input { width: 150px; }
   .hist-bar select { width: auto; flex: 1 1 140px; }
   .memo-none { text-align: center; padding: 18px 8px; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .memo-none p { margin: 0; }
@@ -590,7 +575,6 @@
   .only-me { display: inline-block; font-size: 10.5px; font-weight: 700; color: var(--ink-2); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: 4px; padding: 0 5px; margin-right: 6px; vertical-align: 1px; }
   .form .pane { display: flex; flex-direction: column; gap: inherit; }
   .form .pane[hidden] { display: none; }
-  .head p.one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .kind-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line-strong); border-radius: 10px; overflow: hidden; margin: 4px 0 10px; }
   .kind-tabs button { border: 0; background: var(--panel); padding: 10px; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
   .kind-tabs button + button { border-left: 1px solid var(--line-strong); }
@@ -709,9 +693,6 @@
   .cal-toggles .lg-warn { font-size: 12px; }
   .cal-tg.cal-add { border-style: dashed; color: var(--muted); font-weight: 500; text-decoration: none; }
   .cal-tg.cal-add:hover { color: var(--accent); border-color: var(--accent); }
-  .cal-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 12px; color: var(--muted); }
-  .cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .cal-legend .lg { width: 12px; height: 10px; border-radius: 3px; display: inline-block; }
   .lg.event { background: color-mix(in srgb, var(--accent) 24%, var(--panel)); }
   .lg.mine { background: color-mix(in srgb, var(--ink-2) 16%, var(--panel)); }
   .lg.leave { background: color-mix(in srgb, var(--warn-ink) 24%, var(--panel)); }
@@ -893,8 +874,6 @@
   .msec li:first-child { border-top: 0; }
   .msec li em { font-style: normal; color: var(--muted); font-size: 12.5px; white-space: nowrap; padding-top: 1px; }
   .msec .none { margin: 0; color: var(--muted); font-size: 13px; }
-  .mcm { background: var(--comment-bg); border-radius: 8px; padding: 10px 12px; font-size: 14px; white-space: pre-wrap; min-height: 40px; }
-  .mcm textarea { width: 100%; min-height: 80px; border: 1px solid var(--field-line); border-radius: 6px; padding: 8px; background: var(--panel); }
   .unit { display: none; }
 
   @media (max-width: 760px) {
@@ -1077,6 +1056,8 @@
 
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // 사용자가 넣은 링크는 http(s) 주소만 연다 (서버에서도 거르지만 한 번 더)
+  const okUrl = u => /^https?:\/\//i.test(String(u || '').trim());
   const won = n => Number(n || 0).toLocaleString('ko-KR');
   const now = () => (window.MockApi && MockApi.now) ? MockApi.now() : new Date();
   const DAY = ['일', '월', '화', '수', '목', '금', '토'];
@@ -1147,8 +1128,9 @@
     return call('apiBootstrap').then(data => { D = data; render(); prefetchCalendar(); }).catch(fail);
   }
 
-  /* ---------- 자동 갱신: 화면을 열어 둔 동안 다른 사람이 저장한 내용을 가져온다 ---------- */
-  const LIVE_KEYS = ['members', 'hr', 'minutes', 'board', 'budget'];
+  /* ---------- 자동 갱신: 화면을 열어 둔 동안 다른 사람이 저장한 내용을 가져온다 ----------
+   * 가진 데이터의 지문(D.ver)을 보내면 서버는 바뀐 부분만 보낸다 (안 바뀌면 지문만 와서 가볍다) */
+  const LIVE_KEYS = ['members', 'hr', 'minutes', 'board', 'budget', 'rules'];
   const LIVE_EVERY = 60000;
   let liveAt = Date.now(), liveBusy = false, livePending = false;
   /** 입력 중이거나 창이 떠 있으면 다시 그리지 않는다 (다음 기회에) */
@@ -1161,8 +1143,9 @@
     if (!force && Date.now() - liveAt < LIVE_EVERY / 2) return;
     liveBusy = true; liveAt = Date.now();
     const started = Date.now();
-    call('apiRefresh').then(data => {
+    call('apiRefresh', D.ver || {}).then(data => {
       if (lastWriteAt >= started) return; // 그 사이 저장한 게 있으면 이번 결과는 버린다
+      if (data.ver) D.ver = data.ver;
       const changed = LIVE_KEYS.some(k => data[k] && JSON.stringify(data[k]) !== JSON.stringify(D[k]));
       if (!changed) return;
       LIVE_KEYS.forEach(k => { if (data[k]) D[k] = data[k]; });
@@ -1300,7 +1283,6 @@
         <div class="msec wk-this"><h4><span class="wk this">금주</span>${esc(D.week.thisLabel)}</h4>${list(m.thisWeek, m, 'this')}</div>
         <div class="msec wk-next"><h4><span class="wk next">차주</span>${esc(D.week.nextLabel)}</h4>${list(m.nextWeek, m, 'next')}</div>
         ${noteOf(m) ? `<p class="mnote">${ic('leave', 'sm')}<span><b>휴무·특이사항</b> ${esc(noteOf(m))}</span></p>` : ''}
-        ${SHOW_COMMENT ? `<div class="cm mcm ${D.me.isLeader ? 'editable' : ''}" data-name="${esc(m.name)}" ${D.me.isLeader ? 'tabindex="0" role="button"' : ''}>${m.comment ? esc(m.comment) : '<span class="ph">팀장 코멘트 남기기</span>'}</div>` : ''}
       </article>`).join('');
   }
 
@@ -1526,8 +1508,6 @@
           rows += `${taskCell(m, 'this', i, a, '')}<td class="c">${dueHtml(a, true)}</td>${taskCell(m, 'next', i, b, 'split')}<td class="c">${dueHtml(b, false)}</td>`;
           if (i === 0) {
             rows += `<td rowspan="${n}" class="split note">${esc(noteOf(m))}</td>`;
-            // 팀장 코멘트는 팀장에게만
-            if (SHOW_COMMENT) rows += `<td class="cm ${D.me.isLeader ? 'editable' : ''}" rowspan="${n}" data-name="${esc(m.name)}" ${D.me.isLeader ? 'tabindex="0" title="눌러서 코멘트 작성"' : ''}>${esc(m.comment)}</td>`;
           }
           rows += '</tr>';
         }
@@ -1548,9 +1528,9 @@
           <div class="mcards">${reportCards()}</div>
           <div class="table-wrap desk">
             <table class="report team">
-              <colgroup><col style="width:92px"><col><col style="width:96px"><col><col style="width:96px"><col style="width:15%">${SHOW_COMMENT ? '<col style="width:18%">' : ''}</colgroup>
+              <colgroup><col style="width:92px"><col><col style="width:96px"><col><col style="width:96px"><col style="width:15%"></colgroup>
               <thead>
-                <tr><th rowspan="2">이 름</th><th colspan="2" class="th-this"><span class="wk this">금주</span>${esc(D.week.thisLabel)}</th><th colspan="2" class="th-next split"><span class="wk next">차주</span>${esc(D.week.nextLabel)}</th><th rowspan="2" class="split">휴무계획/특이사항</th>${SHOW_COMMENT ? '<th rowspan="2">팀장 코멘트</th>' : ''}</tr>
+                <tr><th rowspan="2">이 름</th><th colspan="2" class="th-this"><span class="wk this">금주</span>${esc(D.week.thisLabel)}</th><th colspan="2" class="th-next split"><span class="wk next">차주</span>${esc(D.week.nextLabel)}</th><th rowspan="2" class="split">휴무계획/특이사항</th></tr>
                 <tr><th class="th-this">금주 주요업무</th><th class="th-this">기한</th><th class="th-next split">차주 주요업무</th><th class="th-next">기한</th></tr>
               </thead>
               <tbody id="reportBody">${rows}</tbody>
@@ -1712,7 +1692,6 @@
   });
 
   /* ================= 회의록 ================= */
-  const SHOW_COMMENT = false; // 팀장 코멘트 기능을 다시 쓰려면 true
   let minSel = null, minDraft = null; // 보고 있는 회의록 id / 편집 중인 회의록
   const MIN_STATUS = ['진행예정', '진행중', '완료', '보류', '-'];
   const minList = () => D.minutes || [];
@@ -2279,11 +2258,15 @@
       .catch(e => { if (!calCache[k] || calCache[k].error || !calCache[k].events.length) calCache[k] = { error: e.message || String(e), events: [] }; })
       .then(() => { calLoading[k] = false; redraw(); syncLeaves(); });
   }
-  /** 캘린더에서 넣거나 지운 휴가 → 주간보고·대시보드 반영. 앱을 열 때와 일정 화면을 열 때 뒤에서 */
+  /** [새로고침]: 구글 캘린더를 바로 다시 읽고, 캘린더에서 고친 휴가·인사현황도 바로 맞춘다 */
+  function calRefresh() { calSynced.at = 0; calSynced.force = true; loadMonth(true); }
+  /** 캘린더에서 넣거나 지운 휴가 → 주간보고·대시보드 반영. 앱을 열 때와 일정 화면을 열 때 뒤에서 (서버가 팀 전체에서 3분에 한 번만 맞춘다) */
   function syncLeaves() {
     if (calSynced.busy || Date.now() - (calSynced.at || 0) < 60000) return;
     calSynced.busy = true;
-    call('apiSyncLeaves')
+    const force = !!calSynced.force;
+    calSynced.force = false;
+    call('apiSyncLeaves', force)
       .then(x => { calSynced.at = Date.now(); calSynced.busy = false; return x; }, e => { calSynced.busy = false; throw e; })
       .then(x => { if (x && x.changed) { applyData(x); if (page === 'dash' || (page === 'weekly' && weeklyTab !== 'mine' && weeklyTab !== 'pre')) render(); } })
       .catch(() => { /* 매시간 자동 실행 때 다시 맞춘다 */ });
@@ -2695,7 +2678,7 @@
       <div class="head">
         <div class="cal-title"><h1>일정</h1>${calTogglesHtml(data)}</div>
         <div class="head-actions">
-          <button class="btn" onclick="loadMonth(true)">${ic('refresh', 'sm')}새로고침</button>
+          <button class="btn" onclick="calRefresh()">${ic('refresh', 'sm')}새로고침</button>
           <button class="btn primary" onclick="openEventForm()">${ic('plus', 'sm')}일정·휴가 추가</button>
         </div>
       </div>
@@ -2901,7 +2884,7 @@
         ${open ? `<div class="post-body">
           <div class="post-text">${esc(p.body)}</div>
           ${filesView(p.files)}
-          ${p.link ? `<a class="post-link" href="${esc(p.link)}" target="_blank" rel="noopener">${ic('link', 'sm')}${esc(p.link)}</a>` : ''}
+          ${okUrl(p.link) ? `<a class="post-link" href="${esc(p.link)}" target="_blank" rel="noopener">${ic('link', 'sm')}${esc(p.link)}</a>` : ''}
           <div class="comments">
             ${p.comments.map(c => `<div class="cmt"><b>${esc(c.author)}<span>${esc(c.date)}</span></b><p>${esc(c.body)}</p></div>`).join('')}
             <form class="cmt-form" onsubmit="addComment(event, '${esc(p.id)}')">
@@ -3006,7 +2989,7 @@
           <div class="rule-meta"><span><b>시행일</b>${esc(r.effective)}</span><span><b>담당</b>${esc(r.owner || '-')}</span><span><b>최종 개정</b>${esc(r.updated)} (${esc(r.editor)})</span></div>
           <div class="rule-text">${hl(r.body)}</div>
           ${r.files && r.files.length ? `<div class="sub-label">첨부 파일</div>${filesView(r.files)}` : ''}
-          ${r.link ? `<a class="post-link" href="${esc(r.link)}" target="_blank" rel="noopener">${ic('file', 'sm')}원문 보기</a>` : ''}
+          ${okUrl(r.link) ? `<a class="post-link" href="${esc(r.link)}" target="_blank" rel="noopener">${ic('file', 'sm')}원문 보기</a>` : ''}
           ${r.history.length ? `<details class="hist"><summary>개정 이력 ${r.history.length}건</summary><ol>${r.history.map(h => `<li><span>${esc(h.date)} · ${esc(h.editor)}</span>${esc(h.note)}</li>`).join('')}</ol></details>` : ''}
           ${canEdit ? `<div style="display:flex;gap:6px"><button class="btn small" onclick="openRuleForm('${esc(r.id)}')">수정</button><button class="btn small danger" onclick="deleteRule('${esc(r.id)}')">삭제</button></div>` : ''}
         </div>` : ''}
@@ -3385,7 +3368,7 @@
     const ext = extOf(f.name);
     const inner = `<span class="ext ${extClass(ext)}">${esc(ext)}</span>
       <span class="fn">${esc(f.name)}${opts.inline ? '' : `<span class="fs">${opts.msg ? esc(opts.msg) : fileSize(f.size || 0)}</span>`}</span>${opts.tail || ''}`;
-    return opts.link
+    return opts.link && okUrl(f.url)
       ? `<a class="file" href="${esc(f.url)}" target="_blank" rel="noopener" title="${esc(f.name)} (${fileSize(f.size || 0)})">${inner}</a>`
       : `<div class="file ${opts.status || ''}">${inner}</div>`;
   }
@@ -3656,19 +3639,7 @@
       });
   }
 
-  /* ================= 팀장 코멘트 (지금은 숨김: SHOW_COMMENT) ================= */
-  document.addEventListener('click', e => {
-    const cell = e.target.closest('.cm.editable');
-    if (!cell || cell.querySelector('textarea')) return;
-    openComment(cell);
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches && e.target.matches('.cm.editable') && !e.target.querySelector('textarea')) {
-      e.preventDefault();
-      openComment(e.target);
-    }
-    if (e.key === 'Escape' && !$('#scrim').hidden) closeModal();
-  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#scrim').hidden) closeModal(); });
   /* ================= 팀 주간보고: 기한 표시 / 회의 모드 ================= */
   /** 기한: 지났으면 빨강(금주만), 지속은 회색 칩 */
   function dueHtml(it, isThis) {
@@ -3775,11 +3746,7 @@
         <div class="meet-cols">
           <section class="msec wk-this"><h4><span class="wk this">금주</span>${esc(D.week.thisLabel)}</h4>${list(m.thisWeek, true)}</section>
           <section class="msec wk-next"><h4><span class="wk next">차주</span>${esc(D.week.nextLabel)}</h4>${list(m.nextWeek, false)}</section>
-        </div>
-        ${SHOW_COMMENT ? `<div class="meet-cm">
-          <div class="lbl">팀장 코멘트 ${D.me.isLeader ? `<button class="btn small" onclick="meetComment()">${ic('pencil', 'sm')}${m.comment ? '수정' : '작성'}</button>` : ''}</div>
-          <div class="txt">${m.comment ? esc(m.comment) : '<span class="ph">코멘트 없음</span>'}</div>
-        </div>` : ''}`;
+        </div>`;
     }
     $('#meet').innerHTML = `
       <div class="meet-top">
@@ -3902,21 +3869,6 @@
     meetMinQueue();
   });
 
-  function meetComment() {
-    const m = D.members[meetIdx];
-    openModal(`<h3>${esc(m.name)} · 팀장 코멘트</h3>
-      <form class="form" id="mcForm"><textarea class="field-in" id="mcText" style="min-height:140px">${esc(m.comment)}</textarea>
-      <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary">저장</button></div></form>`);
-    $('#mcForm').onsubmit = e => {
-      e.preventDefault();
-      const before = m.comment;
-      m.comment = $('#mcText').value.trim();
-      closeModal(); drawMeeting(); toast(`${m.name}님 코멘트를 저장했습니다.`);
-      call('apiSaveComment', m.name, m.comment).then(data => applyData(data))
-        .catch(err => { m.comment = before; drawMeeting(); toast(`코멘트를 저장하지 못했습니다. (${err.message || err})`); });
-    };
-  }
-
   document.addEventListener('keydown', e => {
     if ($('#meet').hidden || !$('#scrim').hidden) return;
     if (e.target.closest && e.target.closest('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; } // 회의록을 쓰는 중에는 화살표로 넘기지 않는다
@@ -4002,7 +3954,6 @@
       ${note ? `<p class="mnote">${ic('leave', 'sm')}<span><b>휴무·특이사항</b> ${esc(note)}</span></p>` : ''}
       <div class="msec wk-this" style="margin-top:12px"><h4><span class="wk this">금주</span>${esc(D.week.thisLabel)}</h4>${list(m.thisWeek, true)}</div>
       <div class="msec wk-next" style="margin-top:10px"><h4><span class="wk next">차주</span>${esc(D.week.nextLabel)}</h4>${list(m.nextWeek, false)}</div>
-      ${SHOW_COMMENT && m.comment ? `<div class="dd-cm"><b>팀장 코멘트</b>${esc(m.comment)}</div>` : ''}
       <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">닫기</button>
         <button type="button" class="btn primary" onclick="closeModal();openMeeting(${D.members.indexOf(m)})">크게 보기</button></div>`);
   }
@@ -4439,26 +4390,6 @@
       call('apiDeleteLeave', id)
         .then(data => { applyData(data); if (page !== 'calendar') render(); toast('지웠습니다.'); })
         .catch(e => { m.leaves = before.leaves; m.preLeaves = before.preLeaves; calCache = JSON.parse(cal); render(); fail(e); });
-    };
-  }
-
-  function openComment(cell) {
-    const name = cell.dataset.name;
-    const m = D.members.find(x => x.name === name);
-    cell.innerHTML = `<textarea aria-label="${esc(name)} 팀장 코멘트">${esc(m.comment)}</textarea>
-      <div class="cm-actions"><button class="btn small" data-x="cancel">취소</button><button class="btn small primary" data-x="save">저장</button></div>`;
-    const ta = cell.querySelector('textarea');
-    ta.focus();
-    cell.querySelector('[data-x="cancel"]').onclick = ev => { ev.stopPropagation(); cell.textContent = m.comment; };
-    cell.querySelector('[data-x="save"]').onclick = ev => {
-      ev.stopPropagation();
-      const before = m.comment;
-      m.comment = ta.value.trim();
-      render();
-      toast(`${name}님 코멘트를 저장했습니다.`);
-      call('apiSaveComment', name, m.comment)
-        .then(data => applyData(data))
-        .catch(err => { m.comment = before; render(); toast(`코멘트를 저장하지 못했습니다. (${err.message || err})`); });
     };
   }
 

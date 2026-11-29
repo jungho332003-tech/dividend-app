@@ -107,38 +107,36 @@ window.MockApi = (function () {
   const inputs = {
     '김민지': { done: true, note: '',
       thisWeek: [['9월 급여 마감 검토 및 이체 요청', '2026-09-28', true], ['4분기 경력직 채용 공고 운영', '지속'], ['근태 이상자 확인 및 소명 요청', '2026-10-01']],
-      nextWeek: [['연말정산 사전 안내문 작성', '2026-10-08'], ['4분기 경력직 채용 공고 운영', '지속'], ['10월 급여 변동사항 취합', '2026-10-08']],
-      comment: '연말정산 안내문은 작년에 문의 많았던 항목 위주로 부탁합니다.' },
+      nextWeek: [['연말정산 사전 안내문 작성', '2026-10-08'], ['4분기 경력직 채용 공고 운영', '지속'], ['10월 급여 변동사항 취합', '2026-10-08']] },
     '이준호': { done: true, note: '',
       thisWeek: [['10월 신입사원 입문교육 준비', '2026-10-02'], ['교육훈련비 3분기 정산', '2026-09-30'], ['사내 강사 섭외', '지속']],
-      nextWeek: [['신입사원 입문교육 운영 (10/6~7)', '2026-10-07'], ['교육 만족도 설문 발송', '2026-10-08']], comment: '',
+      nextWeek: [['신입사원 입문교육 운영 (10/6~7)', '2026-10-07'], ['교육 만족도 설문 발송', '2026-10-08']],
       pre: { exists: true, note: '10/6~7 연수원 출장 (신입교육)', thisWeek: [['신입사원 입문교육 운영 (10/6~7)', '2026-10-07'], ['교육 만족도 설문 발송·결과 정리', '2026-10-08']], nextWeek: [['4분기 직무교육 수요조사', '2026-10-16'], ['사내 강사 섭외', '지속']] } },
     '박서연': { done: true, note: '',
       thisWeek: [['4대보험 취득·상실 신고', '2026-09-30'], ['퇴직자 2명 퇴직금 정산', '2026-10-01']],
-      nextWeek: [['9월 퇴사자 원천징수영수증 발급', '2026-10-08'], ['건강보험 보수총액 점검', '지속']], comment: '' },
+      nextWeek: [['9월 퇴사자 원천징수영수증 발급', '2026-10-08'], ['건강보험 보수총액 점검', '지속']] },
     '최도윤': { done: true, note: '',
       thisWeek: [['추석 선물 추가 인원분 발송', '2026-09-28'], ['복리후생 포인트 4분기 지급', '2026-10-01'], ['사내 동호회 지원금 심사', '지속'], ['건강검진 미수검자 안내', '2026-10-02'], ['복지몰 계약 갱신 검토', '2026-10-02']],
-      nextWeek: [['사내 동호회 지원금 심사', '지속'], ['복지몰 신규 업체 비교표 작성', '2026-10-08']],
-      comment: '비교표에는 비용 외에 임직원 만족도 항목도 넣어주세요.' },
+      nextWeek: [['사내 동호회 지원금 심사', '지속'], ['복지몰 신규 업체 비교표 작성', '2026-10-08']] },
     '정하은': { done: true, note: '10/6~7 신입교육 지원',
       thisWeek: [['하반기 인사평가 일정 수립', '2026-10-02'], ['평가 시스템 계정 점검', '2026-10-01']],
-      nextWeek: [['평가 설명회 자료 작성', '2026-10-08'], ['팀장 대상 평가 가이드 배포', '2026-10-08']], comment: '' },
+      nextWeek: [['평가 설명회 자료 작성', '2026-10-08'], ['팀장 대상 평가 가이드 배포', '2026-10-08']] },
     '강지훈': { done: false, note: '',
       thisWeek: [['노사협의회 3분기 회의록 정리', '2026-09-30']],
-      nextWeek: [['노사협의회 4분기 안건 수렴', '지속']], comment: '' },
+      nextWeek: [['노사협의회 4분기 안건 수렴', '지속']] },
     '윤수아': { done: true, note: '',
       thisWeek: [['인사기록카드 현행화', '지속'], ['재직·경력증명서 발급 대응', '지속'], ['조직도 10월 개편 반영', '2026-10-02']],
-      nextWeek: [['인사기록카드 현행화', '지속'], ['재직·경력증명서 발급 대응', '지속']], comment: '' },
-    '한태오': { done: false, note: '10/1(목) 외부교육', thisWeek: [], nextWeek: [], comment: '' },
+      nextWeek: [['인사기록카드 현행화', '지속'], ['재직·경력증명서 발급 대응', '지속']] },
+    '한태오': { done: false, note: '10/1(목) 외부교육', thisWeek: [], nextWeek: [] },
     '서지우': { done: true, note: '10/2(금) 오후반차',
       thisWeek: [['10월 채용 면접 일정 조율', '2026-10-01'], ['합격자 처우 협의', '2026-10-02']],
-      nextWeek: [['입사 서류 안내 발송', '2026-10-07']], comment: '' },
+      nextWeek: [['입사 서류 안내 발송', '2026-10-07']] },
     '임채원': { done: false, note: '',
       thisWeek: [['급여 시스템 권한 점검', '2026-09-30'], ['연차 촉진 1차 안내', '2026-10-02']],
-      nextWeek: [['연차 사용계획서 취합', '2026-10-08']], comment: '' },
+      nextWeek: [['연차 사용계획서 취합', '2026-10-08']] },
     '문준서': { done: true, note: '9/30(수) 연차',
       thisWeek: [['취업규칙 개정안 검토', '지속'], ['노무 자문 질의서 작성', '2026-10-01']],
-      nextWeek: [['취업규칙 개정안 검토', '지속']], comment: '' },
+      nextWeek: [['취업규칙 개정안 검토', '지속']] },
   };
 
   const accounts = [
@@ -335,18 +333,24 @@ window.MockApi = (function () {
   }
   function sortedBoard() { return board.slice().sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); }
 
+  // 서버처럼 화면 데이터마다 지문을 붙인다 (자동 갱신 때 바뀐 부분만 보내도록)
+  const LIVE_PARTS = ['members', 'hr', 'minutes', 'budget', 'board', 'rules'];
+  const verOf = v => { const t = JSON.stringify(v); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h >>> 0); };
+  const withVer = b => { b.ver = {}; LIVE_PARTS.forEach(k => { b.ver[k] = verOf(b[k]); }); return b; };
   const api = {
     delay: { apiUploadFile: 1200, apiCalendar: 1200, apiAddLeave: 1200, apiDeleteLeave: 1200, apiAdminStatus: 2000, apiSaveHr: 1500, apiDeleteHr: 1500, apiSubmitBudget: 1500, apiCancelBudget: 1500, apiSaveMemo: 600, apiSaveMinutes: 1200 }, // 실제 구글 캘린더처럼 느리게
     users: () => people.map(p => ({ email: p.email, name: p.name, role: p.role })),
     setUser: email => { me = email; },
     now: () => new Date('2026-09-28T10:00:00+09:00'),
 
-    apiRefresh() {
+    apiRefresh(have) {
       const b = api.apiBootstrap();
-      return { members: b.members, hr: b.hr, minutes: b.minutes, board: b.board, budget: b.budget };
+      const out = { ver: b.ver };
+      LIVE_PARTS.forEach(k => { if (!have || have[k] !== b.ver[k]) out[k] = b[k]; });
+      return out;
     },
     apiBootstrap() {
-      return {
+      return withVer({
         team: '인사팀',
         sheetUrl: 'https://docs.google.com/spreadsheets/',
         me: meInfo(),
@@ -359,7 +363,7 @@ window.MockApi = (function () {
         members: !meInfo().menus.includes('weekly') ? [] : people.filter(p => p.write).map(p => {
           const x = inputs[p.name];
           const pr = x.pre || { exists: false, note: '', thisWeek: [], nextWeek: [] };
-          return { name: p.name, hasSheet: true, done: x.done, note: x.note, thisWeek: x.thisWeek.map(item), nextWeek: x.nextWeek.map(item), comment: meInfo().isLeader ? x.comment : '', marks: JSON.parse(JSON.stringify(marks[p.name] || { thisWeek: [], nextWeek: [] })), leaves: memberLeaves(p.name, '2026-09-28', '2026-10-11'), preLeaves: memberLeaves(p.name, '2026-10-05', '2026-10-18'), pre: { exists: pr.exists, note: pr.note, thisWeek: pr.thisWeek.map(item), nextWeek: pr.nextWeek.map(item) } };
+          return { name: p.name, hasSheet: true, done: x.done, note: x.note, thisWeek: x.thisWeek.map(item), nextWeek: x.nextWeek.map(item), marks: JSON.parse(JSON.stringify(marks[p.name] || { thisWeek: [], nextWeek: [] })), leaves: memberLeaves(p.name, '2026-09-28', '2026-10-11'), preLeaves: memberLeaves(p.name, '2026-10-05', '2026-10-18'), pre: { exists: pr.exists, note: pr.note, thisWeek: pr.thisWeek.map(item), nextWeek: pr.nextWeek.map(item) } };
         }),
         budget: !meInfo().menus.includes('budget') ? { accounts: [], requests: [] } : budgetData(),
         minutes: JSON.parse(JSON.stringify(minutes)),
@@ -371,7 +375,7 @@ window.MockApi = (function () {
         mail: mailPrefs(),
         recruitCalendar: !!((meInfo().recruiter || meInfo().isLeader) && settings.recruitCalendarId),
         hr: !meInfo().menus.includes('weekly') ? { thisWeek: [], nextWeek: [] } : hrOut(),
-      };
+      });
     },
     apiSaveMyWeek(payload) {
       const m = meInfo();
@@ -386,11 +390,6 @@ window.MockApi = (function () {
     apiSavePreWeek(payload) {
       const x = inputs[meInfo().name];
       x.pre = payload.clear ? null : { exists: true, note: payload.note, thisWeek: payload.thisWeek.map(i => [i.task, i.due, !!i.imp]), nextWeek: payload.nextWeek.map(i => [i.task, i.due, !!i.imp]) };
-      return api.apiBootstrap();
-    },
-    apiSaveComment(name, comment) {
-      if (!meInfo().isLeader) throw new Error('팀장만 코멘트를 남길 수 있습니다.');
-      inputs[name].comment = comment.trim();
       return api.apiBootstrap();
     },
     apiSubmitBudget(form) {
@@ -420,7 +419,7 @@ window.MockApi = (function () {
       people.length = 0;
       list.forEach(x => {
         people.push({ name: x.name, email: (x.email || '').toLowerCase(), role: x.role, write: !!x.write, admin: !!x.admin, budget: !!x.budget, recruit: !!x.recruit, notify: x.notify || '' });
-        if (x.write && !inputs[x.name]) inputs[x.name] = { done: false, note: '', thisWeek: [], nextWeek: [], comment: '' };
+        if (x.write && !inputs[x.name]) inputs[x.name] = { done: false, note: '', thisWeek: [], nextWeek: [] };
       });
       if (!people.some(p => p.email === me) && keep[0]) people.push(keep[0]);
       return adminData();

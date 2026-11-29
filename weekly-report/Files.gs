@@ -15,7 +15,7 @@ const FILES = {
 
 /** file: { name, mimeType, data(base64), area } → 첨부 정보 */
 function apiUploadFile(file) {
-  const me = currentMember_(getMembers());
+  const me = currentMember_(sheetBase_().members); // 팀원·설정은 캐시에서
   if (!me.name && !me.isAdmin) throw new Error('[팀원] 시트에 등록된 사람만 파일을 올릴 수 있습니다.');
   requireMenu_(me, { board: 'board', rules: 'rules', budget: 'budget' }[file.area] || 'board');
 
@@ -37,7 +37,7 @@ function apiUploadFile(file) {
 }
 
 function areaFolder_(areaName) {
-  const id = String(getConfig()[CFG.DRIVE_FOLDER] || '').trim();
+  const id = String(sheetBase_().cfg[CFG.DRIVE_FOLDER] || '').trim();
   if (!id) throw new Error('첨부 폴더가 설정되지 않았습니다. 관리자에게 [설정] > "첨부 폴더 ID" 입력을 요청하세요.');
   let root;
   try {
@@ -54,7 +54,7 @@ function filesToCell_(files) {
   const list = (files || [])
     .filter(f => f && f.id && f.name)
     .slice(0, 20)
-    .map(f => ({ id: String(f.id), name: String(f.name), url: String(f.url || ''), size: Number(f.size) || 0, mime: String(f.mime || '') }));
+    .map(f => ({ id: String(f.id), name: String(f.name), url: safeUrl_(f.url), size: Number(f.size) || 0, mime: String(f.mime || '') }));
   return list.length ? JSON.stringify(list) : '';
 }
 
@@ -62,7 +62,7 @@ function filesFromCell_(v) {
   if (!v) return [];
   try {
     const list = JSON.parse(String(v));
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.map(f => Object.assign({}, f, { url: safeUrl_(f && f.url) })) : [];
   } catch (e) {
     return [];
   }

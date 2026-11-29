@@ -63,7 +63,7 @@ function readBoard_(ss) {
       category: String(r[3]),
       title: String(r[4]),
       body: String(r[5]),
-      link: String(r[6] || ''),
+      link: safeUrl_(r[6]),
       pinned: String(r[7]).toUpperCase() === 'Y',
       files: filesFromCell_(r[PCOL.FILES - 1]),
       comments: comments[String(r[0])] || [],
@@ -91,7 +91,7 @@ function apiAddPost(post) {
     const last = sh.getLastRow();
     const ids = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(([v]) => Number(v) || 0) : [];
     const id = (ids.length ? Math.max.apply(null, ids) : 0) + 1;
-    sh.getRange(last + 1, 1, 1, PCOL.FILES).setValues([[id, new Date(), me.name, category, title, body, String(post.link || '').trim(), pinned ? 'Y' : '', '', filesToCell_(post.files)]]);
+    sh.getRange(last + 1, 1, 1, PCOL.FILES).setValues([[id, new Date(), me.name, category, title, body, safeUrl_(post.link), pinned ? 'Y' : '', '', filesToCell_(post.files)]]);
   } finally {
     lock.releaseLock();
   }

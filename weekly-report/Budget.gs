@@ -90,6 +90,22 @@ function formatAccountSheet_(sh, rows) {
 }
 
 /**
+ * 양식 확인은 한 번만: 새 양식으로 바뀐 뒤에는 문서 속성 표시만 보고 건너뛴다
+ * (예산 화면을 새로 읽을 때마다 시트 머리글 3칸을 읽지 않도록). 권한이 없어 못 바꾸면 다음에 다시.
+ */
+const BUDGET_SCHEMA_PROP = 'BUDGET_SCHEMA';
+let BUDGET_SCHEMA_OK = false; // 이번 실행에서 이미 확인했으면 속성도 다시 읽지 않는다
+function migrateBudgetOnce_(ss) {
+  if (BUDGET_SCHEMA_OK) return;
+  const props = PropertiesService.getDocumentProperties();
+  if (props.getProperty(BUDGET_SCHEMA_PROP) !== '3') {
+    migrateBudgetSheets_(ss);
+    props.setProperty(BUDGET_SCHEMA_PROP, '3');
+  }
+  BUDGET_SCHEMA_OK = true;
+}
+
+/**
  * 예전 양식을 지금 양식(코스트 + 계정코드 + 계정과목)으로 바꾼다. 이미 지금 양식이면 아무것도 안 한다.
  *  v1: 과목명만 (전출과목 | 전입과목)
  *  v2: 코스트 + 계정과목 (계정코드 없음)
@@ -189,10 +205,6 @@ function monthOfRow_(r) {
   return r[BCOL.DATE - 1] instanceof Date ? fmt(r[BCOL.DATE - 1], 'yyyy-MM') : String(r[BCOL.DATE - 1]).slice(0, 7);
 }
 
-function monthLabel_(ym) {
-  return `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
-}
-
 /** "1100 / 52500 교육훈련비" (비어 있는 부분은 뺀다) */
 function budgetLabel_(cost, code, account) {
   const acc = [code, account].filter(Boolean).join(' ');
@@ -201,8 +213,11 @@ function budgetLabel_(cost, code, account) {
 
 /* ---------- 코스트센터·계정과목 목록 ---------- */
 
-/** [코스트센터]·[계정과목] 시트 목록. 시트가 아직 없으면 [예산과목]에 쓰인 것으로 만든다 (읽기만). */
-function readBudgetLists_(ss) {
+/**
+ * [코스트센터]·[계정과목] 시트 목록. 시트가 아직 없으면 [예산과목]에 쓰인 것으로 만든다 (읽기만).
+ * accounts: 이미 읽은 [예산과목] (없으면 여기서 읽는다)
+ */
+function readBudgetLists_(ss, accounts) {
   const read = name => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return null;
@@ -210,7 +225,7 @@ function readBudgetLists_(ss) {
       .map(r => ({ code: String(r[0]).trim(), name: String(r[1]).trim() }))
       .filter(x => x.code || x.name);
   };
-  const accounts = getAccounts_();
+  accounts = accounts || getAccounts_();
   const uniq = (list, key) => list.filter((x, i, all) => all.findIndex(y => key(y) === key(x)) === i);
   return {
     costs: read(BUDGET.COSTS) || uniq(accounts.filter(a => a.cost).map(a => ({ code: a.cost, name: '' })), x => x.code),
@@ -303,7 +318,7 @@ function apiSaveAccounts(data, force) {
   }
 
   const ss = ctx.ss;
-  try { migrateBudgetSheets_(ss); } catch (e) { /* 권한 없음 → 아래에서 알린다 */ }
+  try { migrateBudgetOnce_(ss); } catch (e) { /* 권한 없음 → 아래에서 알린다 */ }
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   try {
@@ -322,7 +337,7 @@ function apiSaveAccounts(data, force) {
     lock.releaseLock();
   }
   SpreadsheetApp.flush();
-  try { CacheService.getDocumentCache().remove(CK.budget); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CK.budget);
   return refreshPart_('budget');
 }
 
@@ -363,7 +378,7 @@ function submitBudgetTransfer(form) {
   if (!(amount > 0)) throw new Error('금액을 올바르게 입력해 주세요.');
 
   const ss = SpreadsheetApp.getActive();
-  try { migrateBudgetSheets_(ss); } catch (e) {
+  try { migrateBudgetOnce_(ss); } catch (e) {
     throw new Error('예산 시트를 새 양식(코스트 + 계정코드 + 계정과목)으로 바꾸지 못했습니다. 관리자에게 "권한 한 번에 적용"을 요청하세요.');
   }
 
@@ -389,7 +404,7 @@ function submitBudgetTransfer(form) {
     sh.getRange(row, BCOL.MONTH).setNumberFormat('@');
     sh.getRange(row, 1, 1, BCOL.MONTH).setValues([[id, now, requester, fromCost, account.code, from, toCost, target.code, to, amount, reason, '', month]]);
     SpreadsheetApp.flush();
-    try { CacheService.getDocumentCache().remove(CK.budget); } catch (e) { /* 캐시 없음 */ }
+    cacheRemove_(CK.budget);
 
     return id;
   } finally {
@@ -408,8 +423,4 @@ function nextBudgetId_(sh, now) {
     });
   }
   return prefix + String(max + 1).padStart(3, '0');
-}
-
-function escapeHtml_(s) {
-  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }

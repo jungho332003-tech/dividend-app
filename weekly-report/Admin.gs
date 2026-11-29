@@ -67,7 +67,7 @@ function allowedMenus_(me) {
 }
 
 function requireMenu_(me, key) {
-  if (allowedMenus_(me).indexOf(key) < 0) {
+  if ((me.menus || allowedMenus_(me)).indexOf(key) < 0) { // currentMember_ 가 이미 계산해 둔 메뉴
     const label = (MENUS.find(m => m.key === key) || { label: key }).label;
     throw new Error(`[${label}] 메뉴를 사용할 권한이 없습니다. 관리자에게 문의하세요.`);
   }
@@ -83,6 +83,7 @@ function requireAdmin_(ctx) {
 
 /** force=true면 공유 상태를 새로 확인 (상태 새로고침 버튼) */
 function apiAdminData(force) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', 'access']);
   const ctx = getContext();
   requireAdmin_(ctx);
   return adminData_(ctx, !force);
@@ -90,6 +91,7 @@ function apiAdminData(force) {
 
 /** 공유 상태만 (화면이 먼저 뜬 뒤 따로 부른다). force면 캐시를 무시하고 다시 확인한다. */
 function apiAdminStatus(force) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', 'access']);
   const ctx = getContext();
   requireAdmin_(ctx);
   return force ? freshStatus_(ctx) : cached_('access', () => accessStatus_(ctx), ACCESS_TTL);
@@ -289,7 +291,7 @@ function apiSaveMenuAccess(access) {
   }));
   const firstRoleCol = header.indexOf(ROLES[0]) + 1;
   sh.getRange(2, firstRoleCol, out.length, ROLES.length).setValues(out);
-  try { CacheService.getDocumentCache().remove('menus'); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_('menus');
   return { menuAccess: getMenuAccess_() };
 }
 
@@ -300,24 +302,25 @@ function apiSaveSettings(s) {
   const remind = Math.round(Number(s.remindHours));
   if (!(hour >= 6 && hour <= 22)) throw new Error('마감 시각은 6~22시 사이로 입력해 주세요.');
   if (!(remind >= 0 && remind <= 48)) throw new Error('미작성 알림은 0~48시간 전으로 입력해 주세요.');
-  setConfigValue(CFG.TEAM, String(s.team || '').trim());
-  setConfigValue(CFG.DEADLINE_HOUR, hour);
-  setConfigValue(CFG.REMIND_HOURS, remind);
-  setConfigValue(CFG.CALENDAR, String(s.calendarId || '').trim());
   const extra = String(s.extraCalendars || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
   if (extra.length > EXTRA_CAL_MAX) throw new Error(`함께 볼 캘린더는 ${EXTRA_CAL_MAX}개까지 넣을 수 있습니다.`);
-  setConfigValue(CFG.EXTRA_CAL, extra.filter((v, i, a) => a.indexOf(v) === i).join(', '));
-  setConfigValue(CFG.RECRUIT_CAL, String(s.recruitCalendarId || '').trim());
+  // 항목 7개를 시트에 한 번에 쓴다 (예전: 항목마다 읽고 쓰기 7번)
+  setConfigValues_({
+    [CFG.TEAM]: String(s.team || '').trim(),
+    [CFG.DEADLINE_HOUR]: hour,
+    [CFG.REMIND_HOURS]: remind,
+    [CFG.CALENDAR]: String(s.calendarId || '').trim(),
+    [CFG.EXTRA_CAL]: extra.filter((v, i, a) => a.indexOf(v) === i).join(', '),
+    [CFG.RECRUIT_CAL]: String(s.recruitCalendarId || '').trim(),
+    [CFG.DRIVE_FOLDER]: String(s.folderId || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, ''),
+  });
   bumpCalendar_(); // 달력을 새로 읽게
-  setConfigValue(CFG.DRIVE_FOLDER, String(s.folderId || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, ''));
   clearCaches_(ctx);
   return adminData_(getContext(), false);
 }
 
 function clearCaches_(ctx) {
-  try {
-    CacheService.getDocumentCache().removeAll([CK.members(ctx), CK.hr(ctx), CK.budget, CK.board, CK.rules, CK.minutes, 'menus', CTX_KEY]);
-  } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_([CK.members(ctx), CK.hr(ctx), CK.budget, CK.board, CK.rules, CK.minutes, 'menus', CTX_KEY]);
 }
 
 /* ---------- 권한 한 번에 적용 ---------- */

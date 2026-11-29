@@ -65,7 +65,7 @@ function readRules_(ss) {
       body: String(r[3]),
       effective: r[4] instanceof Date ? ymd(r[4]) : String(r[4] || ''),
       owner: String(r[5] || ''),
-      link: String(r[6] || ''),
+      link: safeUrl_(r[6]),
       updated: r[7] instanceof Date ? fmt(r[7], 'yyyy-MM-dd') : String(r[7] || '').slice(0, 10),
       editor: String(r[8] || ''),
       files: filesFromCell_(r[RCOL.FILES - 1]),
@@ -97,7 +97,7 @@ function apiSaveRule(rule) {
     const hsh = ctx.ss.getSheetByName(RULES.HISTORY);
     const last = sh.getLastRow();
     const ids = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(([v]) => String(v)) : [];
-    const values = [category, title, body, effective, String(rule.owner || '').trim(), String(rule.link || '').trim(), now, editor];
+    const values = [category, title, body, effective, String(rule.owner || '').trim(), safeUrl_(rule.link), now, editor];
 
     let id = String(rule.id || '');
     const idx = id ? ids.indexOf(id) : -1;

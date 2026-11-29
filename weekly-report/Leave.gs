@@ -291,8 +291,8 @@ function apiUpdateLeaveEvent(eventId, leave) {
   ctx._leaves = null;
   if (who.length === 1) return leavePatch_(ctx, who[0]);
   // 여러 명: 주간보고 휴무계획을 통째로 다시 읽는다
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
-  return { members: forViewer_(me, cached_(CK.members(ctx), () => readMembers_(ctx))) };
+  cacheRemove_(CK.members(ctx));
+  return { members: cached_(CK.members(ctx), () => readMembers_(ctx)) };
 }
 
 /**
@@ -334,11 +334,10 @@ function splitLeave_(ctx, me, o) {
   });
   bumpCalendar_();
   ctx._leaves = null;
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
-  return { members: forViewer_(me, cached_(CK.members(ctx), () => readMembers_(ctx))) };
+  cacheRemove_(CK.members(ctx));
+  return { members: cached_(CK.members(ctx), () => readMembers_(ctx)) };
 }
 
-/** 주간보고 작성 대상이면 그 사람 조각만 돌려준다 (팀장 등은 주간보고에 없으므로 생략) */
 /** 웹앱 휴가와 같이 만든 채용 캘린더 일정 지우기 */
 function dropRecruitLeaveEvent_(ctx, id) {
   if (!id || !recruitCalendarId_(ctx.cfg)) return;
@@ -351,6 +350,7 @@ function moveRecruitLeaveEvent_(ctx, id, start, end) {
   try { const ev = getRecruitCalendar_(ctx).getEventById(String(id)); if (ev) ev.setAllDayDates(start, addDays(end, 1)); } catch (e) { /* 권한 없음 */ }
 }
 
+/** 주간보고 작성 대상이면 그 사람 조각만 돌려준다 (팀장 등은 주간보고에 없으므로 생략) */
 function leavePatch_(ctx, name) {
   return ctx.members.some(m => m.name === name && m.write) ? memberPatch_(ctx, name) : {};
 }
@@ -365,8 +365,6 @@ function nextLeaveId_(sh) {
  * 캘린더 일정 중 제목에 팀원 이름과 휴가 단어가 있는 것을 [휴가]에 넣고,
  * 캘린더에서 지워진 일정은 [휴가]에서도 지운다 (캘린더에서 넣은 것, 웹앱에서 넣은 것 모두).
  * events: CalendarEvent[] (from~to 사이를 모두 읽은 것). 바뀐 게 있으면 true.
- */
-/**
  * opt.source: '캘린더'(팀 캘린더, 기본) | '채용캘린더'(채용 캘린더 — 채용담당 본인 휴가만)
  * 각 캘린더는 자기가 넣은 [휴가] 줄만 고치고 지운다.
  */
@@ -487,7 +485,7 @@ function syncLeaveEvents_(ctx, events, from, to, cal, opt) {
     lock.releaseLock();
   }
   ctx._leaves = null;
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CK.members(ctx));
   return true;
 }
 
@@ -512,22 +510,32 @@ function syncMyLeaves_(ctx, me) {
   if (!gone.length) return false;
   gone.forEach(row => sh.getRange(row, LCOL.DELETED).setValue('Y'));
   ctx._leaves = null;
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CK.members(ctx));
   return true;
 }
 
-/** 매시간 자동 실행: 이번 주~다다음 주 캘린더를 읽어 맞춘다 */
-function syncLeavesFromCalendar_(ctx) {
-  let changed = false;
-  if (teamCalendarSet_(ctx)) {
-    const from = ctx.thisWeek.monday;
-    const to = addDays(ctx.afterWeek.monday, 7);
-    try {
-      const cal = getTeamCalendar_();
-      changed = syncLeaveEvents_(ctx, cal.getEvents(from, to), from, to, cal);
-    } catch (e) { /* 캘린더 미설정·권한 없음 */ }
-  }
-  return syncRecruitLeaves_(ctx) || changed;
+/**
+ * 팀 캘린더를 한 번만 읽어(이번 주 월요일부터 석 달) 휴가(이번 주~다다음 주)와 인사현황을 같이 맞춘다.
+ * 결과: { leave: [휴가]가 바뀜, hr: 인사현황이 바뀜 }
+ */
+function syncTeamCalendar_(ctx) {
+  const from = ctx.thisWeek.monday, end = addDays(ctx.afterWeek.monday, 7);
+  const cal = getTeamCalendar_();
+  const events = cal.getEvents(from, addDays(from, RECRUIT_SYNC_DAYS));
+  const near = events.filter(e => e.getStartTime() < end && e.getEndTime() > from); // 휴가는 주간보고에 나오는 3주만
+  const out = { leave: syncLeaveEvents_(ctx, near, from, end, cal), hr: false };
+  try { out.hr = syncTeamHr_(ctx, cal, events); } catch (e) { /* 다음에 다시 */ }
+  return out;
+}
+
+/** 매시간 자동 실행: 팀 캘린더(휴가·인사현황)와 채용 캘린더(채용담당 휴가·입사·인터뷰)를 맞춘다 */
+function syncAllCalendars_(ctx) {
+  if (teamCalendarSet_(ctx)) { try { syncTeamCalendar_(ctx); } catch (e) { /* 캘린더 권한 없음 */ } }
+  try { syncRecruitLeaves_(ctx); } catch (e) { /* 채용 캘린더 권한 없음 */ }
+  try { syncRecruitHr_(ctx); } catch (e) { /* 채용 캘린더 권한 없음 */ }
+  // 방금 맞췄으니 곧바로 달력을 여는 사람은 다시 맞추지 않는다
+  cachePutRaw_(SYNC_KEY.team, String(Date.now()), SYNC_GAP);
+  cachePutRaw_(SYNC_KEY.rec, String(Date.now()), SYNC_GAP);
 }
 
 /**
@@ -543,8 +551,17 @@ function syncRecruitLeaves_(ctx) {
   const to = addDays(ctx.afterWeek.monday, 7);
   try {
     const cal = getRecruitCalendar_(ctx);
-    // 채용담당이 넣은 일정만
-    const events = cal.getEvents(from, to).filter(e => recruitCreator_(e, ctx));
+    // 휴가 제목인 일정 중 채용담당이 넣은 것만 (만든 사람 조회가 느려서 제목부터 거른다)
+    const memo = creatorMemo_();
+    let unknown = false;
+    const events = cal.getEvents(from, to).filter(e => {
+      if (!leaveWord_(e.getTitle())) return false;
+      const who = recruitCreatorOf_(e, ctx, memo);
+      if (who === null) unknown = true;
+      return !!who;
+    });
+    memo.save();
+    if (unknown) return false; // 만든 사람을 못 읽은 일정이 있으면 다음에 (지운 휴가로 잘못 보지 않게)
     return syncLeaveEvents_(ctx, events, from, to, cal, { source: RECRUIT_LEAVE_SOURCE, names: names });
   } catch (e) {
     return false; // 채용 캘린더 권한 없음

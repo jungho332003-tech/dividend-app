@@ -59,8 +59,7 @@ const INPUT = {
 const REPORT = {
   HEADER_ROW: 4,
   FIRST_ROW: 6,
-  COLS: 7,
-  COMMENT_COL: 7,
+  COLS: 6,
   MIN_BLOCK_ROWS: 1, // 빈 줄 없이 쓴 만큼만 (아무것도 안 썼으면 이름 줄 하나)
 };
 
@@ -139,6 +138,20 @@ function deadlineText(ctx) {
   return `(${regular} / 이번주만 ${fmt(d, 'M/dd')} (${DAY_KO[d.getDay()]}) ${hourKo(d.getHours())}까지)`;
 }
 
+/** 메일 본문(HTML)에 넣는 글자: 이름·메모에 <, & 가 있어도 그대로 보이게 */
+function htmlEsc_(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** 사용자가 넣은 링크: http(s) 주소만 (javascript: 등은 버린다). 주소만 쓰면 https:// 를 붙인다 */
+function safeUrl_(u) {
+  const s = String(u || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return ''; // 다른 형식(javascript:, data: 등)
+  return /^[^\s/]+\.[^\s]+/.test(s) ? 'https://' + s : '';
+}
+
 /* ---------- 시트 데이터 ---------- */
 
 function getConfig() {
@@ -152,16 +165,27 @@ function getConfig() {
 }
 
 function setConfigValue(key, value) {
+  setConfigValues_({ [key]: value });
+}
+
+/**
+ * 여러 항목을 한 번에: 시트를 한 번만 읽고, 값이 바뀐 칸만 쓴다 (다른 칸은 건드리지 않는다). 없는 항목은 아래에 붙인다.
+ * (예전에는 항목마다 시트를 다시 읽었다)
+ */
+function setConfigValues_(map) {
   const sh = SpreadsheetApp.getActive().getSheetByName(SHEET.CONFIG);
-  const keys = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
-  for (let i = 0; i < keys.length; i++) {
-    if (String(keys[i][0]).trim() === key) {
-      sh.getRange(i + 1, 2).setValue(value);
-      clearContextCache_();
-      return;
-    }
-  }
-  sh.appendRow([key, value]);
+  const last = sh.getLastRow();
+  const rows = last ? sh.getRange(1, 1, last, 2).getValues() : [];
+  const same = (a, b) => (a instanceof Date || b instanceof Date)
+    ? a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
+    : String(a == null ? '' : a) === String(b == null ? '' : b);
+  const add = [];
+  Object.keys(map).forEach(key => {
+    const i = rows.findIndex(r => String(r[0]).trim() === key);
+    if (i < 0) add.push([key, map[key]]);
+    else if (!same(rows[i][1], map[key])) sh.getRange(i + 1, 2).setValue(map[key]);
+  });
+  if (add.length) sh.getRange(last + 1, 1, add.length, 2).setValues(add);
   clearContextCache_();
 }
 
@@ -208,6 +232,16 @@ const MAIL_PREF_PREFIX = 'mailPref:';
 const MAIL_MAX_ADDR = 5;
 let MAIL_PREF_CACHE = null; // 한 번 실행하는 동안만
 
+/** 속성 값 → {off, to, extra}. 새 형식(mailPref)이 있으면 그것, 없으면 예전 형식(mailOff: 끈 종류만) */
+function parseMailPref_(pref, oldOff) {
+  if (pref) {
+    let v = {};
+    try { v = JSON.parse(pref) || {}; } catch (err) { v = {}; }
+    return { off: v.off || [], to: v.to || [], extra: v.extra || [] };
+  }
+  return { off: String(oldOff || '').split(',').filter(Boolean), to: [], extra: [] };
+}
+
 /** { 이메일(소문자): {off, to, extra} } */
 function mailPrefMap_() {
   if (MAIL_PREF_CACHE) return MAIL_PREF_CACHE;
@@ -215,21 +249,16 @@ function mailPrefMap_() {
   try {
     const all = PropertiesService.getDocumentProperties().getProperties();
     Object.keys(all).forEach(k => {
-      if (k.indexOf(MAIL_OFF_PREFIX) === 0) {
-        const e = k.slice(MAIL_OFF_PREFIX.length);
-        out[e] = out[e] || { off: [], to: [], extra: [] };
-        out[e].off = String(all[k] || '').split(',').filter(Boolean);
-      } else if (k.indexOf(MAIL_PREF_PREFIX) === 0) {
-        const e = k.slice(MAIL_PREF_PREFIX.length);
-        let v = {};
-        try { v = JSON.parse(all[k]) || {}; } catch (err) { v = {}; }
-        out[e] = { off: v.off || [], to: v.to || [], extra: v.extra || [] };
-      }
+      const e = k.indexOf(MAIL_PREF_PREFIX) === 0 ? k.slice(MAIL_PREF_PREFIX.length)
+        : k.indexOf(MAIL_OFF_PREFIX) === 0 ? k.slice(MAIL_OFF_PREFIX.length) : '';
+      if (e && !out[e]) out[e] = parseMailPref_(all[MAIL_PREF_PREFIX + e], all[MAIL_OFF_PREFIX + e]);
     });
   } catch (e) { /* 못 읽으면 기본값 */ }
   MAIL_PREF_CACHE = out;
   return out;
 }
+
+
 
 /** { 이메일(소문자): [끈 종류] } */
 function mailOffMap_() {
@@ -280,28 +309,45 @@ function getContext() {
 }
 
 /**
- * 설정·공휴일·팀원 시트는 거의 바뀌지 않으므로 60초간 캐시한다 (요청마다 시트 3개를 읽지 않도록).
- * 웹앱·메뉴에서 바꾸면 바로 지우고, 시트를 직접 고친 내용은 최대 60초 뒤 반영된다.
+ * 설정·공휴일·팀원 시트는 거의 바뀌지 않으므로 캐시한다 (요청마다 시트 3개를 읽지 않도록).
+ * 웹앱·메뉴에서 바꾸면 바로 지우고, 시트를 직접 고친 내용은 매시간 자동 실행 때(또는 최대 30분 뒤) 반영된다.
+ * 한 번 실행하는 동안은 BASE_MEMO 에 기억해 두어, 같은 실행에서 여러 번 불러도 다시 풀지 않는다.
  */
 const CTX_KEY = 'ctx';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+let BASE_MEMO = null;
 
 function sheetBase_() {
+  if (BASE_MEMO) return BASE_MEMO;
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus']); // 거의 모든 호출이 같이 쓰는 값 (접속자 확인용): 캐시 왕복 한 번에
   try {
     const hit = cacheGet_(CTX_KEY);
-    if (hit) return JSON.parse(hit, (k, v) => (typeof v === 'string' && ISO_DATE.test(v) ? new Date(v) : v));
+    if (hit) return (BASE_MEMO = JSON.parse(hit, (k, v) => (typeof v === 'string' && ISO_DATE.test(v) ? new Date(v) : v)));
   } catch (e) { /* 캐시 오류는 무시하고 새로 읽는다 */ }
   const base = { cfg: getConfig(), holidays: Array.from(getHolidaySet()), members: getMembers() };
   putCache_(CTX_KEY, base);
-  return base;
+  return (BASE_MEMO = base);
 }
 
 function clearContextCache_() {
-  try { CacheService.getDocumentCache().remove(CTX_KEY); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CTX_KEY); // BASE_MEMO 도 같이 비운다
 }
+
+/**
+ * 시트를 고치지 않고 읽기만 하는 구간(매시간 자동 실행의 보고서·알림·캐시 채우기)에서만 켠다:
+ * 같은 입력시트·인사현황을 여러 번 읽지 않도록 이번 실행 동안 기억한다.
+ */
+let READ_MEMO = null;
 
 /** 팀원 입력시트 읽기 */
 function readInput(ss, name) {
+  if (READ_MEMO && READ_MEMO.input[name]) return READ_MEMO.input[name];
+  const out = readInputSheet_(ss, name);
+  if (READ_MEMO) READ_MEMO.input[name] = out;
+  return out;
+}
+
+function readInputSheet_(ss, name) {
   const sh = ss.getSheetByName(SHEET.INPUT_PREFIX + name);
   if (!sh) return { exists: false, done: false, note: '', thisWeek: [], nextWeek: [], pre: emptyPre_() };
   // 작성완료·특이사항·업무 목록·미리 쓰기를 한 번에 읽는다 (시트 요청 1회)
@@ -485,9 +531,11 @@ function applyProtections_(ctx) {
     if (sh) protectSheet_(sh, budgetEditors);
   });
 
-  // 주간보고: 관리자만, 단 팀장 코멘트 칸은 팀장 편집 가능
+  // 주간보고: 관리자만 (자동으로 만들어지는 시트). 예전의 팀장 코멘트 칸 보호는 지운다
   const report = ss.getSheetByName(SHEET.REPORT) || ss.insertSheet(SHEET.REPORT, 0);
-  protectSheetWithLeaderRange_(report, report.getRange(REPORT.FIRST_ROW, REPORT.COMMENT_COL, report.getMaxRows() - REPORT.FIRST_ROW + 1, 1), leaders.concat(admins), false, admins);
+  report.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => p.remove());
+  report.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => { if (p.getUnprotectedRanges().length) p.remove(); });
+  protectSheet_(report, admins);
 
   // 예산전용: 웹앱·메뉴로 신청 (직접 수정 시 경고만). 예전 양식이면 코스트 + 계정과목 양식으로 바꾼다
   migrateBudgetSheets_(ss);
@@ -590,32 +638,6 @@ function protectSheet_(sh, editors) {
   return p;
 }
 
-/**
- * 시트는 관리자만(warningOnly면 경고만), leaderRange는 팀장만 편집.
- */
-function protectSheetWithLeaderRange_(sh, leaderRange, leaders, warningOnly, admins) {
-  const sheetP = sh.getProtections(SpreadsheetApp.ProtectionType.SHEET);
-  const rangeP = sh.getProtections(SpreadsheetApp.ProtectionType.RANGE);
-  if (sheetP.length === 1 && rangeP.length === 1
-    && sheetP[0].isWarningOnly() === !!warningOnly
-    && (warningOnly || sameEditors_(sheetP[0], admins || []))
-    && rangeP[0].getRange().getA1Notation() === leaderRange.getA1Notation()
-    && sameEditors_(rangeP[0], leaders)) return;
-  sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => p.remove());
-  sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(p => p.remove());
-
-  const sp = sh.protect().setDescription(`${sh.getName()} 보호`);
-  if (warningOnly) {
-    sp.setWarningOnly(true);
-  } else {
-    restrictEditors_(sp, admins || []);
-    sp.setUnprotectedRanges([leaderRange]);
-  }
-
-  const rp = leaderRange.protect().setDescription(`${sh.getName()} 팀장 전용`);
-  restrictEditors_(rp, leaders);
-}
-
 /** 보호의 편집자가 (실행한 관리자 + 소유자 + editors)와 정확히 같은지 */
 function sameEditors_(p, editors) {
   if (p.canDomainEdit()) return false;
@@ -665,7 +687,7 @@ function restrictEditors_(p, editors) {
 /**
  * 주간보고 시트 생성 (보고 양식 그대로 조립)
  *
- *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 휴무계획/특이사항 | 팀장 코멘트
+ *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 휴무계획/특이사항
  *  그 아래에 인사현황 표 (Personnel.gs)
  */
 
@@ -674,16 +696,16 @@ function generateReport() {
   withReportLock_(ctx => buildReport_(ctx));
 }
 
-/** 매시간 자동 새로고침: 내용이 바뀌었을 때만 다시 그린다 (시트 쓰기 수십 번을 아낀다) */
-function refreshReportIfChanged_() {
-  withReportLock_(ctx => buildReport_(ctx, true));
+/** 매시간 자동 새로고침: 내용이 바뀌었을 때만 다시 그린다 (시트 쓰기 수십 번을 아낀다). ctx: 이미 읽은 컨텍스트 */
+function refreshReportIfChanged_(ctx) {
+  withReportLock_(c => buildReport_(c, true), ctx);
 }
 
-function withReportLock_(fn) {
+function withReportLock_(fn, ctx) {
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   try {
-    fn(getContext());
+    fn(ctx || getContext());
   } finally {
     lock.releaseLock();
   }
@@ -694,7 +716,6 @@ function buildReport_(ctx, onlyIfChanged) {
   const ss = ctx.ss;
   const existing = ss.getSheetByName(SHEET.REPORT);
   const sh = existing || ss.insertSheet(SHEET.REPORT, 0);
-  const comments = readLeaderComments_(sh, ctx.thisWeek.key);
   const title = `■ ${ctx.cfg[CFG.TEAM] || ''} 주간업무 ${deadlineText(ctx)}`;
 
   // 본문 (쓰기 전에 먼저 모은다)
@@ -718,7 +739,6 @@ function buildReport_(ctx, onlyIfChanged) {
         a ? a.task : '', a ? formatDue(a.due) : '',
         b ? b.task : '', b ? formatDue(b.due) : '',
         i === 0 ? combineNote_(memberLeaves_(ctx, m.name, ctx.thisWeek.monday, 2), input.note) : '',
-        i === 0 ? (comments[m.name] || '') : '',
       ]);
     }
     blocks.push({ row: row, n: n, done: input.done });
@@ -742,10 +762,10 @@ function buildReport_(ctx, onlyIfChanged) {
   // 헤더 (2줄)
   const h = REPORT.HEADER_ROW;
   sh.getRange(h, 1, 2, REPORT.COLS).setValues([
-    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '휴무계획/특이사항', '팀장 코멘트'],
-    ['', '금주 주요업무', '기한', '차주 주요업무', '기한', '', ''],
+    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '휴무계획/특이사항'],
+    ['', '금주 주요업무', '기한', '차주 주요업무', '기한', ''],
   ]);
-  ['A', 'F', 'G'].forEach(c => sh.getRange(`${c}${h}:${c}${h + 1}`).merge());
+  ['A', 'F'].forEach(c => sh.getRange(`${c}${h}:${c}${h + 1}`).merge());
   sh.getRange(h, 2, 1, 2).merge();
   sh.getRange(h, 4, 1, 2).merge();
   sh.getRange(h, 1, 2, REPORT.COLS)
@@ -756,11 +776,10 @@ function buildReport_(ctx, onlyIfChanged) {
     const body = sh.getRange(REPORT.FIRST_ROW, 1, rows.length, REPORT.COLS);
     body.setNumberFormat('@').setValues(rows).setVerticalAlignment('middle').setWrap(true);
     [3, 5].forEach(c => sh.getRange(REPORT.FIRST_ROW, c, rows.length, 1).setHorizontalAlignment('center'));
-    sh.getRange(REPORT.FIRST_ROW, REPORT.COMMENT_COL, rows.length, 1).setBackground('#fffbea');
 
     if (bold.length) sh.getRangeList(bold).setFontWeight('bold');
     blocks.forEach(b => {
-      [1, 6, REPORT.COMMENT_COL].forEach(c => sh.getRange(b.row, c, b.n, 1).merge());
+      [1, 6].forEach(c => sh.getRange(b.row, c, b.n, 1).merge());
       sh.getRange(b.row, 1, b.n, 1).setHorizontalAlignment('center').setBackground(b.done ? null : '#fde2e2');
     });
   }
@@ -773,27 +792,16 @@ function buildReport_(ctx, onlyIfChanged) {
   // 인사현황 표 (입사·휴직·복직·퇴사·인터뷰·기타)
   writeHrTable_(sh, ctx, h + 2 + rows.length + 2, hrTable);
 
-  [110, 330, 95, 330, 95, 170, 240].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  [110, 330, 95, 330, 95, 170].forEach((w, i) => sh.setColumnWidth(i + 1, w));
   sh.setFrozenRows(h + 1);
-  sh.hideColumns(REPORT.COMMENT_COL); // 팀장 코멘트 칸은 쓰지 않으므로 숨긴다
+  // 예전 보고서에서 숨겼던 팀장 코멘트 칸(G)은 다시 보이게 (이제 쓰지 않아 비어 있다)
+  if (sh.getMaxColumns() > REPORT.COLS && sh.isColumnHiddenByUser(REPORT.COLS + 1)) sh.showColumns(REPORT.COLS + 1);
 
   const saved = {};
   saved[PROP.REPORT_WEEK] = ctx.thisWeek.key;
   saved[PROP.REPORT_HASH] = digest;
   props.setProperties(saved);
   return true;
-}
-
-/** 같은 주차 보고서를 다시 만들 때 팀장 코멘트를 유지하기 위해 먼저 읽어둔다 */
-function readLeaderComments_(sh, weekKey) {
-  const map = {};
-  if (PropertiesService.getDocumentProperties().getProperty(PROP.REPORT_WEEK) !== weekKey) return map;
-  const last = sh.getLastRow();
-  if (last < REPORT.FIRST_ROW) return map;
-  sh.getRange(REPORT.FIRST_ROW, 1, last - REPORT.FIRST_ROW + 1, REPORT.COLS).getValues().forEach(r => {
-    if (r[0] && r[REPORT.COMMENT_COL - 1]) map[String(r[0]).trim()] = r[REPORT.COMMENT_COL - 1];
-  });
-  return map;
 }
 
 // ===================================================================
@@ -833,8 +841,7 @@ function startNewWeek_(targetMonday) {
     const before = getContext();
     archiveReport_(before);
 
-    setConfigValue(CFG.MONDAY, targetMonday);
-    setConfigValue(CFG.DEADLINE, '');
+    setConfigValues_({ [CFG.MONDAY]: targetMonday, [CFG.DEADLINE]: '' });
 
     const ctx = getContext();
     ctx.members.filter(m => m.write).forEach(m => carryOver_(ctx.ss, m.name, ctx));
@@ -920,7 +927,7 @@ function sendReminder_(ctx) {
       to: mailTo_(m),
       subject: `[${ctx.cfg[CFG.TEAM]}] 주간업무 작성 요청 - ${ctx.thisWeek.label}`,
       htmlBody:
-        `${m.name}님, 이번 주 주간업무 작성을 부탁드립니다.<br>` +
+        `${htmlEsc_(m.name)}님, 이번 주 주간업무 작성을 부탁드립니다.<br>` +
         `마감: <b>${fmt(ctx.deadline, 'M/dd')} (${DAY_KO[ctx.deadline.getDay()]}) ${hourKo(ctx.deadline.getHours())}</b><br><br>` +
         `<a href="${sh ? sheetUrl(ctx.ss, sh) : ctx.ss.getUrl()}">내 입력시트 열기</a><br>` +
         `작성 후 "작성완료 체크"를 눌러주세요.`,
@@ -946,7 +953,7 @@ function sendClosingMail_(ctx) {
     htmlBody:
       `${ctx.thisWeek.label} 주간업무가 취합되었습니다.<br><br>` +
       `<a href="${sheetUrl(ctx.ss, report)}">주간보고 열기</a><br><br>` +
-      (pending.length ? `⚠️ 작성완료 미체크: ${pending.join(', ')}` : '✅ 전원 작성완료'),
+      (pending.length ? `⚠️ 작성완료 미체크: ${htmlEsc_(pending.join(', '))}` : '✅ 전원 작성완료'),
   });
 }
 
@@ -966,12 +973,17 @@ function hourlyCheck() {
   const ctx = getContext();
   const props = PropertiesService.getDocumentProperties();
   const key = ctx.thisWeek.key;
+  // 새벽(1~5시)에는 아무도 안 보므로 캘린더 맞추기·캐시 채우기를 쉰다 (6시에 다시 채워 아침 첫 접속은 빠르다)
+  const night = now.getHours() >= 1 && now.getHours() <= 5;
+  if (now.getHours() === 3) { try { dailyCleanup_(now); } catch (e) { /* 다음 날 다시 */ } }
 
-  // 캘린더에 직접 넣은 휴가 일정 → [휴가] (보고서 새로고침 전에)
-  syncLeavesFromCalendar_(ctx);
+  // 캘린더에 직접 넣은 휴가·인사현황 일정 → 시트 (보고서 새로고침 전에)
+  if (!night) syncAllCalendars_(ctx);
+  // 여기부터는 입력시트·인사현황을 고치지 않으므로, 보고서·알림·캐시 채우기가 한 번 읽은 것을 같이 쓴다
+  READ_MEMO = { input: {}, hr: null, hrRows: null };
 
   const day = now.getDay();
-  if (day >= 1 && day <= 5 && now.getHours() >= 8 && now.getHours() <= 20) refreshReportIfChanged_();
+  if (day >= 1 && day <= 5 && now.getHours() >= 8 && now.getHours() <= 20) refreshReportIfChanged_(ctx);
 
   const remindHours = Number(ctx.cfg[CFG.REMIND_HOURS]) || 3;
   const remindAt = new Date(ctx.deadline.getTime() - remindHours * 3600 * 1000);
@@ -981,15 +993,35 @@ function hourlyCheck() {
   }
 
   if (now >= ctx.deadline && props.getProperty(PROP.CLOSED) !== key) {
-    refreshReportIfChanged_();
+    refreshReportIfChanged_(ctx);
     sendClosingMail_(ctx);
     props.setProperty(PROP.CLOSED, key);
   }
 
-  try { syncTeamHr_(ctx); } catch (e) { /* 팀 캘린더 권한이 없으면 건너뛴다 */ }
-  try { syncRecruitHr_(ctx); } catch (e) { /* 채용 캘린더 권한이 없으면 건너뛴다 */ }
   hrMailCheck_(ctx, now); // 채용 담당자: 입사 70일 수습평가·인터뷰 전날 안내 메일
-  warmCaches_(ctx); // 다음 접속이 빠르도록 화면 데이터를 미리 캐시
+  if (!night) warmCaches_(ctx); // 다음 접속이 빠르도록 화면 데이터를 미리 캐시
+  READ_MEMO = null;
+}
+
+/**
+ * 하루 한 번 (새벽 3시): 문서 속성이 계속 늘지 않게 정리한다
+ *  - 120일 지난 채용 안내 메일 발송 기록 (그 뒤로는 다시 보낼 일이 없다)
+ *  - 예전 형식 알림 설정(mailOff:) → 새 형식(mailPref:)으로 옮긴다
+ */
+function dailyCleanup_(now) {
+  const props = PropertiesService.getDocumentProperties();
+  const all = props.getProperties();
+  const old = ymd(addDays(now, -120));
+  Object.keys(all).forEach(k => {
+    if (k.indexOf('HRMAIL:') === 0) {
+      if (String(all[k]) < old) props.deleteProperty(k);
+    } else if (k.indexOf(MAIL_OFF_PREFIX) === 0) {
+      const e = k.slice(MAIL_OFF_PREFIX.length);
+      if (!all[MAIL_PREF_PREFIX + e]) props.setProperty(MAIL_PREF_PREFIX + e, JSON.stringify(parseMailPref_('', all[k])));
+      props.deleteProperty(k);
+    }
+  });
+  MAIL_PREF_CACHE = null;
 }
 
 // onBudgetEdit: 예전 버전(결재 기능)에서 만든 트리거도 정리한다
@@ -1106,6 +1138,22 @@ function formatAccountSheet_(sh, rows) {
 }
 
 /**
+ * 양식 확인은 한 번만: 새 양식으로 바뀐 뒤에는 문서 속성 표시만 보고 건너뛴다
+ * (예산 화면을 새로 읽을 때마다 시트 머리글 3칸을 읽지 않도록). 권한이 없어 못 바꾸면 다음에 다시.
+ */
+const BUDGET_SCHEMA_PROP = 'BUDGET_SCHEMA';
+let BUDGET_SCHEMA_OK = false; // 이번 실행에서 이미 확인했으면 속성도 다시 읽지 않는다
+function migrateBudgetOnce_(ss) {
+  if (BUDGET_SCHEMA_OK) return;
+  const props = PropertiesService.getDocumentProperties();
+  if (props.getProperty(BUDGET_SCHEMA_PROP) !== '3') {
+    migrateBudgetSheets_(ss);
+    props.setProperty(BUDGET_SCHEMA_PROP, '3');
+  }
+  BUDGET_SCHEMA_OK = true;
+}
+
+/**
  * 예전 양식을 지금 양식(코스트 + 계정코드 + 계정과목)으로 바꾼다. 이미 지금 양식이면 아무것도 안 한다.
  *  v1: 과목명만 (전출과목 | 전입과목)
  *  v2: 코스트 + 계정과목 (계정코드 없음)
@@ -1205,10 +1253,6 @@ function monthOfRow_(r) {
   return r[BCOL.DATE - 1] instanceof Date ? fmt(r[BCOL.DATE - 1], 'yyyy-MM') : String(r[BCOL.DATE - 1]).slice(0, 7);
 }
 
-function monthLabel_(ym) {
-  return `${Number(ym.slice(0, 4))}년 ${Number(ym.slice(5, 7))}월`;
-}
-
 /** "1100 / 52500 교육훈련비" (비어 있는 부분은 뺀다) */
 function budgetLabel_(cost, code, account) {
   const acc = [code, account].filter(Boolean).join(' ');
@@ -1217,8 +1261,11 @@ function budgetLabel_(cost, code, account) {
 
 /* ---------- 코스트센터·계정과목 목록 ---------- */
 
-/** [코스트센터]·[계정과목] 시트 목록. 시트가 아직 없으면 [예산과목]에 쓰인 것으로 만든다 (읽기만). */
-function readBudgetLists_(ss) {
+/**
+ * [코스트센터]·[계정과목] 시트 목록. 시트가 아직 없으면 [예산과목]에 쓰인 것으로 만든다 (읽기만).
+ * accounts: 이미 읽은 [예산과목] (없으면 여기서 읽는다)
+ */
+function readBudgetLists_(ss, accounts) {
   const read = name => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return null;
@@ -1226,7 +1273,7 @@ function readBudgetLists_(ss) {
       .map(r => ({ code: String(r[0]).trim(), name: String(r[1]).trim() }))
       .filter(x => x.code || x.name);
   };
-  const accounts = getAccounts_();
+  accounts = accounts || getAccounts_();
   const uniq = (list, key) => list.filter((x, i, all) => all.findIndex(y => key(y) === key(x)) === i);
   return {
     costs: read(BUDGET.COSTS) || uniq(accounts.filter(a => a.cost).map(a => ({ code: a.cost, name: '' })), x => x.code),
@@ -1319,7 +1366,7 @@ function apiSaveAccounts(data, force) {
   }
 
   const ss = ctx.ss;
-  try { migrateBudgetSheets_(ss); } catch (e) { /* 권한 없음 → 아래에서 알린다 */ }
+  try { migrateBudgetOnce_(ss); } catch (e) { /* 권한 없음 → 아래에서 알린다 */ }
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   try {
@@ -1338,7 +1385,7 @@ function apiSaveAccounts(data, force) {
     lock.releaseLock();
   }
   SpreadsheetApp.flush();
-  try { CacheService.getDocumentCache().remove(CK.budget); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CK.budget);
   return refreshPart_('budget');
 }
 
@@ -1379,7 +1426,7 @@ function submitBudgetTransfer(form) {
   if (!(amount > 0)) throw new Error('금액을 올바르게 입력해 주세요.');
 
   const ss = SpreadsheetApp.getActive();
-  try { migrateBudgetSheets_(ss); } catch (e) {
+  try { migrateBudgetOnce_(ss); } catch (e) {
     throw new Error('예산 시트를 새 양식(코스트 + 계정코드 + 계정과목)으로 바꾸지 못했습니다. 관리자에게 "권한 한 번에 적용"을 요청하세요.');
   }
 
@@ -1405,7 +1452,7 @@ function submitBudgetTransfer(form) {
     sh.getRange(row, BCOL.MONTH).setNumberFormat('@');
     sh.getRange(row, 1, 1, BCOL.MONTH).setValues([[id, now, requester, fromCost, account.code, from, toCost, target.code, to, amount, reason, '', month]]);
     SpreadsheetApp.flush();
-    try { CacheService.getDocumentCache().remove(CK.budget); } catch (e) { /* 캐시 없음 */ }
+    cacheRemove_(CK.budget);
 
     return id;
   } finally {
@@ -1424,10 +1471,6 @@ function nextBudgetId_(sh, now) {
     });
   }
   return prefix + String(max + 1).padStart(3, '0');
-}
-
-function escapeHtml_(s) {
-  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
 // ===================================================================
@@ -1476,23 +1519,35 @@ const CAL_TTL = 300;
 const MY_CAL_TTL = 120;
 
 function calVersion_() {
-  try { return CacheService.getDocumentCache().get('calver') || '0'; } catch (e) { return '0'; }
+  try { return cacheGet_('calver') || '0'; } catch (e) { return '0'; }
 }
 
 function bumpCalendar_() {
-  try { CacheService.getDocumentCache().put('calver', String(Date.now()), 21600); } catch (e) { /* 캐시 없음 */ }
+  cachePutRaw_('calver', String(Date.now()), 21600);
 }
 
-function userCached_(key, build, ttl) {
-  let cache = null;
-  try {
-    cache = CacheService.getUserCache();
-    const hit = cache.get(key);
-    if (hit) return JSON.parse(hit);
-  } catch (e) { /* 캐시 오류는 무시 */ }
-  const value = build();
-  try { if (cache) cache.put(key, JSON.stringify(value), ttl); } catch (e) { /* 100KB 초과 등 */ }
-  return value;
+/**
+ * 본인 캐시 여러 칸을 한 번에 읽는다. specs: [{ key, build, ttl, fallback? }] → 값 목록
+ * 없는 칸만 새로 만들어 TTL별로 한 번에 넣는다. build 가 실패하면 fallback (있을 때)을 쓰고 캐시하지 않는다.
+ */
+function userCachedAll_(specs) {
+  let cache = null, got = {};
+  try { cache = CacheService.getUserCache(); got = cache.getAll(specs.map(x => x.key)) || {}; } catch (e) { /* 캐시 오류는 무시 */ }
+  const put = {}; // ttl → { key: text }
+  const out = specs.map(x => {
+    if (got[x.key]) { try { return JSON.parse(got[x.key]); } catch (e) { /* 새로 읽는다 */ } }
+    let value;
+    try { value = x.build(); } catch (e) { if ('fallback' in x) return x.fallback; throw e; }
+    (put[x.ttl] = put[x.ttl] || {})[x.key] = JSON.stringify(value);
+    return value;
+  });
+  if (cache) Object.keys(put).forEach(ttl => {
+    try { cache.putAll(put[ttl], Number(ttl)); } catch (e) {
+      // 한 칸이 100KB를 넘으면 묶음 전체가 실패한다 → 들어가는 것만 하나씩
+      Object.keys(put[ttl]).forEach(k => { try { cache.put(k, put[ttl][k], Number(ttl)); } catch (err) { /* 너무 큼 */ } });
+    }
+  });
+  return out;
 }
 
 /** 구글 캘린더 설명은 HTML(목록·굵게 등)로 저장되기도 한다 → 글자만 (목록은 "· " 줄) */
@@ -1521,18 +1576,20 @@ function eventJson_(e, kind) {
 
 /** startIso ~ endIso 사이 일정 + 공휴일 */
 function apiCalendar(startIso, endIso, fresh) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', 'calver']); // 캐시 왕복 한 번에
   const ctx = getContext(); // 팀원 목록은 캐시에서
-  requireMenu_(currentMember_(ctx.members), 'calendar');
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'calendar');
   if (fresh) bumpCalendar_(); // [새로고침]: 구글 캘린더에서 바로 다시 읽는다
   const start = new Date(startIso);
   const end = new Date(endIso);
   const shared = teamCalendarSet_(ctx);
-  const ver = calVersion_();
-  const key = `cal:${ver}:${startIso}:${endIso}`;
+  const teamId = String(ctx.cfg[CFG.CALENDAR] || '').trim();
+  const key = `cal:${calVersion_()}:${startIso}:${endIso}`;
+  const names = ctx.members.map(m => m.name);
 
   const readTeam = () => {
     const cal = getTeamCalendar_();
-    const names = ctx.members.map(m => m.name);
     const events = cal.getEvents(start, end).map(e => {
       const ev = eventJson_(e, isLeaveTitle_(e.getTitle(), names) ? 'leave' : 'event');
       ev.title = leaveTitle_(ev.title, names) || ev.title;
@@ -1545,79 +1602,77 @@ function apiCalendar(startIso, endIso, fresh) {
       if (ev.kind === 'event') { const t = leaveTagTitle_(ev.title); if (t) { ev.kind = 'leave'; ev.title = t; ev.ro = true; } }
       return ev;
     });
+    const hs = addDays(start, -1);
     const sh = ctx.ss.getSheetByName(SHEET.HOLIDAYS);
     if (sh && sh.getLastRow() >= 2) {
       sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(([d, name]) => {
-        if (d instanceof Date && d >= addDays(start, -1) && d < end) {
+        if (d instanceof Date && d >= hs && d < end) {
           events.push({ id: 'h-' + ymd(d), title: String(name), start: ymd(d), end: ymd(addDays(d, 1)), allDay: true, location: '', desc: '', kind: 'holiday' });
         }
       });
     }
     return { name: cal.getName(), events: events };
   };
-  // 팀 캘린더를 안 정했으면 각자 기본 캘린더 → 다른 사람에게 보이면 안 되므로 본인 캐시에
-  const team = shared ? cached_(key, readTeam, CAL_TTL) : userCached_(key, readTeam, CAL_TTL);
-
-  // 내 개인 캘린더 (나만 보기) — 팀 캘린더가 따로 있을 때만. 웹앱은 접속자 본인 계정으로 돌아서 본인 것만 보인다
-  let mine = { name: '', events: [] };
-  if (shared) {
+  // 캘린더 하나 읽기 (함께 볼 캘린더·내가 추가로 보는 캘린더): 볼 수 없으면 ok:false
+  const readCals = (list, kind, idx) => list.map((id, i) => {
     try {
-      mine = userCached_('my' + key, () => {
-        const my = CalendarApp.getDefaultCalendar();
-        if (my.getId() === String(ctx.cfg[CFG.CALENDAR] || '').trim()) return { name: '', events: [] };
-        return { name: my.getName(), events: my.getEvents(start, end).map(e => eventJson_(e, 'mine')) };
-      }, MY_CAL_TTL);
-    } catch (e) { /* 개인 캘린더를 못 읽으면 팀 일정만 보여준다 */ }
+      const c = CalendarApp.getCalendarById(id);
+      if (!c) return { name: '', ok: false, events: [] };
+      return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => Object.assign(eventJson_(e, kind), { [idx]: i, calName: c.getName() })) };
+    } catch (e) { return { name: '', ok: false, events: [] }; }
+  });
+
+  // 팀 캘린더를 안 정했으면 각자 기본 캘린더 → 다른 사람에게 보이면 안 되므로 본인 캐시에
+  const team = shared ? cached_(key, readTeam, CAL_TTL) : null;
+  const ids = extraCalendarIds_(ctx.cfg);
+  const recOk = canRecruitCal_(ctx, me);
+  // 내가 추가로 보는 캘린더 (각자 고른 것, 나만 보임)
+  const ownIds = myCalendarIds_().filter(id => id !== teamId && ids.indexOf(id) < 0);
+  const none = { name: '', events: [] };
+  // 본인 캐시에 두는 것들을 한 번에 읽는다
+  const specs = [];
+  if (!shared) specs.push({ part: 'team', key: key, ttl: CAL_TTL, build: readTeam });
+  // 내 개인 캘린더 (나만 보기) — 팀 캘린더가 따로 있을 때만. 웹앱은 접속자 본인 계정으로 돌아서 본인 것만 보인다
+  if (shared) {
+    specs.push({ part: 'mine', key: 'my' + key, ttl: MY_CAL_TTL, fallback: none, build: () => {
+      const my = CalendarApp.getDefaultCalendar();
+      if (my.getId() === teamId) return none;
+      return { name: my.getName(), events: my.getEvents(start, end).map(e => eventJson_(e, 'mine')) };
+    } });
   }
   // 함께 볼 캘린더 — 볼 수 있는지는 사람마다 다르므로 본인 캐시에
-  const ids = extraCalendarIds_(ctx.cfg);
-  let extras = [];
-  if (ids.length) {
-    extras = userCached_('x' + key + ':' + ids.join(','), () => ids.map((id, i) => {
-      try {
-        const c = CalendarApp.getCalendarById(id);
-        if (!c) return { name: '', ok: false, events: [] };
-        return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => Object.assign(eventJson_(e, 'extra'), { cal: i, calName: c.getName() })) };
-      } catch (e) { return { name: '', ok: false, events: [] }; }
-    }), CAL_TTL);
+  if (ids.length) specs.push({ part: 'extras', key: 'x' + key + ':' + ids.join(','), ttl: CAL_TTL, build: () => readCals(ids, 'extra', 'cal') });
+  // 채용 캘린더 (채용담당만)
+  if (recOk) {
+    specs.push({ part: 'rec', key: 'r' + key, ttl: CAL_TTL, fallback: { name: '', ok: false, events: [] }, build: () => {
+      const c = getRecruitCalendar_(ctx);
+      return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => eventJson_(e, 'recruit')) };
+    } });
   }
-  // 채용 캘린더 (채용담당만) — 팀 캘린더와 같이 등록한 일정은 한 번만 보이게 제목·시작으로도 겹침을 뺀다
-  const me = currentMember_(ctx.members);
-  let rec = null;
-  if (canRecruitCal_(ctx, me)) {
-    try {
-      rec = userCached_('r' + key, () => {
-        const c = getRecruitCalendar_(ctx);
-        return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => eventJson_(e, 'recruit')) };
-      }, CAL_TTL);
-    } catch (e) { rec = { name: '', ok: false, events: [] }; }
-  }
+  if (ownIds.length) specs.push({ part: 'owns', key: 'o' + key + ':' + ownIds.join(','), ttl: MY_CAL_TTL, build: () => readCals(ownIds, 'own', 'ocal') });
+  const got = {};
+  userCachedAll_(specs).forEach((v, i) => { got[specs[i].part] = v; });
+
+  const teamData = team || got.team;
+  const mine = got.mine || none;
+  const extras = got.extras || [];
+  const rec = got.rec || null;
+  const owns = got.owns || [];
   const seen = {};
   const once = list => list.filter(e => !seen[e.id] && (seen[e.id] = true));
   // 같은 일정이 여러 캘린더에 있으면(초대 등) 한 번만: 팀 → 내 캘린더 → 함께 볼 캘린더 순
-  const events = once(team.events).concat(once(mine.events));
+  const events = once(teamData.events).concat(once(mine.events));
+  // 채용 캘린더 — 팀 캘린더와 같이 등록한 일정은 한 번만 보이게 제목·시작으로도 겹침을 뺀다
   if (rec) {
     const same = {};
     events.forEach(e => { same[e.title + '|' + e.start] = true; });
     events.push.apply(events, once(rec.events).filter(e => !same[e.title + '|' + e.start]));
   }
   extras.forEach(x => { events.push.apply(events, once(x.events)); });
-  // 내가 추가로 보는 캘린더 (각자 고른 것, 나만 보임)
-  const ownIds = myCalendarIds_().filter(id => id !== String(ctx.cfg[CFG.CALENDAR] || '').trim() && ids.indexOf(id) < 0);
-  let owns = [];
-  if (ownIds.length) {
-    owns = userCached_('o' + key + ':' + ownIds.join(','), () => ownIds.map((id, i) => {
-      try {
-        const c = CalendarApp.getCalendarById(id);
-        if (!c) return { name: '', ok: false, events: [] };
-        return { name: c.getName(), ok: true, events: c.getEvents(start, end).map(e => Object.assign(eventJson_(e, 'own'), { ocal: i, calName: c.getName() })) };
-      } catch (e) { return { name: '', ok: false, events: [] }; }
-    }), MY_CAL_TTL);
-  }
   owns.forEach(x => { events.push.apply(events, once(x.events)); });
-  const merged = mergeLeaves_(events, ctx.members.map(m => m.name));
+  const merged = mergeLeaves_(events, names);
   return {
-    calendarName: team.name,
+    calendarName: teamData.name,
     myCalendarName: mine.name,
     extraCalendars: extras.map((x, i) => ({ cal: i, name: x.name, ok: x.ok })),
     ownCalendars: owns.map((x, i) => ({ cal: i, name: x.name, ok: x.ok })),
@@ -1627,10 +1682,6 @@ function apiCalendar(startIso, endIso, fresh) {
   };
 }
 
-/**
- * 구글 캘린더에 공휴일이 일정으로 들어 있으면(공휴일 캘린더를 합쳐 둔 경우 등) [공휴일] 시트의 공휴일과 두 번 보인다.
- * 같은 날의 종일 일정 중 이름이 공휴일과 같거나 서로 포함되면 빼고, 빨간 공휴일만 남긴다.
- */
 /** "[연차] 민경", "오전반차] 소영" → 팀 양식 "연차] 민경" (휴가 단어로 시작하는 제목). 아니면 '' */
 function leaveTagTitle_(title) {
   const m = /^\s*\[?\s*([가-힣]+?)\s*\]\s*(.+)$/.exec(String(title || ''));
@@ -1669,6 +1720,10 @@ function mergeLeaves_(events, names) {
   });
 }
 
+/**
+ * 구글 캘린더에 공휴일이 일정으로 들어 있으면(공휴일 캘린더를 합쳐 둔 경우 등) [공휴일] 시트의 공휴일과 두 번 보인다.
+ * 같은 날의 종일 일정 중 이름이 공휴일과 같거나 서로 포함되면 빼고, 빨간 공휴일만 남긴다.
+ */
 function dropHolidayDupes_(events) {
   const norm = t => String(t || '').replace(/[\s()\[\]·]/g, '');
   const words = t => String(t || '').split(/[\s()\[\]·]+/).filter(Boolean);
@@ -1697,29 +1752,46 @@ function dropHolidayDupes_(events) {
 /**
  * 캘린더에 넣은/지운 휴가 일정을 주간보고에 반영.
  * 달력을 그린 뒤 화면이 따로 부른다 → 달력 표시를 늦추지 않는다. 매시간 자동 실행 때도 맞춘다.
+ * 여러 사람이 달력을 열어도 팀 전체에서 SYNC_GAP 초에 한 번만 맞춘다. force: [새로고침]을 누르면 바로
  */
-function apiSyncLeaves() {
+const SYNC_GAP = 180;
+const SYNC_KEY = { team: 'sync:team', rec: 'sync:rec' };
+
+/** 맞출 차례인지 (맞추기로 하면 시각을 적어 둔다) */
+function syncDue_(key, force) {
+  try { if (!force && cacheGet_(key)) return false; } catch (e) { /* 캐시를 못 읽으면 그냥 맞춘다 */ }
+  cachePutRaw_(key, String(Date.now()), SYNC_GAP);
+  return true;
+}
+
+function apiSyncLeaves(force) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', SYNC_KEY.team, SYNC_KEY.rec]);
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireMenu_(me, 'calendar');
-  let changed;
-  if (teamCalendarSet_(ctx)) {
-    // 이번 주~다다음 주 (주간보고에 나오는 범위)를 읽어 맞춘다
-    const start = ctx.thisWeek.monday, end = addDays(ctx.afterWeek.monday, 7);
-    const cal = getTeamCalendar_();
-    changed = syncLeaveEvents_(ctx, cal.getEvents(start, end), start, end, cal);
-  } else {
-    changed = syncMyLeaves_(ctx, me); // 팀 캘린더가 없으면 내 캘린더에서 지운 내 휴가만
+  const shared = teamCalendarSet_(ctx);
+  // 팀 캘린더가 없으면 각자 내 캘린더를 맞추므로 사람마다 따로 센다
+  const doTeam = syncDue_(shared ? SYNC_KEY.team : SYNC_KEY.team + ':' + me.email, force);
+  const doRec = canRecruitCal_(ctx, me) && syncDue_(SYNC_KEY.rec, force);
+  let changed = false, hrChanged = false;
+  if (doTeam) {
+    if (shared) {
+      // 팀 캘린더를 한 번 읽어 휴가(주간보고에 나오는 3주)와 인사현황(석 달)을 같이 맞춘다
+      const r = syncTeamCalendar_(ctx);
+      changed = r.leave;
+      hrChanged = r.hr;
+    } else {
+      changed = syncMyLeaves_(ctx, me); // 팀 캘린더가 없으면 내 캘린더에서 지운 내 휴가만
+    }
   }
-  // 채용담당이 열면 채용 캘린더의 채용담당 휴가도 맞춘다
-  if (canRecruitCal_(ctx, me)) { try { changed = syncRecruitLeaves_(ctx) || changed; } catch (e) { /* 다음에 다시 */ } }
-  // 채용담당: 채용 캘린더에 넣은 입사·인터뷰를 인사현황으로
-  let hrChanged = false;
-  try { hrChanged = syncTeamHr_(ctx); } catch (e) { /* 다음에 다시 */ } // 팀 캘린더에서 고친 인사현황 일정
-  if (canRecruitCal_(ctx, me)) { try { hrChanged = syncRecruitHr_(ctx) || hrChanged; } catch (e) { /* 다음에 다시 */ } }
+  if (doRec) {
+    // 채용담당이 열면: 채용 캘린더의 채용담당 휴가 → [휴가], 채용 캘린더에 넣은 입사·인터뷰 → 인사현황
+    try { changed = syncRecruitLeaves_(ctx) || changed; } catch (e) { /* 다음에 다시 */ }
+    try { hrChanged = syncRecruitHr_(ctx) || hrChanged; } catch (e) { /* 다음에 다시 */ }
+  }
   if (!changed && !hrChanged) return { changed: false };
   const out = { changed: true };
-  if (changed) out.members = forViewer_(currentMember_(ctx.members), cached_(CK.members(ctx), () => readMembers_(ctx)));
+  if (changed) out.members = cached_(CK.members(ctx), () => readMembers_(ctx));
   if (hrChanged) out.hr = cached_(CK.hr(ctx), () => readHr_(ctx));
   return out;
 }
@@ -2072,7 +2144,7 @@ function readBoard_(ss) {
       category: String(r[3]),
       title: String(r[4]),
       body: String(r[5]),
-      link: String(r[6] || ''),
+      link: safeUrl_(r[6]),
       pinned: String(r[7]).toUpperCase() === 'Y',
       files: filesFromCell_(r[PCOL.FILES - 1]),
       comments: comments[String(r[0])] || [],
@@ -2100,7 +2172,7 @@ function apiAddPost(post) {
     const last = sh.getLastRow();
     const ids = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(([v]) => Number(v) || 0) : [];
     const id = (ids.length ? Math.max.apply(null, ids) : 0) + 1;
-    sh.getRange(last + 1, 1, 1, PCOL.FILES).setValues([[id, new Date(), me.name, category, title, body, String(post.link || '').trim(), pinned ? 'Y' : '', '', filesToCell_(post.files)]]);
+    sh.getRange(last + 1, 1, 1, PCOL.FILES).setValues([[id, new Date(), me.name, category, title, body, safeUrl_(post.link), pinned ? 'Y' : '', '', filesToCell_(post.files)]]);
   } finally {
     lock.releaseLock();
   }
@@ -2202,7 +2274,7 @@ function readRules_(ss) {
       body: String(r[3]),
       effective: r[4] instanceof Date ? ymd(r[4]) : String(r[4] || ''),
       owner: String(r[5] || ''),
-      link: String(r[6] || ''),
+      link: safeUrl_(r[6]),
       updated: r[7] instanceof Date ? fmt(r[7], 'yyyy-MM-dd') : String(r[7] || '').slice(0, 10),
       editor: String(r[8] || ''),
       files: filesFromCell_(r[RCOL.FILES - 1]),
@@ -2234,7 +2306,7 @@ function apiSaveRule(rule) {
     const hsh = ctx.ss.getSheetByName(RULES.HISTORY);
     const last = sh.getLastRow();
     const ids = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(([v]) => String(v)) : [];
-    const values = [category, title, body, effective, String(rule.owner || '').trim(), String(rule.link || '').trim(), now, editor];
+    const values = [category, title, body, effective, String(rule.owner || '').trim(), safeUrl_(rule.link), now, editor];
 
     let id = String(rule.id || '');
     const idx = id ? ids.indexOf(id) : -1;
@@ -2307,13 +2379,22 @@ function setupHrSheet_(ss) {
   sh.setFrozenRows(1);
 }
 
+/** [인사현황] 2행부터 전부 (읽기만 하는 구간에서는 한 번만 읽는다: READ_MEMO) */
+function hrRows_(ctx) {
+  if (READ_MEMO && READ_MEMO.hrRows) return READ_MEMO.hrRows;
+  const sh = ctx.ss.getSheetByName(HR.SHEET);
+  const rows = sh && sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.SOURCE).getValues() : [];
+  if (READ_MEMO) READ_MEMO.hrRows = rows;
+  return rows;
+}
+
 /** 이번 주·다음 주 항목 + 그 뒤에 미리 등록한 항목(later) */
 function readHr_(ctx) {
-  const sh = ctx.ss.getSheetByName(HR.SHEET);
+  if (READ_MEMO && READ_MEMO.hr) return READ_MEMO.hr;
   const out = { thisWeek: [], nextWeek: [], later: [] };
-  if (!sh || sh.getLastRow() < 2) return out;
+  if (READ_MEMO) READ_MEMO.hr = out; // 아래에서 채운다
   const thisKey = ctx.thisWeek.key, nextKey = ctx.nextWeek.key;
-  sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.SOURCE).getValues().forEach(r => {
+  hrRows_(ctx).forEach(r => {
     if (!String(r[0]) || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y') return;
     const start = r[HCOL.START - 1], end = r[HCOL.END - 1];
     // 주차: 일자가 있으면 그 날짜의 주, 없으면 (예전에 금주/차주를 골라 저장한) 주차 칸
@@ -2423,14 +2504,16 @@ function apiSaveHr(entry) {
   const memo = String(entry.memo || '').trim();
 
   const sh = ctx.ss.getSheetByName(HR.SHEET) || (setupHrSheet_(ctx.ss), ctx.ss.getSheetByName(HR.SHEET));
-  ensureHeader_(sh, HCOL.EVENT, '캘린더ID');
-  ensureHeader_(sh, HCOL.REC_EVENT, '채용캘린더ID');
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   let row, oldEvent = '', oldRec = '', imported = false;
   try {
     const last = sh.getLastRow();
-    const ids = last >= 2 ? sh.getRange(2, 1, last - 1, HCOL.SOURCE).getValues() : [];
+    const all = sh.getRange(1, 1, Math.max(last, 1), HCOL.SOURCE).getValues(); // 머리글까지 한 번에
+    // 예전 시트에 캘린더 ID 칸 제목이 없으면 채운다
+    if (!all[0][HCOL.EVENT - 1]) ensureHeader_(sh, HCOL.EVENT, '캘린더ID');
+    if (!all[0][HCOL.REC_EVENT - 1]) ensureHeader_(sh, HCOL.REC_EVENT, '채용캘린더ID');
+    const ids = all.slice(1);
     if (entry.id) {
       const idx = ids.findIndex(r => String(r[0]) === String(entry.id));
       if (idx < 0) throw new Error('항목을 찾을 수 없습니다.');
@@ -2548,10 +2631,29 @@ function hrImported_(r) {
   return String(r[HCOL.SOURCE - 1] || '') === RECRUIT_AUTHOR || String(r[HCOL.AUTHOR - 1] || '') === RECRUIT_AUTHOR;
 }
 
-/** 채용 캘린더 일정을 만든 사람이 채용담당이면 그 이름, 아니면 '' (담당자가 넣은 일정만 가져온다) */
-function recruitCreator_(ev, ctx) {
-  let emails = [];
-  try { emails = (ev.getCreators() || []).map(x => String(x).toLowerCase()); } catch (e) { return ''; }
+/**
+ * 일정을 만든 사람의 구글 계정 기억: 만든 사람은 바뀌지 않으므로 6시간 캐시한다 (일정마다 조회가 느리다).
+ * 이름이 아니라 계정을 기억해, 채용담당을 바꾸면 바로 반영된다.
+ */
+function creatorMemo_() {
+  let map = {};
+  try { map = JSON.parse(cacheGet_('recCreators') || '{}') || {}; } catch (e) { map = {}; }
+  let dirty = false;
+  return {
+    get: id => map[id],
+    set: (id, emails) => { map[id] = emails; dirty = true; },
+    save: () => { if (dirty) putCache_('recCreators', map, 21600); },
+  };
+}
+
+/** 채용담당이 만든 일정이면 그 사람 이름, 아니면 ''. 만든 사람을 못 읽으면 null (지운 것으로 보지 않도록) */
+function recruitCreatorOf_(ev, ctx, memo) {
+  const id = ev.getId();
+  let emails = memo.get(id);
+  if (!emails) {
+    try { emails = (ev.getCreators() || []).map(x => String(x).toLowerCase()); } catch (e) { return null; }
+    memo.set(id, emails);
+  }
   const m = ctx.members.find(x => x.recruit && x.email && emails.indexOf(x.email.toLowerCase()) >= 0);
   return m ? m.name : '';
 }
@@ -2593,87 +2695,101 @@ function syncRecruitHr_(ctx) {
   const from = ctx.thisWeek.monday, to = addDays(from, RECRUIT_SYNC_DAYS);
   let events;
   try { events = getRecruitCalendar_(ctx).getEvents(from, to); } catch (e) { return false; }
+  const sh = ctx.ss.getSheetByName(HR.SHEET);
+  const memo = creatorMemo_();
+  const read = () => (sh && sh.getLastRow() >= 2 ? sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.SOURCE).getValues() : []);
+  // 잠그지 않고 먼저 따져 본다 (만든 사람 조회가 느려서) → 바뀐 게 없으면 시트를 잠그지 않는다
+  const first = recruitHrPlan_(ctx, events, read(), from, to, memo);
+  memo.save();
+  if (!first.ops.length && !first.add.length) return false;
 
-  const sh = ctx.ss.getSheetByName(HR.SHEET) || (setupHrSheet_(ctx.ss), ctx.ss.getSheetByName(HR.SHEET));
-  ensureHeader_(sh, HCOL.EVENT, '캘린더ID');
-  ensureHeader_(sh, HCOL.REC_EVENT, '채용캘린더ID');
-  ensureHeader_(sh, HCOL.SOURCE, '출처');
-  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const key = v => (v instanceof Date ? ymd(v) : '');
-
+  const target = sh || (setupHrSheet_(ctx.ss), ctx.ss.getSheetByName(HR.SHEET));
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
-  let changed = false;
   try {
-    const last = sh.getLastRow();
-    const rows = last >= 2 ? sh.getRange(2, 1, last - 1, HCOL.SOURCE).getValues() : [];
-    const linked = {};
-    rows.forEach((r, i) => {
-      const id = String(r[HCOL.REC_EVENT - 1] || '');
-      if (id && String(r[HCOL.DELETED - 1]).toUpperCase() !== 'Y') linked[id] = i;
-    });
-    let nextId = rows.reduce((m, r) => Math.max(m, Number(r[0]) || 0), 0);
-    const seen = {};
-    const add = [];
-    events.forEach(e => {
-      const cat = recruitCategory_(e.getTitle());
-      const id = e.getId();
-      if (!cat || seen[id]) return; // 반복 일정은 첫 번만
-      const creator = recruitCreator_(e, ctx);
-      if (!creator) return; // 채용담당이 넣은 일정만 (다른 사람이 넣은 것은 가져오지 않는다)
-      seen[id] = true;
-      const start = day(e.getStartTime());
-      let end = e.isAllDayEvent() ? addDays(day(e.getEndTime()), -1) : day(e.getEndTime());
-      if (end <= start) end = '';
-      const memo = [e.isAllDayEvent() ? '' : `${hm(e.getStartTime())}~${hm(e.getEndTime())}`, e.getLocation()].filter(Boolean).join(' · ');
-      const target = recruitTarget_(e.getTitle());
-      const week = ymd(mondayOf(start));
-      const i = linked[id];
-      if (i == null) {
-        add.push([String(++nextId), new Date(), creator, week, cat, target, start, end, memo, '', '', id, RECRUIT_AUTHOR]);
-        return;
-      }
-      const r = rows[i];
-      const row = i + 2;
-      if (hrImported_(r)) {
-        // 캘린더에서 가져온 항목: 캘린더가 기준 (등록자 = 그 일정을 넣은 채용담당)
-        if (r[HCOL.AUTHOR - 1] !== creator || String(r[HCOL.SOURCE - 1] || '') !== RECRUIT_AUTHOR) {
-          sh.getRange(row, HCOL.AUTHOR).setValue(creator);
-          sh.getRange(row, HCOL.SOURCE).setValue(RECRUIT_AUTHOR);
-          changed = true;
-        }
-        if (r[HCOL.CATEGORY - 1] !== cat || r[HCOL.TARGET - 1] !== target || key(r[HCOL.START - 1]) !== ymd(start)
-          || key(r[HCOL.END - 1]) !== key(end) || String(r[HCOL.MEMO - 1] || '') !== memo) {
-          sh.getRange(row, HCOL.WEEK, 1, 6).setValues([[week, cat, target, start, end, memo]]);
-          changed = true;
-        }
-      } else if (key(r[HCOL.START - 1]) !== ymd(start)) {
-        // 웹앱에서 등록한 항목: 캘린더에서 날짜를 옮긴 것만 따라간다
-        sh.getRange(row, HCOL.WEEK).setValue(week);
-        sh.getRange(row, HCOL.START, 1, 2).setValues([[start, end]]);
-        changed = true;
-      }
-    });
-    if (add.length) {
-      sh.getRange(last + 1, HCOL.WEEK, add.length, 1).setNumberFormat('@');
-      sh.getRange(last + 1, 1, add.length, HCOL.SOURCE).setValues(add);
-      changed = true;
+    ensureHeader_(target, HCOL.EVENT, '캘린더ID');
+    ensureHeader_(target, HCOL.REC_EVENT, '채용캘린더ID');
+    ensureHeader_(target, HCOL.SOURCE, '출처');
+    // 그 사이 다른 사람이 고쳤을 수 있으니 잠근 뒤 다시 읽어 따진다 (만든 사람은 기억해 둔 것을 쓴다)
+    const last = target.getLastRow();
+    const plan = recruitHrPlan_(ctx, events, last >= 2 ? target.getRange(2, 1, last - 1, HCOL.SOURCE).getValues() : [], from, to, memo);
+    plan.ops.forEach(op => target.getRange(op.row, op.col, 1, op.values.length).setValues([op.values]));
+    if (plan.add.length) {
+      target.getRange(last + 1, HCOL.WEEK, plan.add.length, 1).setNumberFormat('@');
+      target.getRange(last + 1, 1, plan.add.length, HCOL.SOURCE).setValues(plan.add);
     }
-    // 캘린더에서 지운 일정 → 가져온 항목도 지운다 (맞추는 기간 안의 것만)
-    rows.forEach((r, i) => {
-      const id = String(r[HCOL.REC_EVENT - 1] || '');
-      const st = r[HCOL.START - 1];
-      if (!id || seen[id] || !hrImported_(r) || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y') return;
-      if (!(st instanceof Date) || st < from || st >= to) return;
-      sh.getRange(i + 2, HCOL.DELETED).setValue('Y');
-      changed = true;
-    });
+    if (!plan.ops.length && !plan.add.length) return false;
   } finally {
     lock.releaseLock();
   }
-  if (changed) refreshHr_(ctx);
-  return changed;
+  refreshHr_(ctx);
+  return true;
+}
+
+/**
+ * 채용 캘린더 일정 ↔ 인사현황 줄 비교 → 고칠 칸(ops: {row, col, values})과 새 줄(add)
+ *  - 채용담당이 넣은 입사·인터뷰 일정만 (만든 사람을 못 읽은 일정은 이번엔 건드리지 않는다)
+ *  - 캘린더에서 가져온 줄: 캘린더가 기준 / 웹앱에서 등록한 줄: 캘린더에서 날짜를 옮긴 것만 따라간다
+ *  - 캘린더에서 지운 일정 → 가져온 줄도 지운다 (맞추는 기간 안의 것만)
+ */
+function recruitHrPlan_(ctx, events, rows, from, to, memo) {
+  const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const hm = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const key = v => (v instanceof Date ? ymd(v) : '');
+  const linked = {};
+  rows.forEach((r, i) => {
+    const id = String(r[HCOL.REC_EVENT - 1] || '');
+    if (id && String(r[HCOL.DELETED - 1]).toUpperCase() !== 'Y') linked[id] = i;
+  });
+  let nextId = rows.reduce((m, r) => Math.max(m, Number(r[0]) || 0), 0);
+  const seen = {};
+  const ops = [], add = [];
+  events.forEach(e => {
+    const cat = recruitCategory_(e.getTitle());
+    const id = e.getId();
+    if (!cat || seen[id]) return; // 반복 일정은 첫 번만
+    const i = linked[id];
+    const r = i == null ? null : rows[i];
+    const start = day(e.getStartTime());
+    let end = e.isAllDayEvent() ? addDays(day(e.getEndTime()), -1) : day(e.getEndTime());
+    if (end <= start) end = '';
+    const week = ymd(mondayOf(start));
+    const row = i + 2;
+    if (r && !hrImported_(r)) {
+      // 웹앱에서 등록한 항목: 캘린더에서 날짜를 옮긴 것만 따라간다 (만든 사람은 따지지 않는다)
+      seen[id] = true;
+      if (key(r[HCOL.START - 1]) !== ymd(start)) {
+        ops.push({ row: row, col: HCOL.WEEK, values: [week] }, { row: row, col: HCOL.START, values: [start, end] });
+      }
+      return;
+    }
+    const creator = recruitCreatorOf_(e, ctx, memo);
+    if (creator === null) { seen[id] = true; return; } // 못 읽음 → 이번엔 그대로 둔다
+    if (!creator) return; // 채용담당이 넣은 일정만 (다른 사람이 넣은 것은 가져오지 않는다)
+    seen[id] = true;
+    const memoText = [e.isAllDayEvent() ? '' : `${hm(e.getStartTime())}~${hm(e.getEndTime())}`, e.getLocation()].filter(Boolean).join(' · ');
+    const target = recruitTarget_(e.getTitle());
+    if (!r) {
+      add.push([String(++nextId), new Date(), creator, week, cat, target, start, end, memoText, '', '', id, RECRUIT_AUTHOR]);
+      return;
+    }
+    // 캘린더에서 가져온 항목: 캘린더가 기준 (등록자 = 그 일정을 넣은 채용담당)
+    if (r[HCOL.AUTHOR - 1] !== creator || String(r[HCOL.SOURCE - 1] || '') !== RECRUIT_AUTHOR) {
+      ops.push({ row: row, col: HCOL.AUTHOR, values: [creator] }, { row: row, col: HCOL.SOURCE, values: [RECRUIT_AUTHOR] });
+    }
+    if (r[HCOL.CATEGORY - 1] !== cat || r[HCOL.TARGET - 1] !== target || key(r[HCOL.START - 1]) !== ymd(start)
+      || key(r[HCOL.END - 1]) !== key(end) || String(r[HCOL.MEMO - 1] || '') !== memoText) {
+      ops.push({ row: row, col: HCOL.WEEK, values: [week, cat, target, start, end, memoText] });
+    }
+  });
+  rows.forEach((r, i) => {
+    const id = String(r[HCOL.REC_EVENT - 1] || '');
+    const st = r[HCOL.START - 1];
+    if (!id || seen[id] || !hrImported_(r) || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y') return;
+    if (!(st instanceof Date) || st < from || st >= to) return;
+    ops.push({ row: i + 2, col: HCOL.DELETED, values: ['Y'] });
+  });
+  return { ops: ops, add: add };
 }
 
 /** 가져온 일정의 제목에서 "대상" 부분만 바꾼다. 형식을 알아볼 수 없으면 "구분] 대상" */
@@ -2690,13 +2806,15 @@ function recruitRetitle_(old, category, target) {
  * 웹앱 인사현황이 팀 캘린더에 만든 "구분] 대상" 일정을 구글 캘린더에서 고치면(제목·날짜) 인사현황도 따라간다.
  * 캘린더에서 지우면 인사현황에서도 지운다. 이번 주 월요일부터 석 달을 맞춘다.
  */
-function syncTeamHr_(ctx) {
+/** cal, events: 이미 읽은 팀 캘린더와 이번 주 월요일부터 석 달 일정 (없으면 여기서 읽는다) */
+function syncTeamHr_(ctx, cal, events) {
   if (!teamCalendarSet_(ctx)) return false;
   const sh = ctx.ss.getSheetByName(HR.SHEET);
   if (!sh || sh.getLastRow() < 2) return false;
   const from = ctx.thisWeek.monday, to = addDays(from, RECRUIT_SYNC_DAYS);
-  let cal, events;
-  try { cal = getTeamCalendar_(); events = cal.getEvents(from, to); } catch (e) { return false; }
+  if (!cal || !events) {
+    try { cal = getTeamCalendar_(); events = cal.getEvents(from, to); } catch (e) { return false; }
+  }
   const byId = {};
   events.forEach(e => { byId[e.getId()] = e; });
   const key = v => (v instanceof Date ? ymd(v) : '');
@@ -2786,15 +2904,15 @@ function apiDeleteHr(id) {
   if (idx < 0) throw new Error('항목을 찾을 수 없습니다.');
   if (!canEditHrRow_(me, rows[idx])) throw new Error('본인이 등록한 항목만 삭제할 수 있습니다.');
   sh.getRange(idx + 2, HCOL.DELETED).setValue('Y');
-  // 팀 캘린더 일정도 지운다
-  const eventId = sh.getLastColumn() >= HCOL.EVENT ? String(sh.getRange(idx + 2, HCOL.EVENT).getValue() || '') : '';
+  // 팀 캘린더 일정도 지운다 (일정 ID는 위에서 읽은 줄에 있다)
+  const eventId = String(rows[idx][HCOL.EVENT - 1] || '');
   if (eventId) {
     try {
       const ev = getTeamCalendar_().getEventById(eventId);
       if (ev) { ev.deleteEvent(); bumpCalendar_(); }
     } catch (e) { /* 캘린더 권한이 없으면 인사현황에서만 지운다 */ }
   }
-  const recId = sh.getLastColumn() >= HCOL.REC_EVENT ? String(sh.getRange(idx + 2, HCOL.REC_EVENT).getValue() || '') : '';
+  const recId = String(rows[idx][HCOL.REC_EVENT - 1] || '');
   if (recId && recruitCalendarId_(ctx.cfg)) {
     try {
       const ev = getRecruitCalendar_(ctx).getEventById(recId);
@@ -2870,8 +2988,9 @@ function hrMailCheck_(ctx, now) {
   if (now.getHours() < HR_MAIL.HOUR) return [];
   const off = mailOffMap_();
   const to = ctx.members.filter(m => m.recruit && wantsMail_(m, 'recruit', off)).map(mailTo_).filter(Boolean);
-  const sh = ctx.ss.getSheetByName(HR.SHEET);
-  if (!to.length || !sh || sh.getLastRow() < 2) return [];
+  if (!to.length) return [];
+  const rows = hrRows_(ctx);
+  if (!rows.length) return [];
   const today = startOfDay_(now);
   const props = PropertiesService.getDocumentProperties();
   const team = ctx.cfg[CFG.TEAM] || '';
@@ -2879,13 +2998,14 @@ function hrMailCheck_(ctx, now) {
   const md = d => `${d.getMonth() + 1}/${d.getDate()}(${DAY_KO[d.getDay()]})`;
   const sent = [];
 
-  sh.getRange(2, 1, sh.getLastRow() - 1, HCOL.DELETED).getValues().forEach(r => {
+  rows.forEach(r => {
     const id = String(r[0]).trim();
     const cat = String(r[HCOL.CATEGORY - 1]).trim();
     const start = r[HCOL.START - 1];
     if (!id || String(r[HCOL.DELETED - 1]).toUpperCase() === 'Y' || !(start instanceof Date)) return;
     const target = String(r[HCOL.TARGET - 1]).trim();
     const memo = String(r[HCOL.MEMO - 1] || '').trim();
+    const t = htmlEsc_(target), m = htmlEsc_(memo); // 메일 본문(HTML)에 그대로 넣지 않는다
     const day = startOfDay_(start);
 
     let due = null, mail = null;
@@ -2894,16 +3014,16 @@ function hrMailCheck_(ctx, now) {
       mail = {
         subject: `[${team}] 수습평가 안내 - ${target} (입사 ${HR_MAIL.PROBATION_DAYS}일)`,
         htmlBody: `채용 담당자님, 아래 입사자가 입사 ${HR_MAIL.PROBATION_DAYS}일이 되었습니다. 수습평가 진행을 준비해 주세요.<br><br>` +
-          `· 대상: <b>${target}</b><br>· 입사일: ${md(day)}<br>· 입사 ${HR_MAIL.PROBATION_DAYS}일: ${md(due)}<br>` +
-          (memo ? `· 비고: ${memo}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
+          `· 대상: <b>${t}</b><br>· 입사일: ${md(day)}<br>· 입사 ${HR_MAIL.PROBATION_DAYS}일: ${md(due)}<br>` +
+          (memo ? `· 비고: ${m}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
       };
     } else if (cat === '인터뷰') {
       due = addDays(day, -1);
       mail = {
         subject: `[${team}] 내일 인터뷰 안내 - ${target} (${md(day)})`,
         htmlBody: `채용 담당자님, 내일 인터뷰 일정이 있습니다.<br><br>` +
-          `· 내용: <b>${target}</b><br>· 일자: ${hrPeriod_(start, r[HCOL.END - 1])}<br>` +
-          (memo ? `· 비고: ${memo}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
+          `· 내용: <b>${t}</b><br>· 일자: ${hrPeriod_(start, r[HCOL.END - 1])}<br>` +
+          (memo ? `· 비고: ${m}<br>` : '') + `<br><a href="${url}">업무관리 열기</a>`,
       };
     } else return;
 
@@ -3333,8 +3453,8 @@ function apiUpdateLeaveEvent(eventId, leave) {
   ctx._leaves = null;
   if (who.length === 1) return leavePatch_(ctx, who[0]);
   // 여러 명: 주간보고 휴무계획을 통째로 다시 읽는다
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
-  return { members: forViewer_(me, cached_(CK.members(ctx), () => readMembers_(ctx))) };
+  cacheRemove_(CK.members(ctx));
+  return { members: cached_(CK.members(ctx), () => readMembers_(ctx)) };
 }
 
 /**
@@ -3376,11 +3496,10 @@ function splitLeave_(ctx, me, o) {
   });
   bumpCalendar_();
   ctx._leaves = null;
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
-  return { members: forViewer_(me, cached_(CK.members(ctx), () => readMembers_(ctx))) };
+  cacheRemove_(CK.members(ctx));
+  return { members: cached_(CK.members(ctx), () => readMembers_(ctx)) };
 }
 
-/** 주간보고 작성 대상이면 그 사람 조각만 돌려준다 (팀장 등은 주간보고에 없으므로 생략) */
 /** 웹앱 휴가와 같이 만든 채용 캘린더 일정 지우기 */
 function dropRecruitLeaveEvent_(ctx, id) {
   if (!id || !recruitCalendarId_(ctx.cfg)) return;
@@ -3393,6 +3512,7 @@ function moveRecruitLeaveEvent_(ctx, id, start, end) {
   try { const ev = getRecruitCalendar_(ctx).getEventById(String(id)); if (ev) ev.setAllDayDates(start, addDays(end, 1)); } catch (e) { /* 권한 없음 */ }
 }
 
+/** 주간보고 작성 대상이면 그 사람 조각만 돌려준다 (팀장 등은 주간보고에 없으므로 생략) */
 function leavePatch_(ctx, name) {
   return ctx.members.some(m => m.name === name && m.write) ? memberPatch_(ctx, name) : {};
 }
@@ -3407,8 +3527,6 @@ function nextLeaveId_(sh) {
  * 캘린더 일정 중 제목에 팀원 이름과 휴가 단어가 있는 것을 [휴가]에 넣고,
  * 캘린더에서 지워진 일정은 [휴가]에서도 지운다 (캘린더에서 넣은 것, 웹앱에서 넣은 것 모두).
  * events: CalendarEvent[] (from~to 사이를 모두 읽은 것). 바뀐 게 있으면 true.
- */
-/**
  * opt.source: '캘린더'(팀 캘린더, 기본) | '채용캘린더'(채용 캘린더 — 채용담당 본인 휴가만)
  * 각 캘린더는 자기가 넣은 [휴가] 줄만 고치고 지운다.
  */
@@ -3529,7 +3647,7 @@ function syncLeaveEvents_(ctx, events, from, to, cal, opt) {
     lock.releaseLock();
   }
   ctx._leaves = null;
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CK.members(ctx));
   return true;
 }
 
@@ -3554,22 +3672,32 @@ function syncMyLeaves_(ctx, me) {
   if (!gone.length) return false;
   gone.forEach(row => sh.getRange(row, LCOL.DELETED).setValue('Y'));
   ctx._leaves = null;
-  try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_(CK.members(ctx));
   return true;
 }
 
-/** 매시간 자동 실행: 이번 주~다다음 주 캘린더를 읽어 맞춘다 */
-function syncLeavesFromCalendar_(ctx) {
-  let changed = false;
-  if (teamCalendarSet_(ctx)) {
-    const from = ctx.thisWeek.monday;
-    const to = addDays(ctx.afterWeek.monday, 7);
-    try {
-      const cal = getTeamCalendar_();
-      changed = syncLeaveEvents_(ctx, cal.getEvents(from, to), from, to, cal);
-    } catch (e) { /* 캘린더 미설정·권한 없음 */ }
-  }
-  return syncRecruitLeaves_(ctx) || changed;
+/**
+ * 팀 캘린더를 한 번만 읽어(이번 주 월요일부터 석 달) 휴가(이번 주~다다음 주)와 인사현황을 같이 맞춘다.
+ * 결과: { leave: [휴가]가 바뀜, hr: 인사현황이 바뀜 }
+ */
+function syncTeamCalendar_(ctx) {
+  const from = ctx.thisWeek.monday, end = addDays(ctx.afterWeek.monday, 7);
+  const cal = getTeamCalendar_();
+  const events = cal.getEvents(from, addDays(from, RECRUIT_SYNC_DAYS));
+  const near = events.filter(e => e.getStartTime() < end && e.getEndTime() > from); // 휴가는 주간보고에 나오는 3주만
+  const out = { leave: syncLeaveEvents_(ctx, near, from, end, cal), hr: false };
+  try { out.hr = syncTeamHr_(ctx, cal, events); } catch (e) { /* 다음에 다시 */ }
+  return out;
+}
+
+/** 매시간 자동 실행: 팀 캘린더(휴가·인사현황)와 채용 캘린더(채용담당 휴가·입사·인터뷰)를 맞춘다 */
+function syncAllCalendars_(ctx) {
+  if (teamCalendarSet_(ctx)) { try { syncTeamCalendar_(ctx); } catch (e) { /* 캘린더 권한 없음 */ } }
+  try { syncRecruitLeaves_(ctx); } catch (e) { /* 채용 캘린더 권한 없음 */ }
+  try { syncRecruitHr_(ctx); } catch (e) { /* 채용 캘린더 권한 없음 */ }
+  // 방금 맞췄으니 곧바로 달력을 여는 사람은 다시 맞추지 않는다
+  cachePutRaw_(SYNC_KEY.team, String(Date.now()), SYNC_GAP);
+  cachePutRaw_(SYNC_KEY.rec, String(Date.now()), SYNC_GAP);
 }
 
 /**
@@ -3585,8 +3713,17 @@ function syncRecruitLeaves_(ctx) {
   const to = addDays(ctx.afterWeek.monday, 7);
   try {
     const cal = getRecruitCalendar_(ctx);
-    // 채용담당이 넣은 일정만
-    const events = cal.getEvents(from, to).filter(e => recruitCreator_(e, ctx));
+    // 휴가 제목인 일정 중 채용담당이 넣은 것만 (만든 사람 조회가 느려서 제목부터 거른다)
+    const memo = creatorMemo_();
+    let unknown = false;
+    const events = cal.getEvents(from, to).filter(e => {
+      if (!leaveWord_(e.getTitle())) return false;
+      const who = recruitCreatorOf_(e, ctx, memo);
+      if (who === null) unknown = true;
+      return !!who;
+    });
+    memo.save();
+    if (unknown) return false; // 만든 사람을 못 읽은 일정이 있으면 다음에 (지운 휴가로 잘못 보지 않게)
     return syncLeaveEvents_(ctx, events, from, to, cal, { source: RECRUIT_LEAVE_SOURCE, names: names });
   } catch (e) {
     return false; // 채용 캘린더 권한 없음
@@ -3721,7 +3858,7 @@ const FILES = {
 
 /** file: { name, mimeType, data(base64), area } → 첨부 정보 */
 function apiUploadFile(file) {
-  const me = currentMember_(getMembers());
+  const me = currentMember_(sheetBase_().members); // 팀원·설정은 캐시에서
   if (!me.name && !me.isAdmin) throw new Error('[팀원] 시트에 등록된 사람만 파일을 올릴 수 있습니다.');
   requireMenu_(me, { board: 'board', rules: 'rules', budget: 'budget' }[file.area] || 'board');
 
@@ -3743,7 +3880,7 @@ function apiUploadFile(file) {
 }
 
 function areaFolder_(areaName) {
-  const id = String(getConfig()[CFG.DRIVE_FOLDER] || '').trim();
+  const id = String(sheetBase_().cfg[CFG.DRIVE_FOLDER] || '').trim();
   if (!id) throw new Error('첨부 폴더가 설정되지 않았습니다. 관리자에게 [설정] > "첨부 폴더 ID" 입력을 요청하세요.');
   let root;
   try {
@@ -3760,7 +3897,7 @@ function filesToCell_(files) {
   const list = (files || [])
     .filter(f => f && f.id && f.name)
     .slice(0, 20)
-    .map(f => ({ id: String(f.id), name: String(f.name), url: String(f.url || ''), size: Number(f.size) || 0, mime: String(f.mime || '') }));
+    .map(f => ({ id: String(f.id), name: String(f.name), url: safeUrl_(f.url), size: Number(f.size) || 0, mime: String(f.mime || '') }));
   return list.length ? JSON.stringify(list) : '';
 }
 
@@ -3768,7 +3905,7 @@ function filesFromCell_(v) {
   if (!v) return [];
   try {
     const list = JSON.parse(String(v));
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.map(f => Object.assign({}, f, { url: safeUrl_(f && f.url) })) : [];
   } catch (e) {
     return [];
   }
@@ -3857,7 +3994,7 @@ function allowedMenus_(me) {
 }
 
 function requireMenu_(me, key) {
-  if (allowedMenus_(me).indexOf(key) < 0) {
+  if ((me.menus || allowedMenus_(me)).indexOf(key) < 0) { // currentMember_ 가 이미 계산해 둔 메뉴
     const label = (MENUS.find(m => m.key === key) || { label: key }).label;
     throw new Error(`[${label}] 메뉴를 사용할 권한이 없습니다. 관리자에게 문의하세요.`);
   }
@@ -3873,6 +4010,7 @@ function requireAdmin_(ctx) {
 
 /** force=true면 공유 상태를 새로 확인 (상태 새로고침 버튼) */
 function apiAdminData(force) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', 'access']);
   const ctx = getContext();
   requireAdmin_(ctx);
   return adminData_(ctx, !force);
@@ -3880,6 +4018,7 @@ function apiAdminData(force) {
 
 /** 공유 상태만 (화면이 먼저 뜬 뒤 따로 부른다). force면 캐시를 무시하고 다시 확인한다. */
 function apiAdminStatus(force) {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', 'access']);
   const ctx = getContext();
   requireAdmin_(ctx);
   return force ? freshStatus_(ctx) : cached_('access', () => accessStatus_(ctx), ACCESS_TTL);
@@ -4079,7 +4218,7 @@ function apiSaveMenuAccess(access) {
   }));
   const firstRoleCol = header.indexOf(ROLES[0]) + 1;
   sh.getRange(2, firstRoleCol, out.length, ROLES.length).setValues(out);
-  try { CacheService.getDocumentCache().remove('menus'); } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_('menus');
   return { menuAccess: getMenuAccess_() };
 }
 
@@ -4090,24 +4229,25 @@ function apiSaveSettings(s) {
   const remind = Math.round(Number(s.remindHours));
   if (!(hour >= 6 && hour <= 22)) throw new Error('마감 시각은 6~22시 사이로 입력해 주세요.');
   if (!(remind >= 0 && remind <= 48)) throw new Error('미작성 알림은 0~48시간 전으로 입력해 주세요.');
-  setConfigValue(CFG.TEAM, String(s.team || '').trim());
-  setConfigValue(CFG.DEADLINE_HOUR, hour);
-  setConfigValue(CFG.REMIND_HOURS, remind);
-  setConfigValue(CFG.CALENDAR, String(s.calendarId || '').trim());
   const extra = String(s.extraCalendars || '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
   if (extra.length > EXTRA_CAL_MAX) throw new Error(`함께 볼 캘린더는 ${EXTRA_CAL_MAX}개까지 넣을 수 있습니다.`);
-  setConfigValue(CFG.EXTRA_CAL, extra.filter((v, i, a) => a.indexOf(v) === i).join(', '));
-  setConfigValue(CFG.RECRUIT_CAL, String(s.recruitCalendarId || '').trim());
+  // 항목 7개를 시트에 한 번에 쓴다 (예전: 항목마다 읽고 쓰기 7번)
+  setConfigValues_({
+    [CFG.TEAM]: String(s.team || '').trim(),
+    [CFG.DEADLINE_HOUR]: hour,
+    [CFG.REMIND_HOURS]: remind,
+    [CFG.CALENDAR]: String(s.calendarId || '').trim(),
+    [CFG.EXTRA_CAL]: extra.filter((v, i, a) => a.indexOf(v) === i).join(', '),
+    [CFG.RECRUIT_CAL]: String(s.recruitCalendarId || '').trim(),
+    [CFG.DRIVE_FOLDER]: String(s.folderId || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, ''),
+  });
   bumpCalendar_(); // 달력을 새로 읽게
-  setConfigValue(CFG.DRIVE_FOLDER, String(s.folderId || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, ''));
   clearCaches_(ctx);
   return adminData_(getContext(), false);
 }
 
 function clearCaches_(ctx) {
-  try {
-    CacheService.getDocumentCache().removeAll([CK.members(ctx), CK.hr(ctx), CK.budget, CK.board, CK.rules, CK.minutes, 'menus', CTX_KEY]);
-  } catch (e) { /* 캐시 없음 */ }
+  cacheRemove_([CK.members(ctx), CK.hr(ctx), CK.budget, CK.board, CK.rules, CK.minutes, 'menus', CTX_KEY]);
 }
 
 /* ---------- 권한 한 번에 적용 ---------- */
@@ -4267,6 +4407,7 @@ function doGet() {
  * 웹앱에서 저장하면 해당 부분 캐시를 바로 갱신하고, 시트를 직접 고친 내용은 최대 30분 뒤 반영된다.
  * (매시간 자동 실행이 캐시를 미리 채워 두어, 아침 첫 접속도 빠르다)
  * 캐시 한 칸은 100KB까지라, 팀원·게시글·예산 내역이 쌓여 커지면 여러 칸에 나눠 담는다.
+ * 한 번 실행하는 동안 읽은 값은 CACHE_MEMO 에 기억하고, 여러 칸은 cachePrefetch_ 로 한 번에 읽는다 (캐시 왕복을 줄인다).
  */
 
 const CACHE_TTL = 1800; // 30분. 웹앱에서 저장하면 바로 고치므로, 시트를 직접 고친 내용만 늦게 보인다
@@ -4280,6 +4421,7 @@ const CK = {
   minutes: 'minutes',
   owner: 'owner',
 };
+const CACHE_MEMO = {}; // 키 → 캐시 문자열 (없으면 null). 이번 실행 동안만
 
 function cached_(key, build, ttl) {
   try {
@@ -4293,8 +4435,9 @@ function cached_(key, build, ttl) {
 
 function putCache_(key, value, ttl) {
   try {
-    const cache = CacheService.getDocumentCache();
     const text = JSON.stringify(value);
+    CACHE_MEMO[key] = text;
+    const cache = CacheService.getDocumentCache();
     if (text.length <= CACHE_CHUNK) return cache.put(key, text, ttl || CACHE_TTL);
     // 큰 값: key#0, key#1 … 에 나눠 담고 key 에는 조각 수만 적는다
     const parts = {};
@@ -4305,15 +4448,79 @@ function putCache_(key, value, ttl) {
   } catch (e) { /* 캐시할 수 없으면 건너뛴다 */ }
 }
 
-/** 캐시 문자열 (나눠 담은 값은 다시 잇는다). 없거나 조각이 빠졌으면 null */
-function cacheGet_(key) {
-  const cache = CacheService.getDocumentCache();
-  const head = cache.get(key);
-  if (!head || head.indexOf('#chunks:') !== 0) return head;
+/** 나눠 담은 값의 조각 키 목록 (나눠 담지 않았으면 null) */
+function chunkKeys_(key, head) {
+  if (!head || head.indexOf('#chunks:') !== 0) return null;
   const keys = [];
   for (let i = 0, n = Number(head.slice(8)); i < n; i++) keys.push(key + '#' + i);
-  const got = cache.getAll(keys);
-  return keys.every(k => got[k] != null) ? keys.map(k => got[k]).join('') : null;
+  return keys;
+}
+
+/** 캐시 문자열 (나눠 담은 값은 다시 잇는다). 없거나 조각이 빠졌으면 null */
+function cacheGet_(key) {
+  if (key in CACHE_MEMO) return CACHE_MEMO[key];
+  const cache = CacheService.getDocumentCache();
+  const head = cache.get(key);
+  const keys = chunkKeys_(key, head);
+  let text = head;
+  if (keys) {
+    const got = cache.getAll(keys);
+    text = keys.every(k => got[k] != null) ? keys.map(k => got[k]).join('') : null;
+  }
+  CACHE_MEMO[key] = text;
+  return text;
+}
+
+/** 여러 키를 한 번에 읽어 둔다 (나눠 담은 값은 조각도 한 번 더 모아서) */
+function cachePrefetch_(keys) {
+  const want = keys.filter(k => !(k in CACHE_MEMO));
+  if (!want.length) return;
+  try {
+    const cache = CacheService.getDocumentCache();
+    const got = cache.getAll(want);
+    const split = {};
+    want.forEach(k => {
+      const ks = chunkKeys_(k, got[k]);
+      if (ks) split[k] = ks; else CACHE_MEMO[k] = got[k] != null ? got[k] : null;
+    });
+    const all = [].concat.apply([], Object.keys(split).map(k => split[k]));
+    if (!all.length) return;
+    const more = cache.getAll(all);
+    Object.keys(split).forEach(k => {
+      CACHE_MEMO[k] = split[k].every(x => more[x] != null) ? split[k].map(x => more[x]).join('') : null;
+    });
+  } catch (e) { /* 못 읽은 키는 쓸 때 하나씩 읽는다 */ }
+}
+
+/** 캐시 지우기 (이번 실행에서 기억한 값도 같이) */
+function cacheRemove_(keys) {
+  keys = [].concat(keys);
+  keys.forEach(k => { delete CACHE_MEMO[k]; if (k === CTX_KEY) BASE_MEMO = null; });
+  try { CacheService.getDocumentCache().removeAll(keys); } catch (e) { /* 캐시 없음 */ }
+}
+
+/** 짧은 표시값(달력 버전, 맞춘 시각 등)을 그대로 넣는다 */
+function cachePutRaw_(key, text, ttl) {
+  CACHE_MEMO[key] = text;
+  try { CacheService.getDocumentCache().put(key, text, ttl); } catch (e) { /* 캐시 없음 */ }
+}
+
+/** 캐시에 든 값의 지문 → 자동 갱신 때 바뀐 부분만 보낸다 */
+function cacheVer_(key) {
+  const text = CACHE_MEMO[key];
+  return text ? digest_(text) : 'n' + Date.now(); // 캐시에 못 넣은 값은 늘 새로 보낸다
+}
+
+function digest_(text) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text, Utilities.Charset.UTF_8)).slice(0, 16);
+}
+
+/** 첫 화면·자동 갱신에서 쓰는 캐시 키를 한 번에 읽어 두고 컨텍스트를 돌려준다 */
+function warmContext_() {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes]);
+  const ctx = getContext();
+  cachePrefetch_([CK.members(ctx), CK.hr(ctx)]);
+  return ctx;
 }
 
 /** 매시간 자동 실행 때 화면 데이터를 미리 읽어 캐시에 넣는다 → 아침 첫 접속도 시트를 읽지 않고 바로 뜬다 */
@@ -4333,39 +4540,50 @@ function warmCaches_(ctx) {
 
 /* ---------- 조회 ---------- */
 
+/**
+ * 메뉴별 화면 데이터 (권한 있는 것만). have: 화면이 가진 지문 — 같은 부분은 빼고 보낸다.
+ * 돌려주는 ver 에 각 부분의 지문이 들어 있다.
+ */
+function screenParts_(ctx, me, have) {
+  const can = k => me.menus.indexOf(k) >= 0;
+  const ss = ctx.ss;
+  const out = { ver: {} };
+  const part = (name, key, build) => {
+    // 화면이 가진 것과 같으면 캐시 글자를 풀지도 않고 지문만 돌려준다
+    let text = null;
+    try { text = cacheGet_(key); } catch (e) { /* 캐시 오류 → 아래에서 새로 읽는다 */ }
+    if (text && have && have[name] && have[name] === digest_(text)) { out.ver[name] = have[name]; return; }
+    const value = cached_(key, build);
+    out.ver[name] = cacheVer_(key);
+    if (!have || have[name] !== out.ver[name]) out[name] = value;
+  };
+  if (can('weekly')) {
+    part('members', CK.members(ctx), () => readMembers_(ctx));
+    part('hr', CK.hr(ctx), () => readHr_(ctx));
+    part('minutes', CK.minutes, () => readMinutes_(ss));
+  }
+  if (can('budget')) part('budget', CK.budget, () => readBudget_(ss));
+  if (can('board')) part('board', CK.board, () => readBoard_(ss));
+  if (can('rules')) part('rules', CK.rules, () => readRules_(ss));
+  return out;
+}
+
 /** 화면 전체 데이터. google.script.run 은 Date를 넘길 수 없어 문자열로 변환한다. */
 function apiBootstrap() {
-  const ctx = getContext();
-  const ss = ctx.ss;
+  const ctx = warmContext_();
   const base = baseData_(ctx);
   const can = k => base.me.menus.indexOf(k) >= 0;
   // 권한 없는 메뉴의 데이터는 아예 보내지 않는다
   return Object.assign(base, {
-    members: can('weekly') ? forViewer_(base.me, cached_(CK.members(ctx), () => readMembers_(ctx))) : [],
-    hr: can('weekly') ? cached_(CK.hr(ctx), () => readHr_(ctx)) : { thisWeek: [], nextWeek: [] },
-    budget: can('budget') ? cached_(CK.budget, () => readBudget_(ss)) : { accounts: [], requests: [] },
-    board: can('board') ? cached_(CK.board, () => readBoard_(ss)) : [],
-    rules: can('rules') ? cached_(CK.rules, () => readRules_(ss)) : [],
-    minutes: can('weekly') ? cached_(CK.minutes, () => readMinutes_(ss)) : [],
+    members: [], hr: { thisWeek: [], nextWeek: [] }, budget: { accounts: [], requests: [] }, board: [], rules: [], minutes: [],
     people: can('weekly') ? ctx.members.filter(m => m.name).map(m => m.name) : [], // 회의록 담당 고르기용 (주간보고를 안 쓰는 팀장도 포함)
-  });
+  }, screenParts_(ctx, base.me, null));
 }
 
-/** 화면을 열어 둔 동안 주기적으로: 다른 사람이 저장한 내용 (캐시에서 읽어 가볍다) */
-function apiRefresh() {
-  const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  const can = k => (me.menus || []).indexOf(k) >= 0;
-  const ss = ctx.ss;
-  const out = {};
-  if (can('weekly')) {
-    out.members = forViewer_(me, cached_(CK.members(ctx), () => readMembers_(ctx)));
-    out.hr = cached_(CK.hr(ctx), () => readHr_(ctx));
-    out.minutes = cached_(CK.minutes, () => readMinutes_(ss));
-  }
-  if (can('board')) out.board = cached_(CK.board, () => readBoard_(ss));
-  if (can('budget')) out.budget = cached_(CK.budget, () => readBudget_(ss));
-  return out;
+/** 화면을 열어 둔 동안 1분마다: 다른 사람이 저장해 지문이 바뀐 부분만 보낸다 (안 바뀌면 지문만) */
+function apiRefresh(have) {
+  const ctx = warmContext_();
+  return screenParts_(ctx, currentMember_(ctx.members), have || {});
 }
 
 /** 매번 계산해도 가벼운 부분 (접속자, 주차) */
@@ -4404,7 +4622,7 @@ function mailPrefs_(ctx, me) {
   if (me.writer) kinds.push('remind');
   if (me.isLeader) kinds.push('close');
   if (me.recruiter) kinds.push('recruit');
-  const p = mailPrefMap_()[me.email] || { off: [], to: [], extra: [] };
+  const p = mailPrefMap_()[me.email] || parseMailPref_('', '');
   const base = [m.email, m.notify].map(x => String(x || '').toLowerCase()).filter(Boolean);
   const choices = base.concat(p.extra || []).filter((v, i, a) => a.indexOf(v) === i);
   return {
@@ -4439,12 +4657,11 @@ function apiSaveMailPrefs(off, to, extra) {
 }
 
 function readMembers_(ctx) {
-  const report = ctx.ss.getSheetByName(SHEET.REPORT);
-  const comments = report ? readLeaderComments_(report, ctx.thisWeek.key) : {};
-  return ctx.members.filter(m => m.write).map(m => readMember_(ctx, m.name, comments[m.name]));
+  return ctx.members.filter(m => m.write).map(m => readMember_(ctx, m.name));
 }
 
-function readMember_(ctx, name, comment) {
+/** keep: 휴가·강조를 다시 읽지 않고 그대로 쓸 예전 값 (입력시트만 바뀐 저장일 때) */
+function readMember_(ctx, name, keep) {
   const input = readInput(ctx.ss, name);
   return {
     name: name,
@@ -4453,12 +4670,11 @@ function readMember_(ctx, name, comment) {
     note: input.note,
     thisWeek: input.thisWeek.map(toClientItem_),
     nextWeek: input.nextWeek.map(toClientItem_),
-    comment: String(comment || ''),
     // 캘린더·휴가 등록에서 자동으로 붙는 휴무 (이번 주~다음 주 / 미리 쓰기는 다음 주~다다음 주)
-    leaves: memberLeaves_(ctx, name, ctx.thisWeek.monday, 2),
-    preLeaves: memberLeaves_(ctx, name, ctx.nextWeek.monday, 2),
+    leaves: keep ? keep.leaves : memberLeaves_(ctx, name, ctx.thisWeek.monday, 2),
+    preLeaves: keep ? keep.preLeaves : memberLeaves_(ctx, name, ctx.nextWeek.monday, 2),
     // 팀장이 굵게 표시한 업무
-    marks: marksOf_(ctx)[name] || { thisWeek: [], nextWeek: [] },
+    marks: keep ? keep.marks : (marksOf_(ctx)[name] || { thisWeek: [], nextWeek: [] }),
     pre: {
       exists: input.pre.exists,
       note: input.pre.note,
@@ -4468,21 +4684,20 @@ function readMember_(ctx, name, comment) {
   };
 }
 
-/** 팀원 한 명만 다시 읽어 캐시를 고치고, 화면에 돌려줄 조각을 만든다 */
-function memberPatch_(ctx, name, comment) {
+/**
+ * 팀원 한 명만 다시 읽어 캐시를 고치고, 화면에 돌려줄 조각을 만든다.
+ * inputOnly: 입력시트만 바뀐 저장(내 주간업무·미리 쓰기) → 휴가·강조 시트는 다시 읽지 않는다
+ */
+function memberPatch_(ctx, name, inputOnly) {
   const key = CK.members(ctx);
-  const list = cached_(key, () => readMembers_(ctx));
-  const old = list.find(m => m.name === name);
-  const patch = readMember_(ctx, name, comment !== undefined ? comment : (old ? old.comment : ''));
+  let built = false;
+  const list = cached_(key, () => { built = true; return readMembers_(ctx); });
   const i = list.findIndex(m => m.name === name);
+  if (built && i >= 0) return { memberPatch: list[i] }; // 방금 전부 새로 읽었다
+  const patch = readMember_(ctx, name, inputOnly && i >= 0 ? list[i] : null);
   if (i >= 0) list[i] = patch; else list.push(patch);
   putCache_(key, list);
-  return { memberPatch: forViewer_(currentMember_(ctx.members), [patch])[0] };
-}
-
-/** 팀장 코멘트는 지금 쓰지 않으므로 누구에게도 보내지 않는다 */
-function forViewer_(me, list) {
-  return list.map(m => Object.assign({}, m, { comment: '' }));
+  return { memberPatch: patch };
 }
 
 /** 저장 후 바뀐 부분만 새로 읽어 캐시에 넣고 화면에 돌려준다 */
@@ -4506,8 +4721,10 @@ function toClientItem_(item) {
   };
 }
 
-/** 접속자 → 팀원 정보 */
+/** 접속자 → 팀원 정보 (같은 실행에서 같은 팀원 목록이면 한 번만 계산한다) */
+let ME_MEMO = null;
 function currentMember_(members) {
+  if (ME_MEMO && ME_MEMO.list === members) return ME_MEMO.me;
   const email = (Session.getActiveUser().getEmail() || '').toLowerCase();
   const m = members.find(x => x.email && x.email.toLowerCase() === email);
   const owner = ownerEmail_();
@@ -4524,12 +4741,13 @@ function currentMember_(members) {
     recruiter: !!(m && m.recruit),
   };
   me.menus = allowedMenus_(me);
+  ME_MEMO = { list: members, me: me };
   return me;
 }
 
 function readBudget_(ss) {
   // 예전 양식이면 코스트 + 계정코드 + 계정과목 양식으로 바꾼다 (권한이 없으면 관리자가 "권한 한 번에 적용" 때 바뀐다)
-  try { migrateBudgetSheets_(ss); } catch (e) { /* 권한 없음 */ }
+  try { migrateBudgetOnce_(ss); } catch (e) { /* 권한 없음 */ }
   const reqSh = ss.getSheetByName(BUDGET.SHEET);
   const reqRows = reqSh && reqSh.getLastRow() >= 2
     ? reqSh.getRange(2, 1, reqSh.getLastRow() - 1, BCOL.MONTH).getValues()
@@ -4539,7 +4757,7 @@ function readBudget_(ss) {
   // 계정코드가 비어 있는 예전 신청은 [예산과목]의 코드로 보여준다
   const codeOf = (cost, name, v) => String(v || '').trim()
     || (accounts.find(a => a.cost === String(cost).trim() && a.name === String(name).trim()) || {}).code || '';
-  const lists = readBudgetLists_(ss);
+  const lists = readBudgetLists_(ss, accounts);
   return {
     accounts: accounts,
     costs: lists.costs,       // 코스트센터 목록 [{code, name}]
@@ -4586,15 +4804,13 @@ function apiSaveMyWeek(payload) {
     .slice(0, INPUT.ROWS)
     .map(x => [String(x.task).trim(), parseDue_(x.due), x.imp ? INPUT.IMP_MARK : '']);
 
-  const thisRows = toRows(payload.thisWeek);
-  const nextRows = toRows(payload.nextWeek);
+  const thisRows = padRows_(toRows(payload.thisWeek));
+  const nextRows = padRows_(toRows(payload.nextWeek));
 
-  // 지우기+쓰기를 한 번에: 빈 줄까지 채워서 통째로 덮어쓴다
-  sh.getRange(INPUT.FIRST_ROW, 1, INPUT.ROWS, 3).setValues(padRows_(thisRows));
-  sh.getRange(INPUT.FIRST_ROW, 4, INPUT.ROWS, 3).setValues(padRows_(nextRows));
-  sh.getRange(INPUT.NOTE_CELL).setValue(String(payload.note || '').trim());
-  sh.getRange(INPUT.DONE_CELL).setValue(!!payload.done);
-  return memberPatch_(ctx, me.name);
+  // 지우기+쓰기를 한 번에: 빈 줄까지 채워 금주(A:C)·차주(D:F)를 통째로 덮어쓰고, 작성완료(B2)·특이사항(B3)도 한 번에
+  sh.getRange(INPUT.FIRST_ROW, 1, INPUT.ROWS, 6).setValues(thisRows.map((r, i) => r.concat(nextRows[i])));
+  sh.getRange(`${INPUT.DONE_CELL}:${INPUT.NOTE_CELL}`).setValues([[!!payload.done], [String(payload.note || '').trim()]]);
+  return memberPatch_(ctx, me.name, true);
 }
 
 /**
@@ -4614,7 +4830,7 @@ function createMyInputSheet_(ctx, me) {
     } catch (e) {
       // 잠금은 관리자가 "권한 한 번에 적용"을 누르면 다시 걸린다
     }
-    try { CacheService.getDocumentCache().remove(CK.members(ctx)); } catch (e) { /* 캐시 없음 */ }
+    cacheRemove_(CK.members(ctx));
     return sh;
   } catch (e) {
     throw new Error('입력시트를 만들 수 없습니다. 스프레드시트 편집 권한이 있는지 관리자에게 확인하세요. (관리 → 권한 한 번에 적용)');
@@ -4639,12 +4855,11 @@ function apiSavePreWeek(payload) {
     .filter(x => String(x.task || '').trim())
     .slice(0, INPUT.ROWS)
     .map(x => [String(x.task).trim(), parseDue_(x.due), x.imp ? INPUT.IMP_MARK : '']);
-  // 지우기도 같은 경로: 빈 줄로 통째로 덮어쓴다
-  sh.getRange(INPUT.FIRST_ROW, INPUT.PRE_THIS_COL, INPUT.ROWS, 3).setValues(padRows_(toRows(payload.thisWeek)));
-  sh.getRange(INPUT.FIRST_ROW, INPUT.PRE_NEXT_COL, INPUT.ROWS, 3).setValues(padRows_(toRows(payload.nextWeek)));
-  sh.getRange(INPUT.PRE_NOTE).setValue(payload.clear ? '' : String(payload.note || '').trim());
-  sh.getRange(INPUT.PRE_FLAG).setValue(payload.clear ? '' : 'Y');
-  return memberPatch_(ctx, me.name);
+  // 지우기도 같은 경로: 빈 줄로 통째로 덮어쓴다 (G:I 금주 · J:L 차주를 한 번에, 표시(H2)·특이사항(H3)도 한 번에)
+  const thisRows = padRows_(toRows(payload.thisWeek)), nextRows = padRows_(toRows(payload.nextWeek));
+  sh.getRange(INPUT.FIRST_ROW, INPUT.PRE_THIS_COL, INPUT.ROWS, 6).setValues(thisRows.map((r, i) => r.concat(nextRows[i])));
+  sh.getRange(`${INPUT.PRE_FLAG}:${INPUT.PRE_NOTE}`).setValues([[payload.clear ? '' : 'Y'], [payload.clear ? '' : String(payload.note || '').trim()]]);
+  return memberPatch_(ctx, me.name, true);
 }
 
 /** 입력 칸 수(INPUT.ROWS)만큼 빈 줄을 채운다 */
@@ -4659,28 +4874,6 @@ function parseDue_(v) {
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return s;
-}
-
-/* ---------- 팀장 코멘트 ---------- */
-
-function apiSaveComment(name, comment) {
-  const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'weekly');
-  if (!me.isLeader) throw new Error('팀장만 코멘트를 남길 수 있습니다.');
-
-  const sh = ctx.ss.getSheetByName(SHEET.REPORT);
-  const current = PropertiesService.getDocumentProperties().getProperty(PROP.REPORT_WEEK) === ctx.thisWeek.key;
-  if (!sh || !current || sh.getLastRow() < REPORT.FIRST_ROW) {
-    throw new Error('이번 주 주간보고가 아직 만들어지지 않았습니다. 잠시 후 다시 시도하세요.');
-  }
-  const names = sh.getRange(REPORT.FIRST_ROW, 1, sh.getLastRow() - REPORT.FIRST_ROW + 1, 1).getValues();
-  const idx = names.findIndex(([v]) => String(v).trim() === name);
-  if (idx < 0) throw new Error(`주간보고에서 ${name}님을 찾을 수 없습니다.`);
-
-  const text = String(comment || '').trim();
-  sh.getRange(REPORT.FIRST_ROW + idx, REPORT.COMMENT_COL).setValue(text);
-  return memberPatch_(ctx, name, text);
 }
 
 /* ---------- 팀장 강조(굵게) ---------- */

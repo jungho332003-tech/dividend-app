@@ -31,8 +31,7 @@ function startNewWeek_(targetMonday) {
     const before = getContext();
     archiveReport_(before);
 
-    setConfigValue(CFG.MONDAY, targetMonday);
-    setConfigValue(CFG.DEADLINE, '');
+    setConfigValues_({ [CFG.MONDAY]: targetMonday, [CFG.DEADLINE]: '' });
 
     const ctx = getContext();
     ctx.members.filter(m => m.write).forEach(m => carryOver_(ctx.ss, m.name, ctx));
@@ -118,7 +117,7 @@ function sendReminder_(ctx) {
       to: mailTo_(m),
       subject: `[${ctx.cfg[CFG.TEAM]}] 주간업무 작성 요청 - ${ctx.thisWeek.label}`,
       htmlBody:
-        `${m.name}님, 이번 주 주간업무 작성을 부탁드립니다.<br>` +
+        `${htmlEsc_(m.name)}님, 이번 주 주간업무 작성을 부탁드립니다.<br>` +
         `마감: <b>${fmt(ctx.deadline, 'M/dd')} (${DAY_KO[ctx.deadline.getDay()]}) ${hourKo(ctx.deadline.getHours())}</b><br><br>` +
         `<a href="${sh ? sheetUrl(ctx.ss, sh) : ctx.ss.getUrl()}">내 입력시트 열기</a><br>` +
         `작성 후 "작성완료 체크"를 눌러주세요.`,
@@ -144,7 +143,7 @@ function sendClosingMail_(ctx) {
     htmlBody:
       `${ctx.thisWeek.label} 주간업무가 취합되었습니다.<br><br>` +
       `<a href="${sheetUrl(ctx.ss, report)}">주간보고 열기</a><br><br>` +
-      (pending.length ? `⚠️ 작성완료 미체크: ${pending.join(', ')}` : '✅ 전원 작성완료'),
+      (pending.length ? `⚠️ 작성완료 미체크: ${htmlEsc_(pending.join(', '))}` : '✅ 전원 작성완료'),
   });
 }
 
@@ -164,12 +163,17 @@ function hourlyCheck() {
   const ctx = getContext();
   const props = PropertiesService.getDocumentProperties();
   const key = ctx.thisWeek.key;
+  // 새벽(1~5시)에는 아무도 안 보므로 캘린더 맞추기·캐시 채우기를 쉰다 (6시에 다시 채워 아침 첫 접속은 빠르다)
+  const night = now.getHours() >= 1 && now.getHours() <= 5;
+  if (now.getHours() === 3) { try { dailyCleanup_(now); } catch (e) { /* 다음 날 다시 */ } }
 
-  // 캘린더에 직접 넣은 휴가 일정 → [휴가] (보고서 새로고침 전에)
-  syncLeavesFromCalendar_(ctx);
+  // 캘린더에 직접 넣은 휴가·인사현황 일정 → 시트 (보고서 새로고침 전에)
+  if (!night) syncAllCalendars_(ctx);
+  // 여기부터는 입력시트·인사현황을 고치지 않으므로, 보고서·알림·캐시 채우기가 한 번 읽은 것을 같이 쓴다
+  READ_MEMO = { input: {}, hr: null, hrRows: null };
 
   const day = now.getDay();
-  if (day >= 1 && day <= 5 && now.getHours() >= 8 && now.getHours() <= 20) refreshReportIfChanged_();
+  if (day >= 1 && day <= 5 && now.getHours() >= 8 && now.getHours() <= 20) refreshReportIfChanged_(ctx);
 
   const remindHours = Number(ctx.cfg[CFG.REMIND_HOURS]) || 3;
   const remindAt = new Date(ctx.deadline.getTime() - remindHours * 3600 * 1000);
@@ -179,15 +183,35 @@ function hourlyCheck() {
   }
 
   if (now >= ctx.deadline && props.getProperty(PROP.CLOSED) !== key) {
-    refreshReportIfChanged_();
+    refreshReportIfChanged_(ctx);
     sendClosingMail_(ctx);
     props.setProperty(PROP.CLOSED, key);
   }
 
-  try { syncTeamHr_(ctx); } catch (e) { /* 팀 캘린더 권한이 없으면 건너뛴다 */ }
-  try { syncRecruitHr_(ctx); } catch (e) { /* 채용 캘린더 권한이 없으면 건너뛴다 */ }
   hrMailCheck_(ctx, now); // 채용 담당자: 입사 70일 수습평가·인터뷰 전날 안내 메일
-  warmCaches_(ctx); // 다음 접속이 빠르도록 화면 데이터를 미리 캐시
+  if (!night) warmCaches_(ctx); // 다음 접속이 빠르도록 화면 데이터를 미리 캐시
+  READ_MEMO = null;
+}
+
+/**
+ * 하루 한 번 (새벽 3시): 문서 속성이 계속 늘지 않게 정리한다
+ *  - 120일 지난 채용 안내 메일 발송 기록 (그 뒤로는 다시 보낼 일이 없다)
+ *  - 예전 형식 알림 설정(mailOff:) → 새 형식(mailPref:)으로 옮긴다
+ */
+function dailyCleanup_(now) {
+  const props = PropertiesService.getDocumentProperties();
+  const all = props.getProperties();
+  const old = ymd(addDays(now, -120));
+  Object.keys(all).forEach(k => {
+    if (k.indexOf('HRMAIL:') === 0) {
+      if (String(all[k]) < old) props.deleteProperty(k);
+    } else if (k.indexOf(MAIL_OFF_PREFIX) === 0) {
+      const e = k.slice(MAIL_OFF_PREFIX.length);
+      if (!all[MAIL_PREF_PREFIX + e]) props.setProperty(MAIL_PREF_PREFIX + e, JSON.stringify(parseMailPref_('', all[k])));
+      props.deleteProperty(k);
+    }
+  });
+  MAIL_PREF_CACHE = null;
 }
 
 // onBudgetEdit: 예전 버전(결재 기능)에서 만든 트리거도 정리한다
