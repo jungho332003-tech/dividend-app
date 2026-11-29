@@ -11,8 +11,9 @@ const SHEET = {
   PEOPLE: '대상자',
   LOGS: '응대기록',
   EVENTS: '일정',
+  HISTORY: '변경이력',
 };
-const YEAR_SHEETS = [SHEET.PEOPLE, SHEET.LOGS, SHEET.EVENTS];
+const YEAR_SHEETS = [SHEET.PEOPLE, SHEET.LOGS, SHEET.EVENTS, SHEET.HISTORY];
 
 // [설정] 시트의 항목명 (A열) — 값은 B열
 const CFG = {

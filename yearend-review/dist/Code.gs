@@ -20,8 +20,9 @@ const SHEET = {
   PEOPLE: '대상자',
   LOGS: '응대기록',
   EVENTS: '일정',
+  HISTORY: '변경이력',
 };
-const YEAR_SHEETS = [SHEET.PEOPLE, SHEET.LOGS, SHEET.EVENTS];
+const YEAR_SHEETS = [SHEET.PEOPLE, SHEET.LOGS, SHEET.EVENTS, SHEET.HISTORY];
 
 // [설정] 시트의 항목명 (A열) — 값은 B열
 const CFG = {
@@ -443,7 +444,7 @@ function applyProtections_(ctx) {
     const sh = ss.getSheetByName(name);
     if (sh) protectSheet_(sh, leaders.concat(admins));
   });
-  [NOTICE.SHEET, NOTICE.COMMENTS, FILES.SHEET].forEach(name => {
+  [NOTICE.SHEET, NOTICE.COMMENTS, NOTICE.READS, FILES.SHEET].forEach(name => {
     const sh = ss.getSheetByName(name);
     if (sh) warnOnlyProtect_(sh);
   });
@@ -453,7 +454,7 @@ function applyProtections_(ctx) {
   ss.getSheets().forEach(sh => {
     const n = sh.getName();
     if (closed.test(n)) protectSheet_(sh, leaders.concat(admins));
-    else if (new RegExp(`^(${SHEET.PEOPLE}|${SHEET.LOGS})(_\\d{4})?$`).test(n)) warnOnlyProtect_(sh);
+    else if (new RegExp(`^(${SHEET.PEOPLE}|${SHEET.LOGS}|${SHEET.HISTORY})(_\\d{4})?$`).test(n)) warnOnlyProtect_(sh);
     else if (new RegExp(`^${SHEET.EVENTS}_\\d{4}$`).test(n)) protectSheet_(sh, leaders.concat(admins));
   });
 }
@@ -629,18 +630,70 @@ function readPeople_(ss) {
     .filter(p => p.name || p.empNo);
 }
 
+const logDate_ = v => v instanceof Date ? fmt(v, 'yyyy-MM-dd HH:mm') : String(v);
+
 function readLogs_(ss) {
-  return dataRows_(yearSheet_(ss, SHEET.LOGS), 6)
-    .filter(r => String(r[5]).trim())
-    .map(r => ({
-      date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]),
+  return dataRows_(yearSheet_(ss, SHEET.LOGS), 7)
+    .map((r, i) => ({ r: r, row: i + 2 }))
+    .filter(x => String(x.r[5]).trim())
+    .map(({ r, row }) => ({
+      row: row,
+      date: logDate_(r[0]),
       empNo: cellText_(r[1]),
       name: String(r[2]),
       author: String(r[3]),
       kind: String(r[4]),
       body: String(r[5]),
+      edited: String(r[6] || ''),
     }))
     .reverse();
+}
+
+/**
+ * 응대기록 한 줄 찾기: ref = { row, date, author, body } (화면이 보던 기록).
+ * 그 행이 같은 기록이면 바로, 아니면(행이 밀림) 같은 일시·작성자·내용인 줄을 찾는다.
+ */
+function findLogRow_(sh, ref) {
+  const same = r => logDate_(r[0]) === String(ref.date) && String(r[3]) === String(ref.author) && String(r[5]) === String(ref.body);
+  const at = Number(ref.row) || 0;
+  if (at >= 2 && at <= sh.getLastRow() && same(sh.getRange(at, 1, 1, 6).getValues()[0])) return at;
+  const i = dataRows_(sh, 6).findIndex(same);
+  return i < 0 ? -1 : i + 2;
+}
+
+/** 응대기록 고치기·지우기 공통: 작성자 본인 또는 총괄·관리자 */
+function changeLog_(ref, fn) {
+  begin_();
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  requireOpen_(ctx, me);
+  requireMenu_(me, 'review');
+  const mine = String(ref.author) === (me.name || me.email);
+  if (!mine && !me.isLeader && !me.isAdmin) throw new Error('응대기록은 쓴 사람이나 총괄·관리자만 고칠 수 있습니다.');
+  withLock_(() => {
+    const sh = yearSheet_(ctx.ss, SHEET.LOGS);
+    const row = sh ? findLogRow_(sh, ref) : -1;
+    if (row < 0) throw new Error('응대기록을 찾을 수 없습니다. 새로고침해 주세요.');
+    fn(sh, row, me);
+  });
+  return refreshPart_('logs');
+}
+
+function apiEditLog(ref, kind, body) {
+  const text = String(body || '').trim();
+  if (!text) throw new Error('응대 내용을 입력해 주세요.');
+  const k = LOG_KINDS.indexOf(kind) >= 0 ? kind : '기타';
+  return changeLog_(ref || {}, (sh, row, me) => {
+    ensureHeader_(sh, 7, '수정');
+    sh.getRange(row, 5, 1, 3).setValues([[k, text, `${fmt(new Date(), 'yyyy-MM-dd HH:mm')} ${me.name || me.email} 수정`]]);
+  });
+}
+
+function apiDeleteLog(ref) {
+  return changeLog_(ref || {}, (sh, row) => {
+    keepOneRow_(sh, 1);
+    sh.deleteRow(row);
+  });
 }
 
 /**
@@ -705,6 +758,52 @@ function cellValue_(col, now, value) {
   if (col.loose && value && boolOf_(col, now) && typeof now !== 'boolean') return now;
   if (col.t === 'bool') return typeof now === 'boolean' ? !!value : (value ? 'O' : '');
   return String(value == null ? '' : value).trim();
+}
+
+/* ---------- 변경 이력 ----------
+ * [변경이력_2026]  일시 | 사원번호 | 성명 | 칸 | 이전 값 | 새 값 | 수정자
+ * 대상자 저장·일괄 변경·삭제·업로드 때 남긴다. 문서 잠금 안에서 부른다 (맨 아래에 이어 쓰므로).
+ */
+function historySheet_(ss) {
+  let sh = yearSheet_(ss, SHEET.HISTORY);
+  if (!sh) {
+    sh = ss.insertSheet(`${SHEET.HISTORY}_${viewYear_()}`);
+    const header = ['일시', '사원번호', '성명', '칸', '이전 값', '새 값', '수정자'];
+    sh.getRange(1, 1, 1, header.length).setValues([header]);
+    styleHeader_(sh.getRange(1, 1, 1, header.length));
+    sh.getRange('A2:A').setNumberFormat('yyyy-mm-dd hh:mm');
+    sh.getRange('B2:B').setNumberFormat('@');
+    [130, 90, 80, 160, 220, 220, 80].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setFrozenRows(1);
+    try { sh.protect().setDescription(`${sh.getName()} 보호`).setWarningOnly(true); } catch (e) { /* 보호는 권한 적용 때 다시 건다 */ }
+  }
+  return sh;
+}
+
+/** 이력에 보일 값: 체크는 체크/빈 칸, 글은 그대로 */
+const histVal_ = (col, v) => col && col.t === 'bool' ? (boolOf_(col, v) ? '체크' : '') : cellText_(v);
+
+/** rows: [[일시, 사원번호, 성명, 칸, 이전 값, 새 값, 수정자], …] */
+function writeHistory_(ss, rows) {
+  if (!rows.length) return;
+  const sh = historySheet_(ss);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 7).setValues(rows);
+}
+
+/** 대상자 한 명의 변경 이력 (최근 것부터 100건) */
+function apiPersonHistory(id) {
+  begin_();
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'review');
+  id = String(id);
+  const p = cached_(CK.people, () => readPeople_(ctx.ss)).find(x => x.id === id);
+  if (!p || !canSee_(me, p)) throw new Error('열람 범위 밖의 대상자입니다.');
+  const key = p.empNo || p.id;
+  return dataRows_(yearSheet_(ctx.ss, SHEET.HISTORY), 7)
+    .filter(r => cellText_(r[1]) === key)
+    .map(r => ({ date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]), field: String(r[3]), from: String(r[4]), to: String(r[5]), who: String(r[6]) }))
+    .reverse().slice(0, 100);
 }
 
 /* ---------- 수정 중 잠금 ----------
@@ -792,11 +891,16 @@ function apiSavePerson(id, patch, base) {
     }
     // 바뀐 칸만 쓴다 (수식이 있는 다른 칸은 건드리지 않는다). 쓰기만 이어서 하면 Apps Script가 한 번에 보낸다
     const now = new Date();
+    const hist = [];
     keys.forEach(k => {
-      const v = cellValue_(COLS.find(c => c.k === k), values[map[k] - 1], patch[k]);
+      const col = COLS.find(c => c.k === k);
+      const v = cellValue_(col, values[map[k] - 1], patch[k]);
+      const from = histVal_(col, values[map[k] - 1]), to = histVal_(col, v);
+      if (from !== to) hist.push([now, cur.empNo || cur.id, cur.name, col.l, from, to, me.name || me.email]);
       sh.getRange(row, map[k]).setValue(v);
       values[map[k] - 1] = v;
     });
+    writeHistory_(ctx.ss, hist);
     if (map.updated) { sh.getRange(row, map.updated).setValue(now); values[map.updated - 1] = now; }
     if (map.editor) { sh.getRange(row, map.editor).setValue(me.name || me.email); values[map.editor - 1] = me.name || me.email; }
 
@@ -848,6 +952,8 @@ function apiDeletePerson(id) {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const row = findPersonRow_(sh, colMap_(sh), String(id));
     if (row < 0) throw new Error('대상자를 찾을 수 없습니다.');
+    const map = colMap_(sh), v = sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0];
+    writeHistory_(ctx.ss, [[new Date(), String(id), map.name ? cellText_(v[map.name - 1]) : '', '대상자 삭제', '', '삭제', me.name || me.email]]);
     keepOneRow_(sh, 1);
     sh.deleteRow(row);
   } finally {
@@ -893,6 +999,8 @@ function apiDeletePeople(ids) {
       if (want[id]) rows.push(i + 2);
     });
     if (!rows.length) throw new Error('대상자를 찾을 수 없습니다. 새로고침해 주세요.');
+    const now = new Date();
+    writeHistory_(ctx.ss, rows.map(r => { const v = all[r - 1]; return [now, (map.empNo ? cellText_(v[map.empNo - 1]) : '') || 'r' + r, map.name ? cellText_(v[map.name - 1]) : '', '대상자 삭제', '', '삭제', me.name || me.email]; }));
     keepOneRow_(sh, rows.length);
     // 아래쪽 묶음부터 지워야 위쪽 행 번호가 밀리지 않는다
     for (let k = rows.length - 1; k >= 0;) {
@@ -932,22 +1040,28 @@ function apiImportPeople(rows) {
     const byEmp = {};
     data.forEach((r, i) => { const e = map.empNo ? cellText_(r[map.empNo - 1]) : ''; if (e) byEmp[e] = i; });
     const now = new Date();
+    const hist = [];
 
     (rows || []).forEach(src => {
       if (!String(src.name || '').trim()) return;
       const emp = String(src.empNo || '').trim();
       let r;
-      if (emp && byEmp[emp] !== undefined) { r = data[byEmp[emp]]; updated++; }
+      const isNew = !(emp && byEmp[emp] !== undefined);
+      if (!isNew) { r = data[byEmp[emp]]; updated++; }
       else { r = new Array(width).fill(''); data.push(r); if (emp) byEmp[emp] = data.length - 1; added++; }
+      let changed = 0;
       COLS.forEach(c => {
         if (!(c.k in src) || !map[c.k]) return;
         const old = r[map[c.k] - 1];
         r[map[c.k] - 1] = c.t === 'bool' ? cellValue_(c, old, boolOf_(c, src[c.k])) : String(src[c.k] == null ? '' : src[c.k]).trim();
+        if (histVal_(c, old) !== histVal_(c, r[map[c.k] - 1])) changed++;
       });
+      if (isNew || changed) hist.push([now, emp, String(src.name).trim(), '업로드', '', isNew ? '추가' : `${changed}칸 갱신`, me.name || me.email]);
       if (map.updated) r[map.updated - 1] = now;
       if (map.editor) r[map.editor - 1] = me.name || me.email;
     });
     if (data.length) sh.getRange(2, 1, data.length, width).setValues(data);
+    writeHistory_(ctx.ss, hist);
   } finally {
     lock.releaseLock();
   }
@@ -955,21 +1069,23 @@ function apiImportPeople(rows) {
 }
 
 /**
- * 총괄·관리자: 명단에서 체크한 대상자들의 담당자·2차검토 담당자를 한 번에 지정
- * patch: { owner?, owner2? }  — 넣은 칸만 바꾸고, '' 이면 비운다
+ * 총괄·관리자: 명단에서 체크한 대상자들을 한 번에 바꾼다
+ * patch: { owner?, owner2?, <체크 칸 키>: true/false … } — 넣은 칸만 바꾸고, 담당자는 '' 이면 비운다
  */
-function apiAssignPeople(ids, patch) {
+function apiBulkUpdate(ids, patch) {
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireOpen_(ctx, me);
   requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('담당자 일괄 지정은 총괄 또는 관리자만 할 수 있습니다.');
-  const keys = ['owner', 'owner2'].filter(k => patch && k in patch);
+  if (!me.isLeader && !me.isAdmin) throw new Error('일괄 변경은 총괄 또는 관리자만 할 수 있습니다.');
+  patch = patch || {};
+  const keys = Object.keys(patch).filter(k => k === 'owner' || k === 'owner2' || COLS.some(c => c.k === k && c.t === 'bool'));
   const want = {};
   (ids || []).forEach(id => { want[String(id)] = true; });
-  if (!keys.length || !Object.keys(want).length) throw new Error('대상자와 지정할 담당자를 골라 주세요.');
+  if (!keys.length || !Object.keys(want).length) throw new Error('대상자와 바꿀 내용을 골라 주세요.');
   const names = ctx.members.map(m => m.name);
   keys.forEach(k => {
+    if (k !== 'owner' && k !== 'owner2') { patch[k] = !!patch[k]; return; }
     patch[k] = String(patch[k] || '').trim();
     if (patch[k] && names.indexOf(patch[k]) < 0) throw new Error(`[담당자] 시트에 없는 이름입니다: ${patch[k]}`);
   });
@@ -988,21 +1104,28 @@ function apiAssignPeople(ids, patch) {
     const write = keys.concat(['updated', 'editor'].filter(k => map[k]));
     const cols = {};
     write.forEach(k => { cols[k] = rows.map(r => [r[map[k] - 1] == null ? '' : r[map[k] - 1]]); });
-    const now = new Date();
+    const now = new Date(), who = me.name || me.email, hist = [];
     rows.forEach((r, i) => {
       const id = (map.empNo ? cellText_(r[map.empNo - 1]) : '') || 'r' + (i + 2);
       if (!want[id]) return;
       count++;
-      keys.forEach(k => { cols[k][i][0] = patch[k]; });
+      const name = map.name ? cellText_(r[map.name - 1]) : '';
+      keys.forEach(k => {
+        const col = COLS.find(c => c.k === k), old = cols[k][i][0];
+        const v = col.t === 'bool' ? cellValue_(col, old, patch[k]) : patch[k];
+        if (histVal_(col, old) !== histVal_(col, v)) hist.push([now, id, name, col.l, histVal_(col, old), histVal_(col, v), who]);
+        cols[k][i][0] = v;
+      });
       if (cols.updated) cols.updated[i][0] = now;
-      if (cols.editor) cols.editor[i][0] = me.name || me.email;
+      if (cols.editor) cols.editor[i][0] = who;
     });
     if (!count) throw new Error('대상자를 찾을 수 없습니다. 새로고침해 주세요.');
     write.forEach(k => sh.getRange(2, map[k], rows.length, 1).setValues(cols[k]));
+    writeHistory_(ctx.ss, hist);
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { assigned: count });
+  return Object.assign(refreshPart_('people'), { updatedCount: count });
 }
 
 /** 응대기록 추가: 누구든 응대한 사람이 남긴다 */
@@ -1026,7 +1149,9 @@ function apiAddLog(id, kind, body, row) {
   const entry = { date: fmt(now, 'yyyy-MM-dd HH:mm'), empNo: p.empNo, name: p.name, author: me.name || me.email, kind: k, body: text };
   // 기록과 캐시 갱신을 한 번에: 시트 전체를 다시 읽지 않고 캐시 맨 앞에 넣는다 (동시에 남긴 기록이 빠지지 않게 잠금 안에서)
   withLock_(() => {
-    yearSheet_(ctx.ss, SHEET.LOGS).appendRow([now, p.empNo, p.name, me.name || me.email, k, text]);
+    const lg = yearSheet_(ctx.ss, SHEET.LOGS);
+    lg.appendRow([now, p.empNo, p.name, me.name || me.email, k, text]);
+    entry.row = lg.getLastRow();
     patchDelta_(CK.logs, d => { d.add = [entry].concat(d.add || []); });
   });
   return { logAdded: entry };
@@ -1118,6 +1243,71 @@ function apiTemplateLink(withPeople) {
     sheetUrl: ss.getUrl(),
     fileName: `연말정산_대상자_${withPeople ? '명단' : '양식'}_${stamp}.xlsx`,
     count: count,
+  };
+}
+
+/* ---------- 현황 엑셀 (총괄·관리자, 보고용) ---------- */
+
+/** 화면의 검토 상태와 같은 규칙 */
+function statusOf_(p) {
+  if (String(p.missing || '').trim()) return '미비서류';
+  if (!(p.arrived || p.ehr)) return '서류 미도착';
+  if (!p.verified) return '1차 검토중';
+  if (!p.review2) return '2차 검토 대기';
+  return '검토완료';
+}
+
+/** 내 드라이브의 「연말정산 현황」 시트를 최신으로 채워 엑셀로 내려받는 주소를 준다 (다음부터는 같은 파일을 다시 쓴다) */
+function apiExportStatus() {
+  begin_();
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'review');
+  if (!me.isLeader && !me.isAdmin) throw new Error('현황 내려받기는 총괄 또는 관리자만 할 수 있습니다.');
+  const people = cached_(CK.people, () => readPeople_(ctx.ss)).filter(p => canSee_(me, p));
+
+  let ss = null;
+  const id = userProp_('EXPORT_ID');
+  if (id) {
+    try { if (!DriveApp.getFileById(id).isTrashed()) ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; /* 지워졌으면 새로 만든다 */ }
+  }
+  if (!ss) { ss = SpreadsheetApp.create('연말정산 현황'); setUserProp_('EXPORT_ID', ss.getId()); }
+
+  const STATES = ['서류 미도착', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'];
+  const header = COLS.map(c => c.l).concat('검토 상태', '최종수정', '수정자');
+  const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]).concat(statusOf_(p), p.updated, p.editor));
+  const sh = ss.getSheetByName('현황') || ss.getSheets()[0].setName('현황');
+  sh.clear();
+  sh.getRange(1, 1, 1, header.length).setValues([header]).setBackground('#efefef').setFontWeight('bold').setWrap(true);
+  if (rows.length) sh.getRange(2, COLS.findIndex(c => c.k === 'empNo') + 1, rows.length, 1).setNumberFormat('@');
+  if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);
+  sh.setFrozenRows(1);
+
+  // 담당자별 요약
+  const by = {};
+  people.forEach(p => {
+    const o = p.owner || '(미배정)';
+    const x = by[o] = by[o] || { n: 0 };
+    x.n++; x[statusOf_(p)] = (x[statusOf_(p)] || 0) + 1;
+  });
+  const sum = Object.keys(by).sort((a, b) => (a === '(미배정)') - (b === '(미배정)') || a.localeCompare(b)).map(o => {
+    const x = by[o];
+    return [o, x.n].concat(STATES.map(t => x[t] || 0), x.n ? Math.round((x['검토완료'] || 0) / x.n * 100) + '%' : '0%');
+  });
+  const total = ['합계', people.length].concat(STATES.map(t => people.filter(p => statusOf_(p) === t).length), people.length ? Math.round(people.filter(p => statusOf_(p) === '검토완료').length / people.length * 100) + '%' : '0%');
+  const sumSh = ss.getSheetByName('담당자별') || ss.insertSheet('담당자별');
+  sumSh.clear();
+  const sumHead = ['담당자', '대상'].concat(STATES, '완료율');
+  sumSh.getRange(1, 1, 1, sumHead.length).setValues([sumHead]).setBackground('#efefef').setFontWeight('bold');
+  sumSh.getRange(2, 1, sum.length + 1, sumHead.length).setValues(sum.concat([total]));
+  sumSh.getRange(sum.length + 2, 1, 1, sumHead.length).setFontWeight('bold');
+  ss.setActiveSheet(sh);
+  SpreadsheetApp.flush();
+  return {
+    url: `https://docs.google.com/spreadsheets/d/${ss.getId()}/export?format=xlsx`,
+    sheetUrl: ss.getUrl(),
+    fileName: `연말정산_현황_${viewYear_()}_${fmt(new Date(), 'yyyyMMdd')}.xlsx`,
+    count: rows.length,
   };
 }
 
@@ -1236,6 +1426,7 @@ function apiDeleteEvent(id) {
  *
  * [공지]     번호 | 작성일시 | 작성자 | 분류 | 중요도 | 제목 | 내용 | 게시시작 | 게시종료 | 고정(Y) | 삭제(Y) | 첨부 | 수정일시
  * [공지댓글] 번호 | 작성일시 | 작성자 | 내용
+ * [공지확인] 공지번호 | 이름 | 이메일 | 확인일시   (처음 열어 본 사람. 총괄·관리자가 확인 현황을 본다)
  *
  * 공지·응대지침은 총괄·관리자만, 자료·질문은 누구나 올린다. 읽음 표시는 사람별로 저장(사용자 속성).
  */
@@ -1243,6 +1434,7 @@ function apiDeleteEvent(id) {
 const NOTICE = {
   SHEET: '공지',
   COMMENTS: '공지댓글',
+  READS: '공지확인',
   CATEGORIES: ['공지', '응대지침', '자료', '질문'],
   LEADER_ONLY: ['공지', '응대지침'],
   LEVELS: ['긴급', '중요', '일반'],
@@ -1273,6 +1465,20 @@ function setupNoticeSheets_(ss) {
     [50, 130, 80, 480].forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.setFrozenRows(1);
   }
+  readsSheet_(ss);
+}
+
+function readsSheet_(ss) {
+  let sh = ss.getSheetByName(NOTICE.READS);
+  if (!sh) {
+    sh = ss.insertSheet(NOTICE.READS);
+    sh.getRange(1, 1, 1, 4).setValues([['공지번호', '이름', '이메일', '확인일시']]);
+    styleHeader_(sh.getRange(1, 1, 1, 4));
+    sh.getRange('D2:D').setNumberFormat('yyyy-mm-dd hh:mm');
+    [70, 90, 220, 130].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setFrozenRows(1);
+  }
+  return sh;
 }
 
 /** 고정 → 중요도 → 최신순 */
@@ -1293,6 +1499,11 @@ function readNotices_(ss) {
   }
 
   const dt = v => v instanceof Date ? fmt(v, 'yyyy-MM-dd HH:mm') : String(v || '');
+  const readers = {};
+  dataRows_(ss.getSheetByName(NOTICE.READS), 4).forEach(r => {
+    const id = String(r[0]);
+    if (id) (readers[id] = readers[id] || []).push({ name: String(r[1]), email: String(r[2]).toLowerCase(), date: dt(r[3]) });
+  });
   // 보고 있는 연도의 글 + 연도가 비어 있는 글(예전 글·공통)
   const year = viewYear_();
   return dataRows_(sh, NCOL.YEAR)
@@ -1312,6 +1523,7 @@ function readNotices_(ss) {
       files: filesFromCell_(r[NCOL.FILES - 1]),
       updated: dt(r[NCOL.UPDATED - 1]) || dt(r[1]),
       comments: comments[String(r[0])] || [],
+      readers: readers[String(r[0])] || [],
     }))
     .sort((a, b) => (b.pinned - a.pinned) || (NOTICE.LEVELS.indexOf(a.level) - NOTICE.LEVELS.indexOf(b.level)) || b.date.localeCompare(a.date));
 }
@@ -1404,6 +1616,20 @@ function getReads_() {
   }
 }
 
+/** 처음 열어 본 사람을 [공지확인]에 남긴다 (이미 있으면 그대로) */
+function recordRead_(id, me) {
+  if (!me.email) return;
+  id = String(id);
+  withLock_(() => {
+    const ss = book_();
+    const n = cached_(CK.notices, () => readNotices_(ss)).find(x => x.id === id);
+    if (!n || n.author === (me.name || me.email) || n.readers.some(r => r.email === me.email)) return; // 쓴 사람은 세지 않는다
+    const now = new Date();
+    readsSheet_(ss).appendRow([id, me.name || me.email, me.email, now]);
+    patchCache_(CK.notices, list => { const x = list.find(y => y.id === id); if (x) x.readers.push({ name: me.name || me.email, email: me.email, date: fmt(now, 'yyyy-MM-dd HH:mm') }); });
+  });
+}
+
 function markRead_(id) {
   const list = getReads_().filter(x => x !== String(id));
   list.push(String(id));
@@ -1412,6 +1638,8 @@ function markRead_(id) {
 }
 
 function apiMarkRead(id) {
+  begin_();
+  recordRead_(id, currentMember_(getContext().members));
   return { reads: markRead_(id) };
 }
 
@@ -2443,6 +2671,8 @@ function forMe_(part, value, me) {
     if (part === 'logs') return list.filter(l => seen.has(String(l.empNo)));
     return list.filter(f => f.area !== 'person' || seen.has(String(f.ref)));
   }
+  // 공지 확인 현황은 이름·일시만 보낸다 (이메일은 서버에서만 쓴다)
+  if (part === 'notices') return value.map(n => Object.assign({}, n, { readers: (n.readers || []).map(r => ({ name: r.name, date: r.date })) }));
   return value;
 }
 
@@ -2545,7 +2775,7 @@ function apiBootstrap() {
     fileAreas: FILES.AREAS,
     people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss)), me) : [],
     logs: can('review') ? forMe_('logs', cached_(CK.logs, () => readLogs_(ss)), me) : [],
-    notices: can('notice') || can('dash') ? cached_(CK.notices, () => readNotices_(ss)) : [],
+    notices: can('notice') || can('dash') ? forMe_('notices', cached_(CK.notices, () => readNotices_(ss)), me) : [],
     reads: getReads_(),
     rules: can('rules') ? cached_(CK.rules, () => readRules_(ss)) : [],
     files: can('files') || can('review') ? forMe_('files', cached_(CK.files, () => readFiles_(ss)), me) : [],

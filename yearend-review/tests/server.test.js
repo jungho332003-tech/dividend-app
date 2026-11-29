@@ -7,7 +7,7 @@ const throwsMsg = (fn, re) => { let err; try { fn(); } catch (e) { err = e; } as
 
 // 서버는 대상자 목록을 압축해서 보낸다 ({ k, r }). 화면(unpackPeople)처럼 풀어서 비교한다
 function withDefaults(api) {
-  ['apiBootstrap', 'apiImportPeople', 'apiAddPerson', 'apiDeletePerson', 'apiDeletePeople', 'apiSetYear', 'apiAssignPeople', 'apiPoll'].forEach(name => {
+  ['apiBootstrap', 'apiImportPeople', 'apiAddPerson', 'apiDeletePerson', 'apiDeletePeople', 'apiSetYear', 'apiBulkUpdate', 'apiPoll'].forEach(name => {
     const fn = api[name];
     if (!fn) return;
     api[name] = (...args) => { const r = fn(...args); if (r && r.people && !Array.isArray(r.people)) r.people = api.decodePeople_(r.people); return r; };
@@ -112,23 +112,23 @@ function withDefaults(api) {
     assert.strictEqual(api.apiSavePerson('1001', { retired: false }).personPatch.retired, false);
   });
   ok('담당자 일괄 지정: 총괄·관리자만, 고른 칸만 바뀜', () => {
-    as('kim@x.com'); throwsMsg(() => api.apiAssignPeople(['1001'], { owner: '이수민' }), /총괄 또는 관리자/);
+    as('kim@x.com'); throwsMsg(() => api.apiBulkUpdate(['1001'], { owner: '이수민' }), /총괄 또는 관리자/);
     as('lead@x.com');
-    throwsMsg(() => api.apiAssignPeople(['1001'], { owner: '없는사람' }), /없는 이름/);
-    throwsMsg(() => api.apiAssignPeople(['1001'], {}), /골라 주세요/);
+    throwsMsg(() => api.apiBulkUpdate(['1001'], { owner: '없는사람' }), /없는 이름/);
+    throwsMsg(() => api.apiBulkUpdate(['1001'], {}), /골라 주세요/);
     const before = api.apiBootstrap().people;
     const o2 = before.find(p => p.empNo === '1001').owner2;
-    const r = api.apiAssignPeople(['1001', '1003'], { owner: '이수민' });
-    assert.strictEqual(r.assigned, 2);
+    const r = api.apiBulkUpdate(['1001', '1003'], { owner: '이수민' });
+    assert.strictEqual(r.updatedCount, 2);
     const a = r.people.find(p => p.empNo === '1001'), c = r.people.find(p => p.empNo === '1003');
     assert.strictEqual(a.owner, '이수민'); assert.strictEqual(c.owner, '이수민');
     assert.strictEqual(a.owner2, o2, '2차검토 담당자는 그대로'); assert.strictEqual(a.editor, '정해린');
     const other = r.people.find(p => p.empNo !== '1001' && p.empNo !== '1003');
     assert.strictEqual(other.owner, before.find(p => p.empNo === other.empNo).owner, '안 고른 사람은 그대로');
-    api.apiAssignPeople(['1003'], { owner: '김도현', owner2: '' });
+    api.apiBulkUpdate(['1003'], { owner: '김도현', owner2: '' });
     const c2 = api.apiBootstrap().people.find(p => p.empNo === '1003');
     assert.strictEqual(c2.owner, '김도현'); assert.strictEqual(c2.owner2 || '', '');
-    api.apiAssignPeople(['1001'], { owner: '김도현' });
+    api.apiBulkUpdate(['1001'], { owner: '김도현' });
   });
   ok('add/delete person', () => {
     as('kim@x.com'); throwsMsg(() => api.apiAddPerson({ name: 'x' }), /총괄 또는 관리자/);
@@ -344,7 +344,7 @@ function withDefaults(api) {
     as('lead@x.com'); // 총괄은 마감된 연도도 고칠 수 있다 (마감·풀기는 관리자만)
     throwsMsg(() => api.apiCloseYear(y, false), /관리자만/);
     assert.strictEqual(api.apiSavePerson('1001', { note1: '총괄 수정' }).personPatch.note1, '총괄 수정');
-    assert.strictEqual(api.apiAssignPeople(['1001'], { owner: '김도현' }).assigned, 1);
+    assert.strictEqual(api.apiBulkUpdate(['1001'], { owner: '김도현' }).updatedCount, 1);
     api.apiSaveEvent({ title: '마감 후 일정', start: '2027-01-02', kind: '일정' });
     as('owner@x.com');
     assert.strictEqual(api.apiSavePerson('1001', { note1: '관리자 수정' }).personPatch.note1, '관리자 수정');
@@ -633,6 +633,103 @@ function withDefaults(api) {
     api.apiImportPeople([{ empNo: '6000', name: '마지막' }]);
     shY.maxRows = shY.getLastRow();
     assert.strictEqual(api.apiDeletePerson('6000').people.length, 0);
+  });
+}
+
+/* ---------- 6. 변경 이력 · 응대기록 수정/삭제 · 공지 확인 현황 · 일괄 체크 · 현황 엑셀 ---------- */
+{
+  const { api, ss, state, books } = makeEnv();
+  withDefaults(api);
+  const as = u => { state.user = u; };
+  as('owner@x.com');
+  api.initialize();
+  const mem = ss.getSheetByName('담당자');
+  mem.getRange(2, 1, 3, 6).setValues([[1, '정해린', 'lead@x.com', '총괄', 'N', ''], [2, '김도현', 'kim@x.com', '응대담당', 'N', ''], [3, '이수민', 'lee@x.com', '응대담당', 'N', '']]);
+  as('lead@x.com');
+  api.apiImportPeople([{ empNo: '8001', name: '이력시험', owner: '김도현' }, { empNo: '8002', name: '두번째', owner: '이수민' }, { empNo: '8003', name: '세번째', owner: '김도현' }]);
+
+  ok('변경 이력: 저장·일괄·업로드·삭제를 남기고, 열람 범위 안에서만 본다', () => {
+    as('kim@x.com');
+    api.apiSavePerson('8001', { note1: '첫 메모', arrived: true }, { __name: '이력시험', note1: '', arrived: false });
+    api.apiSavePerson('8001', { note1: '고친 메모' }, { __name: '이력시험', note1: '첫 메모' });
+    let h = api.apiPersonHistory('8001');
+    assert.strictEqual(h[0].field, '특이사항'); assert.strictEqual(h[0].from, '첫 메모'); assert.strictEqual(h[0].to, '고친 메모'); assert.strictEqual(h[0].who, '김도현');
+    assert(h.some(x => x.field === '서류 도착여부' && x.to === '체크'));
+    assert(h.some(x => x.field === '업로드' && x.to === '추가'), '처음 업로드도 남음');
+    as('lead@x.com');
+    api.apiBulkUpdate(['8001', '8002'], { owner2: '이수민', verified: true });
+    api.apiImportPeople([{ empNo: '8001', name: '이력시험', dept: '총무팀' }]);
+    as('kim@x.com');
+    h = api.apiPersonHistory('8001');
+    assert(h.some(x => x.field === '2차검토 담당자' && x.to === '이수민' && x.who === '정해린'));
+    assert(h.some(x => x.field === '서류확인 및 검증' && x.to === '체크'));
+    assert(h.some(x => x.field === '업로드' && x.to === '1칸 갱신'));
+    as('lee@x.com'); // 이수민: 8002 담당. 8001은 남의 담당이지만 2차검토 담당이 되었으므로 보임
+    assert(api.apiPersonHistory('8001').length > 0);
+    as('lead@x.com');
+    api.apiDeletePeople(['8003']);
+    const hs = ss.getSheets().find(x => /^변경이력_\d{4}$/.test(x.getName()));
+    assert(hs.d.some(r => r[1] === '8003' && r[3] === '대상자 삭제'));
+  });
+
+  ok('일괄 체크: 체크 칸을 한 번에 켜고 끄며, 체크박스 칸은 체크박스로', () => {
+    as('kim@x.com'); throwsMsg(() => api.apiBulkUpdate(['8001'], { ehr: true }), /총괄 또는 관리자/);
+    as('lead@x.com');
+    let r = api.apiBulkUpdate(['8001', '8002'], { ehr: true, arrived: true });
+    assert.strictEqual(r.updatedCount, 2);
+    assert(r.people.filter(p => p.ehr && p.arrived).length === 2);
+    r = api.apiBulkUpdate(['8002'], { arrived: false });
+    assert.strictEqual(r.people.find(p => p.empNo === '8002').arrived, false);
+    throwsMsg(() => api.apiBulkUpdate(['8001'], { note1: 'x' }), /골라 주세요/); // 글 칸은 일괄로 못 바꿈
+  });
+
+  ok('응대기록 수정·삭제: 쓴 사람·총괄만, 행이 밀려도 맞는 기록을', () => {
+    as('kim@x.com');
+    api.apiAddLog('8001', '전화', '첫 기록');
+    const second = api.apiAddLog('8001', '메일', '둘째 기록').logAdded;
+    assert(second.row >= 3, '추가한 기록의 행 번호를 돌려줌');
+    let logs = api.apiBootstrap().logs;
+    const first = logs.find(l => l.body === '첫 기록');
+    as('lee@x.com'); throwsMsg(() => api.apiEditLog(first, '전화', 'x'), /쓴 사람이나 총괄/);
+    as('kim@x.com');
+    let r = api.apiEditLog(first, '방문', '첫 기록(수정)');
+    const edited = r.logs.find(l => l.body === '첫 기록(수정)');
+    assert(edited && edited.kind === '방문' && /김도현 수정/.test(edited.edited));
+    r = api.apiDeleteLog(edited);
+    assert(!r.logs.some(l => l.body.startsWith('첫 기록')));
+    // 화면이 보던 행 번호가 낡아도(위에서 한 줄 지워짐) 같은 기록을 찾아 고친다
+    as('lead@x.com');
+    r = api.apiEditLog(second, '메일', '둘째(총괄 수정)');
+    assert(r.logs.some(l => l.body === '둘째(총괄 수정)'));
+    throwsMsg(() => api.apiDeleteLog({ row: 2, date: '2000-01-01 00:00', author: '정해린', body: '없는 기록' }), /찾을 수 없습니다/);
+  });
+
+  ok('공지 확인 현황: 처음 연 사람만 한 번 남기고, 화면에는 이름·일시만', () => {
+    as('lead@x.com');
+    const id = api.apiSaveNotice({ category: '공지', title: '확인 시험', body: 'b' }).savedId;
+    api.apiMarkRead(id); // 쓴 사람(정해린)은 세지 않는다
+    as('kim@x.com'); api.apiMarkRead(id); api.apiMarkRead(id);
+    as('lee@x.com'); api.apiMarkRead(id);
+    as('lead@x.com');
+    const n = api.apiBootstrap().notices.find(x => x.id === id);
+    assert.strictEqual(n.readers.map(r => r.name).sort().join(','), '김도현,이수민');
+    assert(n.readers.every(r => !('email' in r)), '이메일은 보내지 않음');
+    assert.strictEqual(ss.getSheetByName('공지확인').d.filter(r => String(r[0]) === id).length, 2, '같은 사람은 한 번만');
+  });
+
+  ok('현황 엑셀: 총괄·관리자만, 상태와 담당자별 요약', () => {
+    as('kim@x.com'); throwsMsg(() => api.apiExportStatus(), /총괄 또는 관리자/);
+    as('lead@x.com');
+    const r = api.apiExportStatus();
+    assert(/export\?format=xlsx/.test(r.url)); assert.strictEqual(r.count, 2);
+    const book = Object.values(books).find(b => b.getName() === '연말정산 현황');
+    const sh = book.getSheetByName('현황');
+    const head = sh.d[0];
+    assert(head.includes('검토 상태'));
+    assert(sh.d.slice(1).every(row => ['서류 미도착', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'].includes(row[head.indexOf('검토 상태')])));
+    const sum = book.getSheetByName('담당자별').d;
+    assert.strictEqual(sum[sum.length - 1][0], '합계'); assert.strictEqual(sum[sum.length - 1][1], 2);
+    assert.strictEqual(api.apiExportStatus().sheetUrl, r.sheetUrl, '다음부터는 같은 파일');
   });
 }
 

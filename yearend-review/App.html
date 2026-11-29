@@ -633,6 +633,18 @@
     table.t.cards td { border: 0 !important; padding: 0; }
     table.t.cards tbody tr:hover td { background: none; }
   }
+
+  /* 입력 화면: 앞뒤 대상자, 변경 이력 / 응대기록 고치기 / 공지 확인 현황 */
+  .pnav { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
+  .pnav > span { white-space: nowrap; }
+  @media (max-width: 760px) { #personForm .modal-actions { flex-wrap: wrap; } #personForm .pnav { order: -1; width: 100%; justify-content: space-between; } }
+  details.hist, details.readers { margin-top: 14px; }
+  details.hist > summary, details.readers > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; font-weight: 600; }
+  details.hist .table-wrap { margin-top: 8px; max-height: 320px; overflow: auto; }
+  .log-act { margin-left: 8px; display: inline-flex; gap: 8px; font-size: 12px; }
+  .log-act .linkish { color: var(--muted); }
+  .log-edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .log-edit input { flex: 1 1 200px; min-width: 0; }
 </style>
 
 <div class="demo-bar" id="demoBar" hidden></div>
@@ -690,7 +702,7 @@
   let reviewEmp = '';
   // 명단 체크(총괄·관리자): 담당자 일괄 지정용. '' = 바꾸지 않음
   let picked = new Set();
-  let bulkOwner = KEEP, bulkOwner2 = KEEP;       // '' | 재직 | 휴직 | 퇴사
+  let bulkOwner = KEEP, bulkOwner2 = KEEP, bulkField = '', bulkOn = '1';       // '' | 재직 | 휴직 | 퇴사
   let reviewQuery = '';
   let logQuery = '';
   let noticeFilter = 'all';
@@ -1170,10 +1182,55 @@
     };
   }
 
+  const logKey = l => `${l.row || ''}|${l.date}|${l.author}`;
+  const canChangeLog = l => !ro() && !l._tmp && (l.author === D.me.name || isLead());
   function logRow(l, noName) {
     const p = D.people.find(x => x.empNo === l.empNo);
-    return `<div class="log"><span class="d">${esc(l._tmp ? '방금' : l.date.slice(2, 16))}</span><span class="chip plain" style="justify-self:start">${esc(l.kind)}</span>
-      <p>${noName ? '' : `${p ? `<button class="linkish" onclick="openPerson('${esc(p.id)}')"><b>${esc(l.name)}</b></button>` : `<b>${esc(l.name)}</b>`} · `}${esc(l.body)} <span class="who">— ${esc(l.author)}</span></p></div>`;
+    const k = esc(logKey(l));
+    return `<div class="log" data-log="${k}"><span class="d">${esc(l._tmp ? '방금' : l.date.slice(2, 16))}</span><span class="chip plain" style="justify-self:start">${esc(l.kind)}</span>
+      <p>${noName ? '' : `${p ? `<button class="linkish" onclick="openPerson('${esc(p.id)}')"><b>${esc(l.name)}</b></button>` : `<b>${esc(l.name)}</b>`} · `}${esc(l.body)} <span class="who">— ${esc(l.author)}${l.edited ? ' · 수정됨' : ''}</span>${canChangeLog(l) ? `<span class="log-act"><button type="button" class="linkish" onclick="editLog('${k}')">수정</button><button type="button" class="linkish" onclick="askDeleteLog('${k}')">삭제</button></span>` : ''}</p></div>`;
+  }
+  /* 응대기록 수정·삭제 (쓴 사람·총괄): 그 줄에서 바로 고친다 */
+  const findLog = k => D.logs.find(l => logKey(l) === k);
+  const logEl = k => [...document.querySelectorAll('[data-log]')].find(el => el.dataset.log === k);
+  function redrawLogs() {
+    const box = $('#pLogs');
+    if (box && curPerson && !$('#scrim').hidden) box.innerHTML = D.logs.filter(l => l.empNo === curPerson.empNo).map(l => logRow(l, true)).join('') || '<div class="hint" style="padding:6px 0">아직 응대기록이 없습니다.</div>';
+    if ($('#logList')) $('#logList').innerHTML = logsListHtml();
+  }
+  function editLog(k) {
+    const l = findLog(k), el = logEl(k);
+    if (!l || !el) return;
+    el.innerHTML = `<div class="log-edit"><select class="field-in" aria-label="응대 구분">${D.logKinds.map(x => `<option ${x === l.kind ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <input class="field-in" value="${esc(l.body)}" aria-label="응대 내용"><button type="button" class="btn small primary">저장</button><button type="button" class="btn small">취소</button></div>`;
+    const [sel, inp] = [el.querySelector('select'), el.querySelector('input')];
+    const [ok, cancel] = el.querySelectorAll('button');
+    inp.focus();
+    cancel.onclick = redrawLogs;
+    ok.onclick = () => {
+      const body = inp.value.trim();
+      if (!body) return inp.focus();
+      const ref = { row: l.row, date: l.date, author: l.author, body: l.body };
+      const before = Object.assign({}, l);
+      Object.assign(l, { kind: sel.value, body, edited: '방금' });
+      redrawLogs();
+      saveInBackground('apiEditLog', [ref, sel.value, body], { ok: '응대기록을 고쳤습니다.', done: redrawLogs, undo: () => { Object.assign(l, before); redrawLogs(); } });
+    };
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } if (e.key === 'Escape') { e.stopPropagation(); redrawLogs(); } };
+  }
+  function askDeleteLog(k) {
+    const l = findLog(k), el = logEl(k);
+    if (!l || !el) return;
+    el.innerHTML = `<div class="log-edit"><span>이 응대기록을 지울까요?</span><button type="button" class="btn small danger">삭제</button><button type="button" class="btn small">취소</button></div>`;
+    const [del, cancel] = el.querySelectorAll('button');
+    cancel.onclick = redrawLogs;
+    del.onclick = () => {
+      const ref = { row: l.row, date: l.date, author: l.author, body: l.body };
+      const old = D.logs.slice();
+      D.logs = D.logs.filter(x => x !== l);
+      redrawLogs();
+      saveInBackground('apiDeleteLog', [ref], { ok: '응대기록을 지웠습니다.', done: redrawLogs, undo: () => { D.logs = old; redrawLogs(); } });
+    };
   }
 
   /* ================= 서류 검토 ================= */
@@ -1245,7 +1302,9 @@
       <b>${ids.length}명 선택</b>
       <label>담당자 <select class="field-in" onchange="bulkOwner=this.value">${opts(bulkOwner)}</select></label>
       <label>2차검토 담당자 <select class="field-in" onchange="bulkOwner2=this.value">${opts(bulkOwner2)}</select></label>
-      <button class="btn small primary" onclick="bulkAssign()">지정</button>
+      <label>체크 <select class="field-in" onchange="bulkField=this.value" aria-label="일괄 체크할 칸"><option value="">그대로 두기</option>${D.cols.filter(c => c.t === 'bool').map(c => `<option value="${c.k}" ${c.k === bulkField ? 'selected' : ''}>${esc(c.l)}</option>`).join('')}</select>
+        <select class="field-in" style="min-width:0" onchange="bulkOn=this.value" aria-label="체크 또는 해제"><option value="1" ${bulkOn === '1' ? 'selected' : ''}>체크</option><option value="0" ${bulkOn === '0' ? 'selected' : ''}>해제</option></select></label>
+      <button class="btn small primary" onclick="bulkAssign()">적용</button>
       <button class="btn small" onclick="picked.clear();refreshList()">선택 해제</button>
       <button class="btn small danger" style="margin-left:auto" onclick="confirmBulkDelete()">선택 삭제</button>
     </div>`;
@@ -1282,15 +1341,16 @@
     const patch = {};
     if (bulkOwner !== KEEP) patch.owner = bulkOwner;
     if (bulkOwner2 !== KEEP) patch.owner2 = bulkOwner2;
+    if (bulkField) patch[bulkField] = bulkOn === '1';
     if (!targets.length) return toast('대상자를 먼저 골라 주세요.');
-    if (!Object.keys(patch).length) return toast('담당자나 2차검토 담당자를 골라 주세요.');
-    const label = [patch.owner !== undefined ? `담당자 ${patch.owner || '비움'}` : '', patch.owner2 !== undefined ? `2차검토 ${patch.owner2 || '비움'}` : ''].filter(Boolean).join(' · ');
+    if (!Object.keys(patch).length) return toast('담당자나 체크할 칸을 골라 주세요.');
+    const label = [patch.owner !== undefined ? `담당자 ${patch.owner || '비움'}` : '', patch.owner2 !== undefined ? `2차검토 ${patch.owner2 || '비움'}` : '', bulkField ? `${col(bulkField).l} ${bulkOn === '1' ? '체크' : '해제'}` : ''].filter(Boolean).join(' · ');
     // 화면에 먼저 반영하고 뒤에서 저장
-    const before = targets.map(p => ({ id: p.id, owner: p.owner, owner2: p.owner2, updated: p.updated, editor: p.editor }));
+    const before = targets.map(p => Object.assign({ id: p.id, updated: p.updated, editor: p.editor }, ...Object.keys(patch).map(k => ({ [k]: p[k] }))));
     targets.forEach(p => Object.assign(p, patch, { editor: D.me.name }));
-    picked.clear(); bulkOwner = bulkOwner2 = KEEP;
+    picked.clear(); bulkOwner = bulkOwner2 = KEEP; bulkField = '';
     render();
-    saveInBackground('apiAssignPeople', [targets.map(p => p.id), patch], {
+    saveInBackground('apiBulkUpdate', [targets.map(p => p.id), patch], {
       ok: `${targets.length}명 지정 완료 — ${label}`,
       undo: () => { before.forEach(b => { const p = D.people.find(x => x.id === b.id); if (p) Object.assign(p, b); picked.add(b.id); }); },
     });
@@ -1312,10 +1372,11 @@
         <div><h1>서류 검토</h1></div>
         <div class="head-actions">
           ${D.me.isAdmin && D.sheetUrl ? `<a class="btn small" href="${esc(D.sheetUrl)}" target="_blank" rel="noopener">▦ 시트 열기</a>` : ''}
-          ${isLead() && !ro() ? `<details class="menu"><summary class="btn small primary">명단 관리 ▾</summary><div class="menu-pop">
-            <button onclick="this.closest('details').open=false;openImport()">대상자 업로드</button>
+          ${isLead() ? `<details class="menu"><summary class="btn small primary">명단 관리 ▾</summary><div class="menu-pop">
+            ${ro() ? '' : `<button onclick="this.closest('details').open=false;openImport()">대상자 업로드</button>
             <button onclick="this.closest('details').open=false;openTemplate()">양식 다운로드</button>
-            <button onclick="this.closest('details').open=false;openAddPerson()">대상자 한 명 추가</button>
+            <button onclick="this.closest('details').open=false;openAddPerson()">대상자 한 명 추가</button>`}
+            <button onclick="this.closest('details').open=false;exportStatus()">현황 엑셀 내려받기</button>
           </div></details>` : ''}
         </div>
       </div>
@@ -1467,6 +1528,7 @@
     const groups = GROUP_ORDER.filter(g => D.cols.some(c => c.g === g) && !(g === '담당' && D.me.role === '응대담당' && !isLead()) && (g !== '2차 검토' || show2 || wait2));
     const logs = D.logs.filter(l => l.empNo === p.empNo);
     const files = personFiles(p);
+    const nav = personNav(p);
     $('#modal').classList.add('wide');
     openModal(`
       <h3>${esc(p.name)} <span style="font-weight:400;color:var(--muted);font-size:14px">${esc(p.empNo)} · ${esc(p.dept)} ${esc(p.rank)}</span> ${empChip(p)} ${statusChip(p)}</h3>
@@ -1484,8 +1546,9 @@
 
         <div class="msg err" id="pErr" hidden></div>
         <div class="modal-actions">
-          ${isLead() && !ro() ? '<button type="button" class="btn danger" style="margin-right:auto" onclick="deletePerson()">대상자 삭제</button>' : ''}
-          <button type="button" class="btn" onclick="closeModal()">닫기</button>
+          ${isLead() && !ro() ? '<button type="button" class="btn danger" onclick="deletePerson()">대상자 삭제</button>' : ''}
+          ${nav.total ? `<span class="pnav"><button type="button" class="btn small" onclick="goPerson(-1)" ${nav.i > 0 ? '' : 'disabled'} aria-label="이전 대상자">◀</button><span>${nav.i + 1} / ${nav.total}</span><button type="button" class="btn small" onclick="goPerson(1)" ${nav.i < nav.total - 1 ? '' : 'disabled'} title="${editable ? '바뀐 내용을 저장하고 다음 사람을 엽니다' : '다음 사람'}">${editable ? '저장하고 다음 ▶' : '다음 ▶'}</button></span>` : ''}
+          <button type="button" class="btn" style="margin-left:auto" onclick="closeModal()">닫기</button>
           ${editable || draftOwner ? '<button type="submit" class="btn primary" id="pOk">저장</button>' : ''}
         </div>
       </form>
@@ -1495,7 +1558,8 @@
         <select class="field-in" id="logKind" aria-label="응대 구분">${D.logKinds.map(k => `<option>${esc(k)}</option>`).join('')}</select>
         <input class="field-in" id="logBody" placeholder="예) 의료비 영수증 재제출 요청, 2/5까지 받기로 함" aria-label="응대 내용">
         <button class="btn primary">기록</button>
-      </form>` : ''}`, true);
+      </form>` : ''}
+      <details class="hist" ontoggle="loadHistory(this, '${esc(p.id)}')"><summary>변경 이력</summary><div id="pHist" class="hint">불러오는 중…</div></details>`, true);
 
     if ($('#drop-person')) initUploader('person', 'person', [], { ref: p.empNo || p.id, refLabel: `${p.name}(${p.empNo})`, onDone: () => { $('#pFiles').innerHTML = filesView(personFiles(p)) || ''; } });
     $('#personForm').onsubmit = e => { e.preventDefault(); savePerson(); };
@@ -1504,7 +1568,30 @@
     if ($('#logForm')) $('#logForm').onsubmit = e => { e.preventDefault(); addLog(); };
   }
 
-  function savePerson() {
+  /** 서류 검토 목록(검색·필터·정렬 그대로)에서 앞뒤 사람 */
+  function personNav(p) {
+    const ids = reviewFiltered().map(x => x.id);
+    const i = ids.indexOf(p.id);
+    return i < 0 ? { total: 0 } : { ids, i, total: ids.length };
+  }
+  function goPerson(step) {
+    const nav = personNav(curPerson);
+    const target = nav.total && nav.ids[nav.i + step];
+    if (!target) return;
+    const ok = $('#pOk');
+    if (ok && !ok.disabled) savePerson(target); else openPerson(target);
+  }
+  function loadHistory(el, id) {
+    if (!el.open || el.dataset.loaded) return;
+    el.dataset.loaded = '1';
+    call('apiPersonHistory', id).then(list => {
+      const box = $('#pHist'); if (!box) return;
+      box.className = '';
+      box.innerHTML = list.length ? `<div class="table-wrap"><table class="t"><thead><tr><th>일시</th><th>칸</th><th>이전</th><th>이후</th><th>수정자</th></tr></thead><tbody>${list.map(h => `<tr><td class="nowrap">${esc(h.date.slice(2, 16))}</td><td>${esc(h.field)}</td><td>${esc(h.from) || '-'}</td><td>${esc(h.to) || '-'}</td><td>${esc(h.who)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="hint">기록이 없습니다.</div>';
+    }).catch(e => { const box = $('#pHist'); if (box) box.textContent = e.message || String(e); el.dataset.loaded = ''; });
+  }
+
+  function savePerson(next) {
     const p = curPerson;
     const patch = {};
     D.cols.forEach(c => {
@@ -1514,7 +1601,7 @@
       if (v !== p[c.k]) patch[c.k] = v;
     });
     if (draftOwner && !p.owner) patch.owner = draftOwner;
-    if (!Object.keys(patch).length) { closeModal(); toast('바뀐 내용이 없습니다.'); return; }
+    if (!Object.keys(patch).length) { if (next) return openPerson(next); closeModal(); toast('바뀐 내용이 없습니다.'); return; }
     if (uploadsBusy('person')) { $('#pErr').textContent = BUSY_MSG; $('#pErr').hidden = false; return; }
     // 화면에 바로 반영
     const before = Object.assign({}, p);
@@ -1541,6 +1628,7 @@
         $('#pErr').textContent = data && data.conflicts ? msg : `저장하지 못했습니다: ${msg}`; $('#pErr').hidden = false;
       },
     });
+    if (next) openPerson(next);
   }
 
   function addLog() {
@@ -1720,6 +1808,19 @@
       .catch(e => { if (w) w.close(); msg.innerHTML = `<div class="msg err">${esc(e.message || String(e))}</div>`; });
   }
 
+  /** 총괄·관리자: 현황(전체 열·검토 상태)과 담당자별 요약을 엑셀로 */
+  function exportStatus() {
+    if (window.MockApi) return toast('예시 화면에서는 내려받을 수 없습니다. 실제로는 현황·담당자별 시트가 든 엑셀이 받아집니다.');
+    // 응답을 기다린 뒤 창을 열면 팝업 차단에 걸리므로 빈 탭을 먼저 연다
+    const w = window.open('', '_blank');
+    if (w) { try { w.document.write('<p style="font-family:sans-serif;padding:24px">현황을 만드는 중입니다…</p>'); } catch (e) { /* 무시 */ } }
+    toast('현황을 만드는 중…');
+    call('apiExportStatus').then(res => {
+      if (w) w.location.href = res.url; else window.open(res.url, '_blank');
+      toast(`${res.count}명 현황을 내려받습니다.`);
+    }).catch(e => { if (w) w.close(); fail(e); });
+  }
+
   function openImport() {
     let src = 'file';      // file | paste
     let fileResult = null; // 파일에서 읽은 결과
@@ -1821,6 +1922,7 @@
           ${n.start || n.end ? `<div class="hint">게시 기간 ${esc(n.start || '처음')} ~ ${esc(n.end || '계속')}${activeNotice(n) ? '' : ' · 게시 기간이 아닙니다'}</div>` : ''}
           <div class="post-text">${esc(n.body)}</div>
           ${filesView(n.files)}
+          ${isLead() ? readersHtml(n) : ''}
           <div class="comments">
             ${n.comments.map(c => `<div class="cmt"><b>${esc(c.author)}<span>${esc(c.date)}</span></b><p>${esc(c.body)}</p></div>`).join('')}
             ${ro() ? '' : `<form class="cmt-form" onsubmit="addNoticeComment(event, '${esc(n.id)}')">
@@ -1850,13 +1952,27 @@
       </section>`;
   };
 
+  const sentRead = new Set();
   function toggleNotice(id) {
     openNotice = openNotice === id ? null : id;
-    if (openNotice && D.reads.indexOf(id) < 0) {
-      D.reads.push(id);
+    const n = D.notices.find(x => x.id === id);
+    // 처음 읽었거나, 확인 현황에 아직 내 이름이 없으면 서버에 알린다
+    const listed = n && (n.readers || []).some(r => r.name === D.me.name);
+    if (openNotice && n && (D.reads.indexOf(id) < 0 || (D.me.name && !listed)) && !sentRead.has(id)) {
+      sentRead.add(id);
+      if (D.reads.indexOf(id) < 0) D.reads.push(id);
+      if (D.me.name && !listed && n.author !== D.me.name) (n.readers = n.readers || []).push({ name: D.me.name, date: '' });
       call('apiMarkRead', id).then(applyData).catch(() => { /* 읽음 표시는 실패해도 넘어간다 */ });
     }
     render();
+  }
+  /** 총괄·관리자: 누가 읽었는지 */
+  function readersHtml(n) {
+    const read = (n.readers || []).filter(r => r.name !== n.author);
+    const names = new Set(read.map(r => r.name));
+    const notYet = D.staff.map(x => x.name).filter(x => x && !names.has(x) && x !== n.author);
+    return `<details class="readers"><summary>확인 ${read.length}명 · 안 읽음 ${notYet.length}명</summary>
+      <div class="hint">읽음: ${read.map(r => esc(r.name) + (r.date ? `(${esc(String(r.date).slice(5, 16))})` : '')).join(', ') || '없음'}<br>안 읽음: ${notYet.map(esc).join(', ') || '없음'}</div></details>`;
   }
   function markUnread(id) {
     D.reads = D.reads.filter(x => x !== id);

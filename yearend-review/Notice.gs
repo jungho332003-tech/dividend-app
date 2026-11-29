@@ -3,6 +3,7 @@
  *
  * [공지]     번호 | 작성일시 | 작성자 | 분류 | 중요도 | 제목 | 내용 | 게시시작 | 게시종료 | 고정(Y) | 삭제(Y) | 첨부 | 수정일시
  * [공지댓글] 번호 | 작성일시 | 작성자 | 내용
+ * [공지확인] 공지번호 | 이름 | 이메일 | 확인일시   (처음 열어 본 사람. 총괄·관리자가 확인 현황을 본다)
  *
  * 공지·응대지침은 총괄·관리자만, 자료·질문은 누구나 올린다. 읽음 표시는 사람별로 저장(사용자 속성).
  */
@@ -10,6 +11,7 @@
 const NOTICE = {
   SHEET: '공지',
   COMMENTS: '공지댓글',
+  READS: '공지확인',
   CATEGORIES: ['공지', '응대지침', '자료', '질문'],
   LEADER_ONLY: ['공지', '응대지침'],
   LEVELS: ['긴급', '중요', '일반'],
@@ -40,6 +42,20 @@ function setupNoticeSheets_(ss) {
     [50, 130, 80, 480].forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.setFrozenRows(1);
   }
+  readsSheet_(ss);
+}
+
+function readsSheet_(ss) {
+  let sh = ss.getSheetByName(NOTICE.READS);
+  if (!sh) {
+    sh = ss.insertSheet(NOTICE.READS);
+    sh.getRange(1, 1, 1, 4).setValues([['공지번호', '이름', '이메일', '확인일시']]);
+    styleHeader_(sh.getRange(1, 1, 1, 4));
+    sh.getRange('D2:D').setNumberFormat('yyyy-mm-dd hh:mm');
+    [70, 90, 220, 130].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setFrozenRows(1);
+  }
+  return sh;
 }
 
 /** 고정 → 중요도 → 최신순 */
@@ -60,6 +76,11 @@ function readNotices_(ss) {
   }
 
   const dt = v => v instanceof Date ? fmt(v, 'yyyy-MM-dd HH:mm') : String(v || '');
+  const readers = {};
+  dataRows_(ss.getSheetByName(NOTICE.READS), 4).forEach(r => {
+    const id = String(r[0]);
+    if (id) (readers[id] = readers[id] || []).push({ name: String(r[1]), email: String(r[2]).toLowerCase(), date: dt(r[3]) });
+  });
   // 보고 있는 연도의 글 + 연도가 비어 있는 글(예전 글·공통)
   const year = viewYear_();
   return dataRows_(sh, NCOL.YEAR)
@@ -79,6 +100,7 @@ function readNotices_(ss) {
       files: filesFromCell_(r[NCOL.FILES - 1]),
       updated: dt(r[NCOL.UPDATED - 1]) || dt(r[1]),
       comments: comments[String(r[0])] || [],
+      readers: readers[String(r[0])] || [],
     }))
     .sort((a, b) => (b.pinned - a.pinned) || (NOTICE.LEVELS.indexOf(a.level) - NOTICE.LEVELS.indexOf(b.level)) || b.date.localeCompare(a.date));
 }
@@ -171,6 +193,20 @@ function getReads_() {
   }
 }
 
+/** 처음 열어 본 사람을 [공지확인]에 남긴다 (이미 있으면 그대로) */
+function recordRead_(id, me) {
+  if (!me.email) return;
+  id = String(id);
+  withLock_(() => {
+    const ss = book_();
+    const n = cached_(CK.notices, () => readNotices_(ss)).find(x => x.id === id);
+    if (!n || n.author === (me.name || me.email) || n.readers.some(r => r.email === me.email)) return; // 쓴 사람은 세지 않는다
+    const now = new Date();
+    readsSheet_(ss).appendRow([id, me.name || me.email, me.email, now]);
+    patchCache_(CK.notices, list => { const x = list.find(y => y.id === id); if (x) x.readers.push({ name: me.name || me.email, email: me.email, date: fmt(now, 'yyyy-MM-dd HH:mm') }); });
+  });
+}
+
 function markRead_(id) {
   const list = getReads_().filter(x => x !== String(id));
   list.push(String(id));
@@ -179,6 +215,8 @@ function markRead_(id) {
 }
 
 function apiMarkRead(id) {
+  begin_();
+  recordRead_(id, currentMember_(getContext().members));
   return { reads: markRead_(id) };
 }
 

@@ -290,6 +290,8 @@ function forMe_(part, value, me) {
     if (part === 'logs') return list.filter(l => seen.has(String(l.empNo)));
     return list.filter(f => f.area !== 'person' || seen.has(String(f.ref)));
   }
+  // 공지 확인 현황은 이름·일시만 보낸다 (이메일은 서버에서만 쓴다)
+  if (part === 'notices') return value.map(n => Object.assign({}, n, { readers: (n.readers || []).map(r => ({ name: r.name, date: r.date })) }));
   return value;
 }
 
@@ -392,7 +394,7 @@ function apiBootstrap() {
     fileAreas: FILES.AREAS,
     people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss)), me) : [],
     logs: can('review') ? forMe_('logs', cached_(CK.logs, () => readLogs_(ss)), me) : [],
-    notices: can('notice') || can('dash') ? cached_(CK.notices, () => readNotices_(ss)) : [],
+    notices: can('notice') || can('dash') ? forMe_('notices', cached_(CK.notices, () => readNotices_(ss)), me) : [],
     reads: getReads_(),
     rules: can('rules') ? cached_(CK.rules, () => readRules_(ss)) : [],
     files: can('files') || can('review') ? forMe_('files', cached_(CK.files, () => readFiles_(ss)), me) : [],

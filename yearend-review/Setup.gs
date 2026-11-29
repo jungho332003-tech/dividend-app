@@ -99,7 +99,7 @@ function applyProtections_(ctx) {
     const sh = ss.getSheetByName(name);
     if (sh) protectSheet_(sh, leaders.concat(admins));
   });
-  [NOTICE.SHEET, NOTICE.COMMENTS, FILES.SHEET].forEach(name => {
+  [NOTICE.SHEET, NOTICE.COMMENTS, NOTICE.READS, FILES.SHEET].forEach(name => {
     const sh = ss.getSheetByName(name);
     if (sh) warnOnlyProtect_(sh);
   });
@@ -109,7 +109,7 @@ function applyProtections_(ctx) {
   ss.getSheets().forEach(sh => {
     const n = sh.getName();
     if (closed.test(n)) protectSheet_(sh, leaders.concat(admins));
-    else if (new RegExp(`^(${SHEET.PEOPLE}|${SHEET.LOGS})(_\\d{4})?$`).test(n)) warnOnlyProtect_(sh);
+    else if (new RegExp(`^(${SHEET.PEOPLE}|${SHEET.LOGS}|${SHEET.HISTORY})(_\\d{4})?$`).test(n)) warnOnlyProtect_(sh);
     else if (new RegExp(`^${SHEET.EVENTS}_\\d{4}$`).test(n)) protectSheet_(sh, leaders.concat(admins));
   });
 }

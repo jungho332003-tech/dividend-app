@@ -110,6 +110,10 @@ window.MockApi = (function () {
     { id: '2', date: '2027-01-20 10:10', author: '박지호', category: '질문', title: '안경 구입비는 1인당 얼마까지인가요?', level: '일반', body: '직원 문의가 와서요. 기준 메뉴에 없어서 여쭤봅니다.', start: '', end: '', pinned: false, files: [], updated: '2027-01-20 10:10', year: '2026', comments: [{ date: '2027-01-20 11:00', author: '정해린', body: '1인당 연 50만원까지입니다. 안경점 영수증(사용자 성명·시력교정용 표시) 받아주세요. 기준 메뉴에도 추가할게요.' }] },
     { id: '1', date: '2027-01-12 09:00', author: '정해린', category: '공지', level: '일반', title: '2026 귀속 연말정산 일정', body: '· 1/15(금) 간소화 자료 조회 시작\n· 1/29(금) 직원 서류 제출 마감\n· 2/1(월)~2/10(수) 1차 검토·보완 요청\n· 2/11(목)~2/12(금) 2차 검토\n· 2월 급여에 정산 결과 반영', start: '', end: '', pinned: false, files: [], updated: '2027-01-12 09:00', comments: [], year: '2026' },
   ];
+  // 공지 확인 현황 예시: 고정·긴급 공지는 몇 명이 읽은 상태
+  notices.forEach(n => { n.readers = n.readers || (n.pinned || n.level === '긴급' ? [{ name: '김도현', date: '2027-02-03 18:40' }, { name: '최유나', date: '2027-02-04 09:02' }] : []); });
+  const history = []; // 변경 이력 { id, date, field, from, to, who }
+  const hv = (c, v) => c && c.t === 'bool' ? (v ? '체크' : '') : String(v == null ? '' : v);
 
   const rules = [
     { id: '1', category: '인적공제', title: '기본공제 대상 부양가족 요건', year: '2026', owner: '정해린', link: '', files: [], updated: '2027-01-10', editor: '정해린', body: '(예시 · 국세청 안내로 최신 기준 확인 후 사용)\n· 1인당 150만원 소득공제\n· 연간 소득금액 100만원 이하 (근로소득만 있으면 총급여 500만원 이하)\n· 나이: 직계존속 만 60세 이상, 직계비속 만 20세 이하, 형제자매 만 20세 이하 또는 60세 이상\n· 장애인은 나이 제한 없음 (소득 요건은 적용)\n· 같은 사람을 두 명이 공제할 수 없음 → 맞벌이 부부·형제 중복 여부 꼭 확인', history: [{ date: '2027-01-10', editor: '정해린', note: '최초 등록' }] },
@@ -234,7 +238,7 @@ window.MockApi = (function () {
   }
 
   const api = {
-    delay: { apiAssignPeople: 800, apiUploadFile: 900, apiApplyPermissions: 1200, apiSavePerson: 700, apiAddLog: 600, apiSaveNotice: 700, apiSaveRule: 700, apiAddNoticeComment: 500, apiDeleteFile: 600 },
+    delay: { apiBulkUpdate: 800, apiUploadFile: 900, apiApplyPermissions: 1200, apiSavePerson: 700, apiAddLog: 600, apiSaveNotice: 700, apiSaveRule: 700, apiAddNoticeComment: 500, apiDeleteFile: 600 },
     users: () => staff.map(p => ({ email: p.email, name: p.name, role: p.role + (p.admin ? '·관리자' : '') })),
     setUser: email => { me = email; },
     // 예시 화면에서 보는 사람을 바꾸면 앞사람의 수정 중 잠금은 비운다 (실제로는 각자 다른 브라우저)
@@ -284,6 +288,7 @@ window.MockApi = (function () {
         const c = COLS.find(x => x.k === k);
         if (!canEdit(m, cur, c, patch)) throw new Error(`[${c.l}] 칸은 ${c.who === 'lead' ? '총괄·관리자' : c.who === 'second' ? '2차검토 담당자' : c.who === 'assign' ? '총괄' : '담당자'}만 고칠 수 있습니다.`);
       });
+      Object.keys(patch).forEach(k => { const c = COLS.find(x => x.k === k); if (hv(c, cur[k]) !== hv(c, patch[k])) history.push({ id: cur.empNo || id, date: stamp(), field: c.l, from: hv(c, cur[k]), to: hv(c, patch[k]), who: m.name }); });
       Object.assign(cur, patch, { updated: stamp(), editor: m.name });
       if (held) delete editLocks[curYear() + ':' + id];
       cur.id = cur.empNo || id;
@@ -317,11 +322,32 @@ window.MockApi = (function () {
       });
       return { people: myPeople(m), added, updated };
     },
-    apiAssignPeople(ids, patch) {
-      const m = meInfo(); if (!lead(m)) throw new Error('담당자 일괄 지정은 총괄 또는 관리자만 할 수 있습니다.');
-      let assigned = 0;
-      people.forEach(p => { if (ids.indexOf(p.id) < 0) return; assigned++; ['owner', 'owner2'].forEach(k => { if (k in patch) p[k] = patch[k]; }); p.updated = stamp(); p.editor = m.name; });
-      return { people: myPeople(m), assigned };
+    apiBulkUpdate(ids, patch) {
+      const m = meInfo(); if (!lead(m)) throw new Error('일괄 변경은 총괄 또는 관리자만 할 수 있습니다.');
+      let updatedCount = 0;
+      const keys = Object.keys(patch).filter(k => k === 'owner' || k === 'owner2' || COLS.some(c => c.k === k && c.t === 'bool'));
+      people.forEach(p => {
+        if (ids.indexOf(p.id) < 0) return;
+        updatedCount++;
+        keys.forEach(k => { const c = COLS.find(x => x.k === k); const v = c.t === 'bool' ? !!patch[k] : patch[k]; if (hv(c, p[k]) !== hv(c, v)) history.push({ id: p.empNo, date: stamp(), field: c.l, from: hv(c, p[k]), to: hv(c, v), who: m.name }); p[k] = v; });
+        p.updated = stamp(); p.editor = m.name;
+      });
+      return { people: myPeople(m), updatedCount };
+    },
+    apiPersonHistory(id) { const p = people.find(x => x.id === id); return history.filter(h => h.id === (p ? p.empNo || p.id : id)).slice().reverse(); },
+    apiEditLog(ref, kind, body) {
+      const m = meInfo(); if (ref.author !== m.name && !lead(m)) throw new Error('응대기록은 쓴 사람이나 총괄·관리자만 고칠 수 있습니다.');
+      const l = logs.find(x => x.date === ref.date && x.author === ref.author && x.body === ref.body);
+      if (!l) throw new Error('응대기록을 찾을 수 없습니다. 새로고침해 주세요.');
+      Object.assign(l, { kind, body, edited: `${stamp()} ${m.name} 수정` });
+      return { logs: logs.slice() };
+    },
+    apiDeleteLog(ref) {
+      const m = meInfo(); if (ref.author !== m.name && !lead(m)) throw new Error('응대기록은 쓴 사람이나 총괄·관리자만 지울 수 있습니다.');
+      const i = logs.findIndex(x => x.date === ref.date && x.author === ref.author && x.body === ref.body);
+      if (i < 0) throw new Error('응대기록을 찾을 수 없습니다. 새로고침해 주세요.');
+      logs.splice(i, 1);
+      return { logs: logs.slice() };
     },
     // 예시 화면은 혼자 쓰므로 자동 새로고침으로 받을 변경이 없다
     apiPoll(st) { return { stamp: st, year: curYear() }; },
@@ -365,14 +391,19 @@ window.MockApi = (function () {
       const ex = id && notices.find(x => x.id === id);
       const vals = { category: n.category, level: lead(m) ? n.level : '일반', title: n.title, body: n.body, start: n.start, end: n.end, pinned: lead(m) && n.pinned, files: n.files, updated: stamp() };
       if (ex) Object.assign(ex, vals);
-      else { id = String(++seq); notices.push(Object.assign({ id, date: stamp(), author: m.name, comments: [], year: curYear() }, vals)); }
+      else { id = String(++seq); notices.push(Object.assign({ id, date: stamp(), author: m.name, comments: [], readers: [], year: curYear() }, vals)); }
       register('notice', id, n.title, n.files, m);
       if (myReads().indexOf(id) < 0) myReads().push(id);
       return { notices: yNotices(), savedId: id, reads: myReads().slice() };
     },
     apiDeleteNotice(id) { notices.splice(notices.findIndex(n => n.id === id), 1); return { notices: yNotices() }; },
     apiAddNoticeComment(id, body) { const c = { date: stamp(), author: meInfo().name, body }; notices.find(n => n.id === id).comments.push(c); return { commentAdded: { id, comment: c } }; },
-    apiMarkRead(id) { if (myReads().indexOf(id) < 0) myReads().push(id); return { reads: myReads().slice() }; },
+    apiMarkRead(id) {
+      const m = meInfo(); const n = notices.find(x => x.id === id);
+      if (n && m.name && n.author !== m.name && !(n.readers || []).some(r => r.name === m.name)) (n.readers = n.readers || []).push({ name: m.name, date: stamp() });
+      if (myReads().indexOf(id) < 0) myReads().push(id);
+      return { reads: myReads().slice() };
+    },
     apiMarkUnread(id) { reads[me] = myReads().filter(x => x !== id); return { reads: reads[me].slice() }; },
 
     apiSaveRule(rule) {
@@ -421,7 +452,7 @@ window.MockApi = (function () {
     apiRevokeAccess() { return { log: [{ ok: true, text: '스프레드시트 접근을 해제했습니다.' }, { ok: true, text: '첨부 폴더 접근을 해제했습니다.' }], data: adminData() }; },
   };
   // 마감된 연도: 관리자 말고는 쓰기 막기 (실제 서버의 requireOpen_과 같은 규칙)
-  ['apiSavePerson', 'apiAddPerson', 'apiDeletePerson', 'apiDeletePeople', 'apiImportPeople', 'apiAssignPeople', 'apiAddLog', 'apiSaveEvent', 'apiDeleteEvent', 'apiSaveNotice', 'apiDeleteNotice', 'apiAddNoticeComment', 'apiSaveRule', 'apiDeleteRule', 'apiUploadFile', 'apiDeleteFile'].forEach(fn => {
+  ['apiSavePerson', 'apiAddPerson', 'apiDeletePerson', 'apiDeletePeople', 'apiImportPeople', 'apiBulkUpdate', 'apiEditLog', 'apiDeleteLog', 'apiAddLog', 'apiSaveEvent', 'apiDeleteEvent', 'apiSaveNotice', 'apiDeleteNotice', 'apiAddNoticeComment', 'apiSaveRule', 'apiDeleteRule', 'apiUploadFile', 'apiDeleteFile'].forEach(fn => {
     const orig = api[fn];
     api[fn] = function () {
       if (closed.indexOf(curYear()) >= 0 && !lead(meInfo())) throw new Error(`${curYear()}년 귀속은 마감되어 조회만 할 수 있습니다.`);
