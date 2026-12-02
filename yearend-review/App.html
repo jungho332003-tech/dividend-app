@@ -691,7 +691,9 @@
   // 서버 응답이 오래 없으면 안내를 덧붙인다
   setTimeout(function () {
     var l = document.querySelector('#main > .loading');
-    if (l && !l.querySelector('.hint')) l.insertAdjacentHTML('beforeend', '<p class="hint">응답이 늦어지고 있습니다. 새로고침(F5)해 보세요.</p>');
+    if (!l || l.querySelector('.hint')) return;
+    l.insertAdjacentHTML('beforeend', '<p class="hint">응답이 늦어지고 있습니다. 조금 더 기다리거나 새로고침(F5)해 보세요.</p><p class="hint load-diag"></p>');
+    try { l.querySelector('.load-diag').textContent = loadDiag(); } catch (e) { l.querySelector('.load-diag').textContent = '진단: 화면 스크립트가 실행되지 않았습니다 (' + e.message + ')'; }
   }, 20000);
 </script>
 <script>
@@ -699,7 +701,11 @@
   function call(fn, ...args) {
     return new Promise((resolve, reject) => {
       if (window.google && google.script && google.script.run) {
-        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args);
+        // 화면이 오래 기다릴 때 무엇을 기다리는지 보여 주려고 기록해 둔다
+        const id = fn + '#' + (++call.n), calls = window.__calls = window.__calls || {};
+        calls[id] = Date.now();
+        const done = f => v => { delete calls[id]; f(v); };
+        google.script.run.withSuccessHandler(done(resolve)).withFailureHandler(done(reject))[fn](...args);
       } else if (window.MockApi) {
         setTimeout(() => {
           try { resolve(JSON.parse(JSON.stringify(window.MockApi[fn](...args)))); } catch (e) { reject(e); }
@@ -709,8 +715,10 @@
       }
     });
   }
+  call.n = 0;
 
   /* ================= 상태 ================= */
+  const BUILD = '__BUILD__'; // build.py가 만든 시각으로 바꾼다 (어느 버전이 배포됐는지 확인용)
   let D = null;
   let page = 'dash';
   let reviewTab = 'mine';      // mine | all | logs
@@ -852,27 +860,46 @@
   function takeBoot() {
     if (bootUsed) return null;
     bootUsed = true;
-    try { const el = document.getElementById('boot'); const d = el && JSON.parse(el.textContent); if (el) el.textContent = ''; return d && (d.me || d.bootError) ? d : null; } catch (e) { return null; }
+    const info = window.__boot = { len: 0 };
+    try {
+      const el = document.getElementById('boot');
+      const text = el ? el.textContent.trim() : '';
+      info.len = text.length;
+      if (el) el.textContent = '';
+      const d = text ? JSON.parse(text) : null;
+      info.ok = !!(d && (d.me || d.bootError));
+      return info.ok ? d : null;
+    } catch (e) { info.err = e.message; return null; }
   }
 
   function load() {
     const boot = takeBoot();
     const first = !D;
+    // 첫 화면을 서버에 따로 물었는데 60초 넘게 답이 없으면 기다리기만 하지 않고 알린다 (나중에 답이 오면 그대로 화면을 띄운다)
+    const slow = first && !boot && setTimeout(() => { if (!D) showLoadError(new Error('서버가 60초 동안 응답하지 않습니다 (apiBootstrap)')); }, 60000);
     return (boot && boot.bootError ? Promise.reject(new Error(boot.bootError)) : boot ? Promise.resolve(boot) : call('apiBootstrap')).then(data => {
+      clearTimeout(slow);
       setData(data);
       // 담당으로 지정된 대상자가 없으면 서류 검토를 전체 목록으로 연다
       if (first && !D.people.some(isMine)) reviewTab = 'all';
       render();
       schedulePoll(POLL_MS);
       prefetchAdmin();
-    }).catch(e => { if (first) { D = null; showLoadError(e); } else fail(e); });
+    }).catch(e => { clearTimeout(slow); if (first) { D = null; showLoadError(e); } else fail(e); });
   }
   /** 첫 화면을 못 띄웠을 때: "불러오는 중…"에 멈춰 있지 않고 이유와 다시 시도 단추를 보여 준다 */
   function showLoadError(e) {
     $('#main').innerHTML = `<div class="load-err"><h2>화면을 불러오지 못했습니다</h2>
       <p class="load-err-msg">${esc(e && e.message ? e.message : String(e))}</p>
+      <p class="hint">${esc(loadDiag())}</p>
       <p class="hint">잠시 뒤 다시 시도해 보세요. 계속 같으면 위 문구를 관리자에게 알려 주세요.<br>관리자: 코드를 새로 붙여넣었다면 Apps Script 편집기에서 <b>initialize</b>를 한 번 실행한 뒤 「배포 관리 → 새 버전」으로 다시 배포하세요.</p>
       <button class="btn primary" onclick="retryLoad()">다시 시도</button></div>`;
+  }
+  /** 진단용 한 줄: 페이지에 넣어 온 첫 화면 데이터 상태 + 기다리는 서버 호출 */
+  function loadDiag() {
+    const b = window.__boot || {}, c = window.__calls || {};
+    const wait = Object.keys(c).map(k => `${k.split('#')[0]} ${Math.round((Date.now() - c[k]) / 1000)}초`).join(', ');
+    return `진단: 첫 화면 데이터 ${b.err ? '읽기 오류(' + b.err + ')' : b.len ? b.len.toLocaleString() + '자' + (b.ok ? '' : ' (내용 없음)') : '없음'} · 기다리는 서버 호출 ${wait || '없음'} · 화면 ${BUILD}`;
   }
   function retryLoad() {
     $('#main').innerHTML = '<div class="loading">불러오는 중…</div>';

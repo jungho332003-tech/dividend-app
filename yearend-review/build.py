@@ -41,7 +41,11 @@ try:
 except (OSError, subprocess.CalledProcessError) as e:
     print('압축 건너뜀 (cd yearend-review && npm install 후 다시 실행하면 압축됩니다):', getattr(e, 'stderr', '') or e)
     shutil.copyfile(os.path.join(HERE, 'App.html'), os.path.join(HERE, 'dist', 'App.html'))
-app = read('dist/App.html')
+# 어느 버전이 배포됐는지 화면(진단 줄)에서 확인할 수 있게 만든 시각(한국 시간)을 넣는다
+import datetime
+build = (datetime.datetime.utcnow() + datetime.timedelta(hours=9)).strftime('%m%d-%H%M')
+app = read('dist/App.html').replace('__BUILD__', build)
+write('App.html', app)
 assert '<!-- MOCK -->' in app
 write('demo.html', app.replace('<!-- MOCK -->', '<script>\n' + read('demo/Mock.js') + '</script>'))
 
@@ -55,5 +59,5 @@ for file, name, ext, kind, text in [
                   'lines': text.count('\n') + 1, 'size': len(text.encode('utf-8'))})
 # </script> 가 JSON 안에 있으면 페이지가 깨지므로 < 를 이스케이프
 payload = json.dumps(files, ensure_ascii=False).replace('<', '\\u003c')
-write('install.html', read('demo/install_template.html').replace('__FILES__', payload))
+write('install.html', read('demo/install_template.html').replace('__BUILD__', build).replace('__FILES__', payload))
 print('dist/ 생성 완료')
