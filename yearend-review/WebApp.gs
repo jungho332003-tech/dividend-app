@@ -14,7 +14,10 @@ function doGet() {
   try {
     boot = apiBootstrap();
     team = boot.team || team;
-  } catch (e) { /* 못 만들면 화면이 평소처럼 따로 불러온다 */ }
+  } catch (e) {
+    // 못 만들면 그 이유를 넣어 보내 화면에 바로 보여 준다 (같은 오류로 한 번 더 묻지 않는다)
+    boot = { bootError: e && e.message ? e.message : String(e) };
+  }
   // <script type="application/json"> 안에 넣으므로 '<'는 \u003c로 바꿔 태그가 끊기지 않게 한다
   t.boot = boot ? JSON.stringify(boot).replace(/</g, '\\u003c') : 'null';
   return t.evaluate()
@@ -106,11 +109,10 @@ function splitBytes_(s, max) {
 // 이번 실행에서 읽은 캐시: RAW_ = 캐시에 든 문자열(없으면 null), VAL_ = 풀어 쓴 값
 const RAW_ = {};
 const VAL_ = {};
-const cacheSvc_ = () => CacheService.getDocumentCache();
 
 function fetchRaw_(keys) {
   let got = {};
-  try { got = cacheSvc_().getAll(keys); } catch (e) { /* 캐시 오류는 없는 것으로 본다 */ }
+  try { got = cache_().getAll(keys); } catch (e) { /* 캐시 오류는 없는 것으로 본다 */ }
   keys.forEach(k => { RAW_[k] = got[k] == null ? null : got[k]; });
 }
 
@@ -168,7 +170,7 @@ function verOf_(key, fresh) {
 }
 function bumpVer_(key) {
   const v = Utilities.getUuid();
-  try { cacheSvc_().put('v:' + key, v, 21600); RAW_['v:' + key] = v; } catch (e) { /* 캐시 없음 */ }
+  try { cache_().put('v:' + key, v, 21600); RAW_['v:' + key] = v; } catch (e) { /* 캐시 없음 */ }
 }
 
 function cached_(key, build, ttl) {
@@ -190,13 +192,13 @@ function putCache_(key, value, ttl) {
     const parts = splitBytes_(s, CHUNK_BYTES);
     // 변경분을 붙일 수 있는 목록은 한 조각이어도 머리를 따로 둔다
     if (parts.length === 1 && !DELTAS_[kind_(key)]) {
-      cacheSvc_().put(key, s, ttl || CACHE_TTL);
+      cache_().put(key, s, ttl || CACHE_TTL);
     } else {
       if (parts.length > MAX_CHUNKS) return false; // 너무 크면 캐시하지 않는다
       const map = {};
       parts.forEach((x, i) => { map[`${key}#${i}`] = x; });
       map[key] = 'CHUNKS:' + parts.length;
-      cacheSvc_().putAll(map, ttl || CACHE_TTL);
+      cache_().putAll(map, ttl || CACHE_TTL);
     }
     VAL_[key] = value;
     return true;
@@ -234,13 +236,13 @@ function patchDelta_(key, add) {
   const map = {};
   map['d:' + key] = JSON.stringify(d);
   map[key] = `CHUNKS:${m[1]}|${d.id}`;
-  try { cacheSvc_().putAll(map, CACHE_TTL); } catch (e) { removeCache_(key); }
+  try { cache_().putAll(map, CACHE_TTL); } catch (e) { removeCache_(key); }
   forget_(key);
 }
 
 function removeCache_(key) {
   forget_(key);
-  try { cacheSvc_().remove(key); } catch (e) { /* 캐시 없음 */ }
+  try { cache_().remove(key); } catch (e) { /* 캐시 없음 */ }
 }
 
 function dropCache_(key) {
@@ -253,7 +255,7 @@ function clearCaches_() {
     const keys = [CK.ctx, 'menus', 'access'];
     const years = yearsWith_(findYears_(), baseYear_());
     years.forEach(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].forEach(k => keys.push(`${k}:${y}`)));
-    cacheSvc_().removeAll(keys);
+    cache_().removeAll(keys);
   } catch (e) { /* 캐시 없음 */ }
   // 이번 실행에서 읽어 둔 값도 비운다 (설정·연도를 바꾼 뒤 같은 실행에서 다시 읽을 때)
   Object.keys(VAL_).forEach(k => delete VAL_[k]);

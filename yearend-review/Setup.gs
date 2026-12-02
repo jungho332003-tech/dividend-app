@@ -22,6 +22,13 @@ function showWebAppLink() {
 
 /** 1단계: 필요한 시트를 만든다 (이미 있으면 건너뛰고, 빠진 열만 채운다) */
 function initialize() {
+  // 시트에 붙은 프로젝트면 그 시트, 따로 만든 프로젝트면 처음 한 번 새 시트를 만들어 연결한다
+  let created = false;
+  if (!SpreadsheetApp.getActive() && !PropertiesService.getScriptProperties().getProperty('SHEET_ID')) {
+    BOOK_ = SpreadsheetApp.create('연말정산 검토');
+    PropertiesService.getScriptProperties().setProperty('SHEET_ID', BOOK_.getId());
+    created = true;
+  }
   const ss = book_();
   ss.setSpreadsheetTimeZone(TZ);
 
@@ -62,8 +69,10 @@ function initialize() {
   setupFileSheet_(ss);
   setupMenuSheet_(ss);
   clearCaches_();
+  // 따로 만든 프로젝트에서 새로 만든 시트면 비어 있는 첫 시트(시트1)를 지운다
+  if (created) { const blank = ss.getSheets().find(x => x.getLastRow() === 0 && x.getName() !== SHEET.CONFIG); if (blank && ss.getSheets().length > 1) ss.deleteSheet(blank); }
 
-  notify_('기본 시트를 만들었습니다.\n\n' +
+  notify_((created ? `새 스프레드시트를 만들어 연결했습니다: ${ss.getUrl()}\n\n` : '') + '기본 시트를 만들었습니다.\n\n' +
     '1. [담당자] 시트에 이름·이메일·역할을 입력하세요.\n' +
     `2. 기존 검토 시트 내용을 [${SHEET.PEOPLE}_${year}] 시트 2행부터 붙여넣으세요. (열 이름이 같으면 순서가 달라도 됩니다)\n` +
     '3. 웹앱을 배포한 뒤 관리 메뉴에서 "권한 한 번에 적용"을 누르세요.');

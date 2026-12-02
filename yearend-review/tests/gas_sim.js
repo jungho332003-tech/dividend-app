@@ -68,7 +68,7 @@ function makeBook(name, id) {
   };
 }
 
-function makeEnv() {
+function makeEnv(opts = {}) {
   const sheets = [];
   let sid = 1;
   const books = {};
@@ -107,15 +107,16 @@ function makeEnv() {
   const g = {
     console,
     SpreadsheetApp: {
-      getActive: () => ss, getUi: () => ({ alert() {}, createMenu: () => chain, showModalDialog() {} }),
+      // standalone: script.google.com에서 따로 만든 프로젝트 (연결된 시트·문서 캐시·문서 잠금이 없다)
+      getActive: () => (opts.standalone ? null : ss), getUi: () => ({ alert() {}, createMenu: () => chain, showModalDialog() {} }),
       newDataValidation: () => chain, ProtectionType: { SHEET: 'S', RANGE: 'R' }, BorderStyle: {}, flush() {},
-      create: n => { const id = 'BOOK' + (Object.keys(books).length + 1); books[id] = makeBook(n, id); return books[id]; },
+      create: n => { if (opts.standalone && !scriptProps.SHEET_ID) return ss; const id = 'BOOK' + (Object.keys(books).length + 1); books[id] = makeBook(n, id); return books[id]; },
       openById: id => (id === 'SSID' ? ss : books[id]),
     },
     Session: { getActiveUser: () => ({ getEmail: () => state.user }), getEffectiveUser: () => ({ getEmail: () => state.user }) },
-    CacheService: { getDocumentCache: () => cacheObj },
+    CacheService: { getDocumentCache: () => (opts.standalone ? null : cacheObj), getScriptCache: () => cacheObj },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] ?? null, setProperty: (k, v) => { scriptProps[k] = v; } }), getUserProperties: () => ({ getProperty: k => { OPS.props++; return (userProps[state.user] || {})[k] ?? null; }, getProperties: () => { OPS.props++; return Object.assign({}, userProps[state.user] || {}); }, setProperty: (k, v) => { OPS.props++; (userProps[state.user] = userProps[state.user] || {})[k] = v; } }) },
-    LockService: { getDocumentLock: () => lockObj },
+    LockService: { getDocumentLock: () => (opts.standalone ? null : lockObj), getScriptLock: () => lockObj },
     Utilities: {
       formatDate: (d, tz, p) => { const k = new Date(d.getTime() + 9 * 3600e3); const pad = n => String(n).padStart(2, '0'); return p.replace('yyyy', k.getUTCFullYear()).replace('MM', pad(k.getUTCMonth() + 1)).replace('dd', pad(k.getUTCDate())).replace('HH', pad(k.getUTCHours())).replace('mm', pad(k.getUTCMinutes())); },
       getUuid: () => 'u' + Math.random().toString(36).slice(2) + Date.now().toString(36),
@@ -125,16 +126,31 @@ function makeEnv() {
     ScriptApp: { getService: () => ({ getUrl: () => 'https://webapp' }) },
     HtmlService: { createHtmlOutputFromFile: () => chain, createHtmlOutput: () => chain, createTemplateFromFile: () => { const t = { evaluate: () => { state.lastTemplate = t; return chain; } }; return t; } },
   };
-  vm.createContext(g);
-  vm.runInContext(fs.readFileSync(require('path').join(__dirname, '..', 'dist', 'Code.gs'), 'utf8') + '\n;this.__api = { COLS, initialize, apiBootstrap, apiSavePerson, apiLockPerson, apiUnlockPerson, apiImportPeople, apiBulkUpdate, apiAddPerson, apiDeletePerson, apiDeletePeople, apiAddLog, apiSaveNotice, apiDeleteNotice, apiAddNoticeComment, apiMarkRead, apiMarkUnread, apiSaveRule, apiDeleteRule, apiUploadFile, apiDeleteFile, apiAdminData, apiSaveMembers, apiSaveMenuAccess, apiSaveSettings, apiApplyPermissions, apiRevokeAccess, putCache_, cached_, peekCache_, decodePeople_, setupProtections, apiTemplateLink, apiSaveEvent, apiDeleteEvent, apiStartYear, apiCloseYear, apiSetYear, apiPoll, doGet, apiPersonHistory, apiEditLog, apiDeleteLog, apiExportStatus, CtxDate: Date };', g);
+  // 코드를 실어 api를 만든다. codePath를 바꿔 실으면 같은 시트·캐시·속성 위에서 다른 버전 코드를 돌릴 수 있다 (업데이트 재현)
+  const NAMES = ["COLS", "initialize", "apiBootstrap", "apiSavePerson", "apiLockPerson", "apiUnlockPerson", "apiImportPeople", "apiBulkUpdate", "apiAddPerson", "apiDeletePerson", "apiDeletePeople", "apiAddLog", "apiSaveNotice", "apiDeleteNotice", "apiAddNoticeComment", "apiMarkRead", "apiMarkUnread", "apiSaveRule", "apiDeleteRule", "apiUploadFile", "apiDeleteFile", "apiAdminData", "apiSaveMembers", "apiSaveMenuAccess", "apiSaveSettings", "apiApplyPermissions", "apiRevokeAccess", "putCache_", "cached_", "peekCache_", "decodePeople_", "setupProtections", "apiTemplateLink", "apiSaveEvent", "apiDeleteEvent", "apiStartYear", "apiCloseYear", "apiSetYear", "apiPoll", "doGet", "apiPersonHistory", "apiEditLog", "apiDeleteLog", "apiExportStatus"];
+  let ctxG = null;
+  const load = codePath => {
+    ctxG = Object.assign({}, g);
+    vm.createContext(ctxG);
+    const src = fs.readFileSync(codePath || require('path').join(__dirname, '..', 'dist', 'Code.gs'), 'utf8');
+    vm.runInContext(src + '\n;this.__api = {' + NAMES.map(n => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(',') + ', CtxDate: Date };', ctxG);
+    return ctxG.__api;
+  };
+  const raw = load(opts.codePath);
   // 실제 Apps Script는 요청마다 새로 실행된다: 실행 하나 동안만 쓰는 기억(읽어 둔 캐시·사용자 설정)을 요청마다 비운다
-  const fresh = 'for (const k in RAW_) delete RAW_[k]; for (const k in VAL_) delete VAL_[k]; UPROPS_ = null; VIEW_MEMO_ = null; BOOK_ = null;';
-  const api = {};
-  Object.keys(g.__api).forEach(k => {
-    const fn = g.__api[k];
-    api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections)/.test(k) ? (...args) => { vm.runInContext(fresh, g); return fn(...args); } : fn;
-  });
-  return { api, ss, state, cacheStore, books, scriptProps };
+  const fresh = ['RAW_', 'VAL_'].map(n => `if (typeof ${n} !== 'undefined') for (const k in ${n}) delete ${n}[k];`).join(' ') + ['UPROPS_', 'VIEW_MEMO_', 'BOOK_'].map(n => ` if (typeof ${n} !== 'undefined') ${n} = null;`).join('');
+  const wrap = rawApi => {
+    const api = {};
+    Object.keys(rawApi).forEach(k => {
+      const fn = rawApi[k];
+      api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections)/.test(k) ? (...args) => { vm.runInContext(fresh, ctxG); return fn(...args); } : fn;
+    });
+    return api;
+  };
+  const api = wrap(raw);
+  /** 같은 시트·캐시 위에서 다른 코드로 바꿔 싣기 (예전 버전 → 새 버전 업데이트 재현) */
+  const swapCode = codePath => Object.assign(api, wrap(load(codePath)));
+  return { api, ss, state, cacheStore, books, scriptProps, swapCode };
 }
 
 module.exports = { makeEnv, assert, OPS };

@@ -14,8 +14,9 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 const main = scripts.sort((a, b) => b[1].length - a[1].length)[0];
 const out = await minifyJs(main[1], { toplevel: false, compress: { passes: 2 }, mangle: true, format: { comments: false } });
 if (/<\/script/i.test(out.code)) throw new Error('압축 결과에 </script>가 생겼습니다');
-// 압축기가 '\uFFFD'(깨진 글자 표시)를 실제 글자로 바꾸므로 다시 이스케이프로 되돌린다 (문자열·정규식 안에서만 쓰임)
-out.code = out.code.replace(/\uFFFD/g, '\\ufffd');
+// 압축기가 '\uFFFD'(깨진 글자 표시)·'\uFEFF'(BOM) 같은 눈에 안 보이는 글자를 실제 글자로 바꾸므로 다시 이스케이프로 되돌린다
+// (문자열·정규식 안에서만 쓰인다. 편집기에 붙여넣을 때 지워지거나 바뀌지 않게)
+out.code = out.code.replace(/[\uFFFD\uFEFF\u200B-\u200F\u2028\u2029\u00A0]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 html = html.replace(main[0], () => `<script>${out.code}</script>`);
 
 fs.writeFileSync(dst, html);

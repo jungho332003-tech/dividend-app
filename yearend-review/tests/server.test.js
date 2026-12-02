@@ -750,4 +750,30 @@ function withDefaults(api) {
   });
 }
 
+// script.google.com에서 따로 만든 프로젝트: 연결된 시트·문서 캐시·문서 잠금이 없다
+{
+  const { api, ss, state, scriptProps } = makeEnv({ standalone: true });
+  state.user = 'owner@x.com';
+  ok('따로 만든 프로젝트: initialize 전에는 첫 화면에 이유를 넣어 보낸다', () => {
+    api.doGet();
+    assert(/initialize/.test(JSON.parse(state.lastTemplate.boot).bootError));
+  });
+  ok('따로 만든 프로젝트: initialize가 시트를 만들어 연결하고 저장·조회가 된다', () => {
+    api.initialize();
+    assert(scriptProps.SHEET_ID, '시트 ID 저장');
+    const mem = ss.getSheetByName('담당자');
+    mem.getRange(2, 1, 5, 6).clearContent();
+    mem.getRange(2, 1, 2, 6).setValues([[1, '정해린', 'lead@x.com', '총괄', 'N', ''], [2, '김도현', 'kim@x.com', '응대담당', 'N', '']]);
+    state.user = 'lead@x.com';
+    api.apiImportPeople([{ empNo: '1', name: 'a', owner: '김도현' }]);
+    state.user = 'kim@x.com';
+    api.apiAddLog('1', '전화', '통화');
+    const b = api.apiBootstrap();
+    assert.strictEqual(b.me.name, '김도현');
+    assert.strictEqual(b.logs.length, 1);
+    api.doGet();
+    assert(JSON.parse(state.lastTemplate.boot).me, '첫 화면 데이터 포함');
+  });
+}
+
 console.log(`\n${pass} passed${process.exitCode ? ' (with failures)' : ''}`);

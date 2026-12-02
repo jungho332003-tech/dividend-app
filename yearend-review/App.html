@@ -302,6 +302,10 @@
     background: var(--ink); color: var(--panel); border-radius: 8px; padding: 10px 16px; box-shadow: var(--shadow); max-width: calc(100% - 32px);
   }
   .loading { color: var(--muted); padding: 40px 0; text-align: center; }
+  .load-err { max-width: 560px; margin: 40px auto; padding: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .load-err h2 { margin: 0 0 10px; font-size: 17px; }
+  .load-err-msg { padding: 10px 12px; border-radius: 8px; background: var(--panel-2); color: var(--ink); font-family: ui-monospace, Consolas, monospace; font-size: 13px; word-break: break-all; }
+  .load-err .hint { margin: 12px 0 16px; line-height: 1.6; }
 
   @media (max-width: 1080px) {
     .kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
@@ -677,6 +681,20 @@
 <!-- MOCK -->
 
 <script>
+  // 화면 스크립트 자체가 실행되지 못하면(문법 오류 등) "불러오는 중…"에 멈추지 않고 이유를 보여 준다
+  window.addEventListener('error', function (ev) {
+    var m = document.getElementById('main');
+    if (!m || !m.querySelector('.loading') || (typeof D !== 'undefined' && D)) return;
+    m.innerHTML = '<div class="load-err"><h2>화면을 불러오지 못했습니다</h2><p class="load-err-msg"></p><p class="hint">새로고침(F5)해 보세요. 계속 같으면 위 문구를 관리자에게 알려 주세요.</p></div>';
+    m.querySelector('.load-err-msg').textContent = (ev.message || '스크립트 오류') + (ev.lineno ? ' (줄 ' + ev.lineno + ')' : '');
+  });
+  // 서버 응답이 오래 없으면 안내를 덧붙인다
+  setTimeout(function () {
+    var l = document.querySelector('#main > .loading');
+    if (l && !l.querySelector('.hint')) l.insertAdjacentHTML('beforeend', '<p class="hint">응답이 늦어지고 있습니다. 새로고침(F5)해 보세요.</p>');
+  }, 20000);
+</script>
+<script>
   /* ================= 서버 호출 ================= */
   function call(fn, ...args) {
     return new Promise((resolve, reject) => {
@@ -834,20 +852,31 @@
   function takeBoot() {
     if (bootUsed) return null;
     bootUsed = true;
-    try { const el = document.getElementById('boot'); const d = el && JSON.parse(el.textContent); if (el) el.textContent = ''; return d && d.me ? d : null; } catch (e) { return null; }
+    try { const el = document.getElementById('boot'); const d = el && JSON.parse(el.textContent); if (el) el.textContent = ''; return d && (d.me || d.bootError) ? d : null; } catch (e) { return null; }
   }
 
   function load() {
     const boot = takeBoot();
-    return (boot ? Promise.resolve(boot) : call('apiBootstrap')).then(data => {
-      const first = !D;
+    const first = !D;
+    return (boot && boot.bootError ? Promise.reject(new Error(boot.bootError)) : boot ? Promise.resolve(boot) : call('apiBootstrap')).then(data => {
       setData(data);
       // 담당으로 지정된 대상자가 없으면 서류 검토를 전체 목록으로 연다
       if (first && !D.people.some(isMine)) reviewTab = 'all';
       render();
       schedulePoll(POLL_MS);
       prefetchAdmin();
-    }).catch(fail);
+    }).catch(e => { if (first) { D = null; showLoadError(e); } else fail(e); });
+  }
+  /** 첫 화면을 못 띄웠을 때: "불러오는 중…"에 멈춰 있지 않고 이유와 다시 시도 단추를 보여 준다 */
+  function showLoadError(e) {
+    $('#main').innerHTML = `<div class="load-err"><h2>화면을 불러오지 못했습니다</h2>
+      <p class="load-err-msg">${esc(e && e.message ? e.message : String(e))}</p>
+      <p class="hint">잠시 뒤 다시 시도해 보세요. 계속 같으면 위 문구를 관리자에게 알려 주세요.<br>관리자: 코드를 새로 붙여넣었다면 Apps Script 편집기에서 <b>initialize</b>를 한 번 실행한 뒤 「배포 관리 → 새 버전」으로 다시 배포하세요.</p>
+      <button class="btn primary" onclick="retryLoad()">다시 시도</button></div>`;
+  }
+  function retryLoad() {
+    $('#main').innerHTML = '<div class="loading">불러오는 중…</div>';
+    load();
   }
 
   /** 관리자: 권한 관리 화면 자료(공유 상태 확인이 느림)를 쉬는 동안 미리 받아 둔다 */
