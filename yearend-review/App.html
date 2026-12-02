@@ -693,7 +693,12 @@
     var l = document.querySelector('#main > .loading');
     if (!l || l.querySelector('.hint')) return;
     l.insertAdjacentHTML('beforeend', '<p class="hint">응답이 늦어지고 있습니다. 조금 더 기다리거나 새로고침(F5)해 보세요.</p><p class="hint load-diag"></p>');
-    try { l.querySelector('.load-diag').textContent = loadDiag(); } catch (e) { l.querySelector('.load-diag').textContent = '진단: 화면 스크립트가 실행되지 않았습니다 (' + e.message + ')'; }
+    try { l.querySelector('.load-diag').textContent = loadDiag(); } catch (e) {
+      // 본문 스크립트가 아예 돌지 않음: 파일 끝(endMark)까지 왔는지, 스크립트가 몇 자 왔는지 보여 준다
+      var sc = document.scripts, last = sc[sc.length - 1];
+      l.querySelector('.load-diag').textContent = '진단: 화면 스크립트가 실행되지 않았습니다 · 파일 끝 ' + (document.getElementById('endMark') ? '있음' : '없음 (App.html이 끝까지 들어가지 않았습니다)') +
+        ' · 스크립트 ' + sc.length + '개, 마지막 ' + (last ? last.text.length.toLocaleString() : 0) + '자 · 문서 ' + document.readyState;
+    }
   }, 20000);
 </script>
 <script>
@@ -2734,5 +2739,6 @@
 
   load();
 </script>
+<i id="endMark" hidden></i>
 
 </body></html>
