@@ -750,6 +750,51 @@ function withDefaults(api) {
   });
 }
 
+// 시트를 직접 고친 경우: 웹앱 캐시(6시간)를 onEdit가 지운다
+{
+  const { api, ss, state, cacheStore } = makeEnv();
+  state.user = 'owner@x.com';
+  api.initialize();
+  const Y = String(ss.getSheetByName('설정').get(3, 2));
+  const mem = ss.getSheetByName('담당자');
+  mem.getRange(2, 1, 5, 6).clearContent();
+  mem.getRange(2, 1, 2, 6).setValues([[1, '정해린', 'lead@x.com', '총괄', 'N', ''], [2, '김도현', 'kim@x.com', '응대담당', 'N', '']]);
+  state.user = 'lead@x.com';
+  api.apiImportPeople([{ empNo: '1', name: '가', note1: '처음' }]);
+  const sh = ss.getSheetByName('대상자_' + Y);
+  const col = sh.getRange(1, 1, 1, 40).getValues()[0].indexOf(api.COLS.find(c => c.k === 'note1').l) + 1;
+  const note = () => { const b = api.apiBootstrap(); const k = b.people.k.indexOf('note1'); return b.people.r[0][k + 3]; };
+  const edit = s => api.onEdit({ range: { getSheet: () => s } });
+  ok('캐시는 오래 둔다 (시트를 직접 고쳐도 onEdit 전에는 캐시 값)', () => {
+    assert.strictEqual(note(), '처음');
+    sh.getRange(2, col, 1, 1).setValues([['직접 고침']]);
+    assert.strictEqual(note(), '처음');
+  });
+  ok('대상자 시트를 직접 고치면 onEdit가 그 캐시를 지우고 자동 새로고침에도 잡힌다', () => {
+    const stamp = api.apiBootstrap().stamp;
+    edit(sh);
+    const r = api.apiPoll(stamp);
+    assert(r.people, '자동 새로고침이 대상자를 다시 받음');
+    assert.strictEqual(note(), '직접 고침');
+  });
+  ok('담당자 시트를 직접 고치면 전체 캐시를 지운다', () => {
+    mem.getRange(3, 2, 1, 1).setValues([['김도현2']]);
+    assert(api.apiBootstrap().staff.some(s => s.name === '김도현'));
+    edit(mem);
+    assert(api.apiBootstrap().staff.some(s => s.name === '김도현2'));
+  });
+  ok('변경이력 시트 편집은 캐시를 건드리지 않는다', () => {
+    const n = Object.keys(cacheStore).length;
+    edit(ss.getSheetByName('변경이력_' + Y));
+    assert.strictEqual(Object.keys(cacheStore).length, n);
+  });
+  ok('메뉴 「웹앱 자료 새로 읽기」: 행을 지운 뒤에도 새로 읽는다', () => {
+    sh.deleteRows ? sh.deleteRows(2, 1) : sh.getRange(2, 1, 1, 40).clearContent();
+    api.refreshWebAppData();
+    assert.strictEqual(api.apiBootstrap().people.r.length, 0);
+  });
+}
+
 // script.google.com에서 따로 만든 프로젝트: 연결된 시트·문서 캐시·문서 잠금이 없다
 {
   const { api, ss, state, scriptProps } = makeEnv({ standalone: true });

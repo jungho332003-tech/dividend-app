@@ -273,7 +273,7 @@ table.cards td.c-wide{grid-column:1/-1}
 .mtop select{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:3px 6px;font-size:13px!important}}
 .saving{position:fixed;right:16px;top:calc(12px + env(safe-area-inset-top,0));z-index:65;background:var(--panel);color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:4px 12px;font-size:12px;box-shadow:var(--shadow)}
 .chip.info{background:var(--accent-soft);color:var(--accent-2)}
-.alert-row.lv-긴급 .alert-tag,.chip.lv-긴급{background:var(--warn-bg);color:var(--warn-ink)}
+.chip.lv-긴급{background:var(--warn-bg);color:var(--warn-ink)}
 .chip.cat-응대지침,.chip.lv-중요{background:var(--pend-bg);color:var(--pend-ink)}
 .chip.cat-질문,.mini span{background:var(--panel-2);color:var(--muted)}
 .unread{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:6px;vertical-align:2px}
@@ -293,15 +293,20 @@ table.cards td.c-wide{grid-column:1/-1}
 .bulk-bar{flex-wrap:wrap;gap:8px 12px;padding:10px 12px;margin-bottom:10px;border:1px solid var(--accent);border-radius:10px;background:var(--accent-soft);font-size:13px;position:sticky;top:8px;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.08)}
 .bulk-bar label{gap:6px;white-space:nowrap}
 .bulk-bar .field-in{min-width:120px;padding-top:6px;padding-bottom:6px}
+.sheet-grid tr.gone td{color:var(--muted);background:var(--panel-2)}
 .sheet-grid tr.gone td.nm{text-decoration:line-through;text-decoration-color:var(--line)}
-.alert-row.lv-중요 .alert-tag,.chip.emp-휴직{background:var(--pend-bg);color:var(--pend-ink)}
-.bools label.off,.chip.emp-퇴사,.sheet-grid tr.gone td{color:var(--muted);background:var(--panel-2)}
-.bools label,.chip.emp-퇴사{border:1px solid var(--line)}
+.chip.emp-휴직{background:var(--pend-bg);color:var(--pend-ink)}
+.chip.emp-퇴사{background:var(--panel-2);color:var(--muted);border:1px solid var(--line)}
 .modal.wide{max-width:820px}
-.bools,.form .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.bools,.form .three{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}
+.form .fld{gap:2px}
+.form .fld label{font-size:12px;color:var(--ink-2)}
+.bools label,.form .field-in{padding:4px 8px;font-size:13.5px;border-radius:6px}
+.form textarea.field-in{min-height:56px!important}
+.form .bools .check{width:15px;height:15px;flex:none}
 .bools{gap:6px}
-.bools label{display:flex;gap:8px;align-items:center;border-radius:7px;padding:7px 9px;font-weight:400;cursor:pointer}
-.bools label.off{cursor:default}
+.bools label{display:flex;gap:8px;align-items:center;border:1px solid var(--line);font-size:13px;font-weight:400;cursor:pointer}
+.bools label.off{cursor:default;color:var(--muted);background:var(--panel-2)}
 .logs,.sec{display:flex}
 .sec{font-size:12.5px;font-weight:700;color:var(--accent-2);padding-bottom:4px;border-bottom:1px solid var(--line);margin-top:6px;justify-content:space-between;gap:8px}
 .sec span{font-weight:400;color:var(--muted)}
@@ -350,6 +355,8 @@ table.cards td.c-wide{grid-column:1/-1}
 .alert-row:first-child{border-top:0}
 .alert-row:hover{background:var(--panel-2)}
 .alert-tag{font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent-2)}
+.alert-row.lv-긴급 .alert-tag{background:var(--warn-bg);color:var(--warn-ink)}
+.alert-row.lv-중요 .alert-tag{background:var(--pend-bg);color:var(--pend-ink)}
 .alert-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .alert-date{color:var(--muted);font-size:12px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
@@ -944,7 +951,7 @@ window.MockApi = (function () {
   }, 20000);
 </script>
 <script>function call(e,...t){return new Promise((n,a)=>{if(window.google&&google.script&&google.script.run){const s=e+"#"+ ++call.n,l=window.__calls=window.__calls||{};l[s]=Date.now();const i=e=>t=>{delete l[s],e(t)};google.script.run.withSuccessHandler(i(n)).withFailureHandler(i(a))[e](...t)}else window.MockApi?setTimeout(()=>{try{n(JSON.parse(JSON.stringify(window.MockApi[e](...t))))}catch(e){a(e)}
-},MockApi.delay&&MockApi.delay[e]||120):a(new Error("서버에 연결할 수 없습니다."))})}call.n=0;const BUILD="1202-1643";let D=null,page="dash",reviewTab="mine",reviewStatus="all";const KEEP="\0keep"
+},MockApi.delay&&MockApi.delay[e]||120):a(new Error("서버에 연결할 수 없습니다."))})}call.n=0;const BUILD="1202-1659";let D=null,page="dash",reviewTab="mine",reviewStatus="all";const KEEP="\0keep"
 ;let reviewOwner="",reviewEmp="",picked=new Set,bulkOwner=KEEP,bulkOwner2=KEEP,bulkField="",bulkOn="1",reviewQuery="",logQuery="",noticeFilter="all",showOld=!1,openNotice=null,ruleCat="all",ruleQuery="",openRule=null,fileArea="all",fileQuery="";const $=e=>document.querySelector(e),esc=e=>String(null==e?"":e).replace(/[&<>"']/g,e=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
 }[e])),now=()=>window.MockApi&&MockApi.now?MockApi.now():new Date,pad2=e=>String(e).padStart(2,"0"),todayKey=()=>{const e=now();return`${e.getFullYear()}-${pad2(e.getMonth()+1)}-${pad2(e.getDate())}`};function toast(e){const t=$("#toast");t.textContent=e,t.hidden=!1,clearTimeout(toast.t),toast.t=setTimeout(()=>{t.hidden=!0},3200)}function fail(e){toast(e&&e.message?e.message:String(e))}
 function applyData(e){if(e){if(e.personPatch){const t=e.oldId||e.personPatch.id;let n=D.people.findIndex(e=>e.id===t);n<0&&(n=D.people.findIndex(t=>t.id===e.personPatch.id)),n>=0?D.people[n]=e.personPatch:D.people.push(e.personPatch)}if(e.logAdded){const t=D.logs.findIndex(t=>t._tmp&&t.empNo===e.logAdded.empNo&&t.body===e.logAdded.body);t>=0?D.logs[t]=e.logAdded:D.logs.unshift(e.logAdded)}

@@ -124,10 +124,13 @@ function makeEnv(opts = {}) {
     },
     DriveApp: { getFolderById: id => { if (id !== 'FOLDER') throw new Error('no folder'); return root; }, getFileById: id => books[id] ? { isTrashed: () => false } : id === 'SSID' ? { getOwner: () => ({ getEmail: () => 'owner@x.com' }), getEditors: () => [], getViewers: () => [], addEditor(e) { state.editors[e] = 1; }, removeEditor() {}, removeViewer() {} } : (state.files[id] || (() => { throw new Error('nf'); })()) },
     ScriptApp: { getService: () => ({ getUrl: () => 'https://webapp' }) },
-    HtmlService: { createHtmlOutputFromFile: () => chain, createHtmlOutput: () => chain, createTemplateFromFile: () => { const t = { evaluate: () => { state.lastTemplate = t; return chain; } }; return t; } },
+    HtmlService: {
+      // doGet: App 파일 내용의 자리표시(<?!= boot ?>)를 바꿔 끼운 결과에서 첫 화면 데이터를 꺼내 둔다 (state.lastTemplate.boot)
+      createHtmlOutputFromFile: () => Object.assign(Object.create(chain), { getContent: () => '\u0001<?!= boot ?>' }),
+      createHtmlOutput: html => { if (String(html).charAt(0) === '\u0001') state.lastTemplate = { boot: html.slice(1) }; return chain; }, createTemplateFromFile: () => { const t = { evaluate: () => { state.lastTemplate = t; return chain; } }; return t; } },
   };
   // 코드를 실어 api를 만든다. codePath를 바꿔 실으면 같은 시트·캐시·속성 위에서 다른 버전 코드를 돌릴 수 있다 (업데이트 재현)
-  const NAMES = ["COLS", "initialize", "apiBootstrap", "apiSavePerson", "apiLockPerson", "apiUnlockPerson", "apiImportPeople", "apiBulkUpdate", "apiAddPerson", "apiDeletePerson", "apiDeletePeople", "apiAddLog", "apiSaveNotice", "apiDeleteNotice", "apiAddNoticeComment", "apiMarkRead", "apiMarkUnread", "apiSaveRule", "apiDeleteRule", "apiUploadFile", "apiDeleteFile", "apiAdminData", "apiSaveMembers", "apiSaveMenuAccess", "apiSaveSettings", "apiApplyPermissions", "apiRevokeAccess", "putCache_", "cached_", "peekCache_", "decodePeople_", "setupProtections", "apiTemplateLink", "apiSaveEvent", "apiDeleteEvent", "apiStartYear", "apiCloseYear", "apiSetYear", "apiPoll", "doGet", "apiPersonHistory", "apiEditLog", "apiDeleteLog", "apiExportStatus"];
+  const NAMES = ["COLS", "initialize", "apiBootstrap", "apiSavePerson", "apiLockPerson", "apiUnlockPerson", "apiImportPeople", "apiBulkUpdate", "apiAddPerson", "apiDeletePerson", "apiDeletePeople", "apiAddLog", "apiSaveNotice", "apiDeleteNotice", "apiAddNoticeComment", "apiMarkRead", "apiMarkUnread", "apiSaveRule", "apiDeleteRule", "apiUploadFile", "apiDeleteFile", "apiAdminData", "apiSaveMembers", "apiSaveMenuAccess", "apiSaveSettings", "apiApplyPermissions", "apiRevokeAccess", "putCache_", "cached_", "peekCache_", "decodePeople_", "setupProtections", "apiTemplateLink", "apiSaveEvent", "apiDeleteEvent", "apiStartYear", "apiCloseYear", "apiSetYear", "apiPoll", "doGet", "apiPersonHistory", "apiEditLog", "apiDeleteLog", "apiExportStatus", "onEdit", "refreshWebAppData"];
   let ctxG = null;
   const load = codePath => {
     ctxG = Object.assign({}, g);
@@ -143,7 +146,7 @@ function makeEnv(opts = {}) {
     const api = {};
     Object.keys(rawApi).forEach(k => {
       const fn = rawApi[k];
-      api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections)/.test(k) ? (...args) => { vm.runInContext(fresh, ctxG); return fn(...args); } : fn;
+      api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections|onEdit|refreshWebAppData)/.test(k) ? (...args) => { vm.runInContext(fresh, ctxG); return fn(...args); } : fn;
     });
     return api;
   };

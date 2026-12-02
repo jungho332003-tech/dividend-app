@@ -195,15 +195,15 @@ function normScope_(v) {
 }
 
 /**
- * 매 요청에 필요한 설정·담당자 목록. 두 시트를 매번 읽지 않도록 60초 캐시한다
- * (웹앱에서 담당자·설정을 저장하면 바로 지워지고, 시트를 직접 고치면 최대 60초 뒤 반영).
+ * 매 요청에 필요한 설정·담당자 목록. 두 시트를 매번 읽지 않도록 캐시한다
+ * (웹앱에서 담당자·설정을 저장하면 바로 지워지고, 시트를 직접 고치면 onEdit가 지운다).
  */
 function getContext() {
   const base = cached_(CK.ctx, () => {
     const c = getConfig();
     const cfg = {};
     Object.keys(c).forEach(k => { cfg[k] = c[k] instanceof Date ? ymd(c[k]) : c[k]; });
-    return { cfg: cfg, members: getMembers(), years: findYears_() };
+    return { cfg: cfg, members: getMembers(), years: findYears_(), url: book_().getUrl() };
   });
   const baseYear = String(base.cfg[CFG.YEAR] || defaultYear_());
   return {
@@ -213,6 +213,7 @@ function getContext() {
     years: yearsWith_(base.years, baseYear), // 관리하는 연도 목록 (최근 연도 먼저)
     year: viewYear_(),                      // 지금 접속자가 보고 있는 연도
     members: base.members,
+    url: base.url || '',                    // 원본 스프레드시트 주소
     closed: closedYears_(base.cfg),         // 마감된 연도 목록
   };
 }

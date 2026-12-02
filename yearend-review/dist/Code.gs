@@ -204,15 +204,15 @@ function normScope_(v) {
 }
 
 /**
- * 매 요청에 필요한 설정·담당자 목록. 두 시트를 매번 읽지 않도록 60초 캐시한다
- * (웹앱에서 담당자·설정을 저장하면 바로 지워지고, 시트를 직접 고치면 최대 60초 뒤 반영).
+ * 매 요청에 필요한 설정·담당자 목록. 두 시트를 매번 읽지 않도록 캐시한다
+ * (웹앱에서 담당자·설정을 저장하면 바로 지워지고, 시트를 직접 고치면 onEdit가 지운다).
  */
 function getContext() {
   const base = cached_(CK.ctx, () => {
     const c = getConfig();
     const cfg = {};
     Object.keys(c).forEach(k => { cfg[k] = c[k] instanceof Date ? ymd(c[k]) : c[k]; });
-    return { cfg: cfg, members: getMembers(), years: findYears_() };
+    return { cfg: cfg, members: getMembers(), years: findYears_(), url: book_().getUrl() };
   });
   const baseYear = String(base.cfg[CFG.YEAR] || defaultYear_());
   return {
@@ -222,6 +222,7 @@ function getContext() {
     years: yearsWith_(base.years, baseYear), // 관리하는 연도 목록 (최근 연도 먼저)
     year: viewYear_(),                      // 지금 접속자가 보고 있는 연도
     members: base.members,
+    url: base.url || '',                    // 원본 스프레드시트 주소
     closed: closedYears_(base.cfg),         // 마감된 연도 목록
   };
 }
@@ -367,8 +368,38 @@ function onOpen() {
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('⚙️ 관리자 설정')
       .addItem('1. 기본 시트 만들기', 'initialize')
-      .addItem('2. 시트 보호 적용', 'setupProtections'))
+      .addItem('2. 시트 보호 적용', 'setupProtections')
+      .addItem('3. 웹앱 자료 새로 읽기 (시트에서 행을 지우거나 옮긴 뒤)', 'refreshWebAppData'))
     .addToUi();
+}
+
+/**
+ * 시트를 직접 고치면 웹앱 캐시에서 그 부분을 지운다 (웹앱은 6시간 캐시를 쓰므로).
+ * 웹앱이 저장한 내용에는 실행되지 않는다. 행 삭제·이동은 onEdit가 모르므로 메뉴 「웹앱 자료 새로 읽기」를 쓴다.
+ */
+function onEdit(e) {
+  try {
+    const name = e && e.range ? e.range.getSheet().getName() : '';
+    const m = /^(.+)_(\d{4})$/.exec(name);
+    const part = m && { [SHEET.PEOPLE]: 'people', [SHEET.LOGS]: 'logs', [SHEET.EVENTS]: 'events' }[m[1]];
+    if (part) return dropCache_(`${part}:${m[2]}`); // 버전도 바뀌어 열려 있는 화면도 자동 새로고침 때 받아 간다
+    if (m && m[1] === SHEET.HISTORY) return;          // 변경이력은 화면 캐시와 상관없다
+    clearAllData_();                                  // 담당자·설정·공지·기준·첨부 등 (드물다)
+  } catch (err) { /* 편집은 막지 않는다 */ }
+}
+
+function refreshWebAppData() {
+  clearAllData_();
+  notify_('웹앱 자료를 시트에서 새로 읽도록 했습니다. 담당자 화면에는 다음 자동 새로고침(1분 30초 안) 때 반영됩니다.');
+}
+
+/** 모든 캐시를 지우고 버전도 바꿔, 열려 있는 화면도 다음 자동 새로고침 때 새로 받게 한다 */
+function clearAllData_() {
+  const years = yearsWith_(findYears_(), baseYear_());
+  clearCaches_();
+  const vers = {};
+  years.forEach(y => POLL_PARTS_.forEach(p => { vers[`v:${p}:${y}`] = Utilities.getUuid(); }));
+  try { cache_().putAll(vers, 21600); } catch (e) { /* 캐시 없음 */ }
 }
 
 function showWebAppLink() {
@@ -2413,8 +2444,7 @@ function apiRevokeAccess(email) {
 
 function doGet() {
   // 첫 화면 데이터를 페이지에 같이 넣어 보낸다: 페이지가 뜬 뒤 서버에 한 번 더 묻는 왕복(보통 1초 안팎)이 없어진다
-  const t = HtmlService.createTemplateFromFile('App');
-  let boot = null, team = '연말정산 검토';
+  let boot, team = '연말정산 검토';
   try {
     boot = apiBootstrap();
     team = boot.team || team;
@@ -2422,9 +2452,11 @@ function doGet() {
     // 못 만들면 그 이유를 넣어 보내 화면에 바로 보여 준다 (같은 오류로 한 번 더 묻지 않는다)
     boot = { bootError: e && e.message ? e.message : String(e) };
   }
+  // 템플릿(createTemplateFromFile)은 큰 파일을 매번 컴파일해 느리므로, 파일 내용에서 자리표시만 바꿔 끼운다.
   // <script type="application/json"> 안에 넣으므로 '<'는 \u003c로 바꿔 태그가 끊기지 않게 한다
-  t.boot = boot ? JSON.stringify(boot).replace(/</g, '\\u003c') : 'null';
-  return t.evaluate()
+  const json = JSON.stringify(boot).replace(/</g, '\\u003c');
+  const html = HtmlService.createHtmlOutputFromFile('App').getContent().replace('<?!= boot ?>', () => json);
+  return HtmlService.createHtmlOutput(html)
     .setTitle(team)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     // 휴대폰 홈 화면에 추가했을 때 앱처럼 보이게
@@ -2433,7 +2465,7 @@ function doGet() {
 }
 
 /* ---------- 캐시 ----------
- * 시트 전체를 매번 읽지 않도록 60초간 캐시한다 (담당자 전체가 공유). 시트를 직접 고친 내용은 최대 60초 뒤 보인다.
+ * 시트 전체를 매번 읽지 않도록 6시간 캐시한다 (담당자 전체가 공유). 시트를 직접 고치면 onEdit가 그 부분을 지운다.
  *  - 한 번의 실행 안에서는 여러 키를 한꺼번에 읽어 두고(warmCache_) 같은 값을 다시 묻지 않는다.
  *  - 저장할 때마다 그 부분의 "버전"을 바꾼다. 시트를 읽어 캐시를 만드는 사이 저장이 있었으면 그 캐시는 버린다.
  *  - 캐시 한 칸은 100KB까지라 바이트 기준으로 나눠 저장한다 (한글은 3바이트).
@@ -2441,7 +2473,10 @@ function doGet() {
  *    목록 머리(CHUNKS:n|변경분id)와 변경분 id가 맞을 때만 합쳐 쓰고, 어긋나면 시트에서 새로 읽는다.
  */
 
-const CACHE_TTL = 60;
+// 시트에 붙은 프로젝트는 시트를 직접 고치면 onEdit가 그 부분 캐시를 지우므로 6시간(최대) 둔다.
+// 따로 만든 프로젝트는 onEdit가 없어 5분만 둔다 (시트를 직접 고친 내용이 그만큼 늦게 보일 수 있다).
+let BOUND_ = null;
+const cacheTtl_ = () => ((BOUND_ === null ? (BOUND_ = !!SpreadsheetApp.getActive()) : BOUND_) ? 21600 : 300);
 const CHUNK_BYTES = 95000;
 const MAX_CHUNKS = 100;
 // 연도별 데이터는 보고 있는 연도를 붙여 따로 캐시한다 (people:2026, people:2027 …)
@@ -2596,13 +2631,13 @@ function putCache_(key, value, ttl) {
     const parts = splitBytes_(s, CHUNK_BYTES);
     // 변경분을 붙일 수 있는 목록은 한 조각이어도 머리를 따로 둔다
     if (parts.length === 1 && !DELTAS_[kind_(key)]) {
-      cache_().put(key, s, ttl || CACHE_TTL);
+      cache_().put(key, s, ttl || cacheTtl_());
     } else {
       if (parts.length > MAX_CHUNKS) return false; // 너무 크면 캐시하지 않는다
       const map = {};
       parts.forEach((x, i) => { map[`${key}#${i}`] = x; });
       map[key] = 'CHUNKS:' + parts.length;
-      cache_().putAll(map, ttl || CACHE_TTL);
+      cache_().putAll(map, ttl || cacheTtl_());
     }
     VAL_[key] = value;
     return true;
@@ -2640,7 +2675,7 @@ function patchDelta_(key, add) {
   const map = {};
   map['d:' + key] = JSON.stringify(d);
   map[key] = `CHUNKS:${m[1]}|${d.id}`;
-  try { cache_().putAll(map, CACHE_TTL); } catch (e) { removeCache_(key); }
+  try { cache_().putAll(map, cacheTtl_()); } catch (e) { removeCache_(key); }
   forget_(key);
 }
 
@@ -2789,7 +2824,7 @@ function apiBootstrap() {
     closed: ctx.closed.indexOf(ctx.year) >= 0,
     eventKinds: EVENT_KINDS,
     events: can('dash') ? cached_(CK.events, () => readEvents_(ss)) : [],
-    sheetUrl: me.isAdmin ? ss.getUrl() : '', // 원본 시트 단추는 관리자에게만
+    sheetUrl: me.isAdmin ? ctx.url : '', // 원본 시트 단추는 관리자에게만
     me: me,
     staff: ctx.members.map(m => ({ name: m.name, role: m.role })),
     cols: COLS.map(c => ({ k: c.k, l: c.l, t: c.t || '', g: c.g, who: c.who, re: c.re || '', loose: !!c.loose })),

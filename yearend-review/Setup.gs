@@ -8,8 +8,38 @@ function onOpen() {
     .addSeparator()
     .addSubMenu(SpreadsheetApp.getUi().createMenu('⚙️ 관리자 설정')
       .addItem('1. 기본 시트 만들기', 'initialize')
-      .addItem('2. 시트 보호 적용', 'setupProtections'))
+      .addItem('2. 시트 보호 적용', 'setupProtections')
+      .addItem('3. 웹앱 자료 새로 읽기 (시트에서 행을 지우거나 옮긴 뒤)', 'refreshWebAppData'))
     .addToUi();
+}
+
+/**
+ * 시트를 직접 고치면 웹앱 캐시에서 그 부분을 지운다 (웹앱은 6시간 캐시를 쓰므로).
+ * 웹앱이 저장한 내용에는 실행되지 않는다. 행 삭제·이동은 onEdit가 모르므로 메뉴 「웹앱 자료 새로 읽기」를 쓴다.
+ */
+function onEdit(e) {
+  try {
+    const name = e && e.range ? e.range.getSheet().getName() : '';
+    const m = /^(.+)_(\d{4})$/.exec(name);
+    const part = m && { [SHEET.PEOPLE]: 'people', [SHEET.LOGS]: 'logs', [SHEET.EVENTS]: 'events' }[m[1]];
+    if (part) return dropCache_(`${part}:${m[2]}`); // 버전도 바뀌어 열려 있는 화면도 자동 새로고침 때 받아 간다
+    if (m && m[1] === SHEET.HISTORY) return;          // 변경이력은 화면 캐시와 상관없다
+    clearAllData_();                                  // 담당자·설정·공지·기준·첨부 등 (드물다)
+  } catch (err) { /* 편집은 막지 않는다 */ }
+}
+
+function refreshWebAppData() {
+  clearAllData_();
+  notify_('웹앱 자료를 시트에서 새로 읽도록 했습니다. 담당자 화면에는 다음 자동 새로고침(1분 30초 안) 때 반영됩니다.');
+}
+
+/** 모든 캐시를 지우고 버전도 바꿔, 열려 있는 화면도 다음 자동 새로고침 때 새로 받게 한다 */
+function clearAllData_() {
+  const years = yearsWith_(findYears_(), baseYear_());
+  clearCaches_();
+  const vers = {};
+  years.forEach(y => POLL_PARTS_.forEach(p => { vers[`v:${p}:${y}`] = Utilities.getUuid(); }));
+  try { cache_().putAll(vers, 21600); } catch (e) { /* 캐시 없음 */ }
 }
 
 function showWebAppLink() {
