@@ -15,9 +15,13 @@ const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 const main = scripts.sort((a, b) => b[1].length - a[1].length)[0];
 const out = await minifyJs(main[1], { toplevel: false, compress: { passes: 2 }, mangle: true, format: { comments: false, max_line_len: 400 } });
 if (/<\/script/i.test(out.code)) throw new Error('압축 결과에 </script>가 생겼습니다');
-// 압축기가 '\uFFFD'(깨진 글자 표시)·'\uFEFF'(BOM) 같은 눈에 안 보이는 글자를 실제 글자로 바꾸므로 다시 이스케이프로 되돌린다
-// (문자열·정규식 안에서만 쓰인다. 편집기에 붙여넣을 때 지워지거나 바뀌지 않게)
-out.code = out.code.replace(/[\uFFFD\uFEFF\u200B-\u200F\u2028\u2029\u00A0]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+// Apps Script 웹앱은 화면 스크립트 안의 '//'를 주석으로 보고 그 줄 뒤를 지워 버리는 경우가 있다
+// (실제 배포에서 "https://" 뒤가 잘려 스크립트가 깨졌다). 압축본에는 주석이 없으므로 '//'는 모두 문자열·정규식 안이다 → 같은 뜻인 '\/\/'로 쓴다.
+if (/\\\/\//.test(out.code)) throw new Error("압축 결과에 '\\//'가 있어 안전하게 바꿀 수 없습니다");
+out.code = out.code.replace(/\/\//g, '\\/\\/').replace(/\/\*/g, '\\/*');
+// 눈에 안 보이는 글자·\u 이스케이프는 붙여넣기·배포 과정에서 바뀔 수 있어 쓰지 않는다 (원본에서 String.fromCharCode로 쓸 것)
+const bad = out.code.match(/[\uFFFD\uFEFF\u200B-\u200F\u2028\u2029\u00A0]|\\u[0-9a-fA-F{]/);
+if (bad) throw new Error(`압축 결과에 바뀌기 쉬운 글자가 있습니다: ${JSON.stringify(out.code.slice(Math.max(0, bad.index - 40), bad.index + 20))}`);
 html = html.replace(main[0], () => `<script>${out.code}</script>`);
 
 fs.writeFileSync(dst, html);

@@ -30,7 +30,9 @@ let bad = 0;
 for (const u of users) {
   state.user = u;
   api.doGet();
-  const page = html.replace('<?!= boot ?>', () => state.lastTemplate.boot);
+  // 실제 Apps Script 배포는 화면 스크립트 줄의 '//' 뒤를 주석처럼 지우는 경우가 있다 → 그렇게 지워도 화면이 떠야 한다
+  const page = html.replace('<?!= boot ?>', () => state.lastTemplate.boot)
+    .replace(/<script>([\s\S]*?)<\/script>/g, (m, js) => '<script>' + js.split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n') + '</script>');
   const file = path.join('/tmp', `e2e_${u.replace(/\W/g, '_')}.html`);
   fs.writeFileSync(file, page);
   const pg = await b.newPage({ viewport: { width: 1300, height: 900 } });
