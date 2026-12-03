@@ -193,6 +193,64 @@ const { chromium } = require('playwright');
     await page.keyboard.press('Escape');
   }
 
+  // 12) 회의록 붙여넣기: 여러 형태를 읽고, 창에서 확인 → 편집 화면 → 저장
+  await asUser(minji.email);
+  const parsed = await page.evaluate(() => {
+    const run = (h, t) => { const r = mpParse(h || '', t || ''); return { mode: r.mode, head: r.head, items: mpItems(r) }; };
+    return {
+      tsv: run('', '구분\t세부\t내용\t담당\t기한\t진행상태\n공유사항\t사업계획\t인건비 계획\t\t-\t진행중\n\t\t사업계획 예산\t민지\t09/30 (수)\t진행 중\n\t평가/보상\tKPI 목표\t김민지, 이준호\t10/02\t완료\n'),
+      html: run('<table><tr><td>일 시</td><td>2026. 9. 28.(월) 13:30~15:00</td><td>장 소</td><td>10층</td></tr><tr><td>참석자</td><td colspan="3">오세진, 김민지</td></tr></table><table><tr><th colspan="2">구분</th><th>내용</th><th>담당</th><th>기한</th><th>상태</th></tr><tr><td rowspan="2">공유</td><td rowspan="2">계획</td><td>A 업무</td><td>민지</td><td>10/2</td><td>예정</td></tr><tr><td>B 업무</td><td>이준호</td><td>-</td><td>완료</td></tr><tr><td colspan="2">기타</td><td>C 업무</td><td>최도윤</td><td>12월 중</td><td>보류</td></tr></table>', 'x'),
+      memo: run('', '주간회의 (9/28 월 13:30, 10층 1번 회의실)\n참석: 오세진, 김민지\n■ 사업계획\n- 인건비 계획 수립 (김민지, ~10/10) 진행중\n- 생산성 분석 → 이준호 / 10월 중\n■ 채용\n1) 공채\n- 가이드 작성 (담당: 정하은, 기한: 10/12)\n- 면접관 교육 [완료]\n'),
+      num: run('', '9/28 주간회의\n1. 평가/보상\n - KPI 목표 설정 : 김민지, 이준호 / 10/2\n2. 노사\n - 보고자료 보완 완료\n'),
+    };
+  });
+  const it = (r, i) => r.items[i] || {};
+  ok(parsed.tsv.mode === 'grid' && parsed.tsv.items.length === 3 && it(parsed.tsv, 1).cat === '공유사항' && it(parsed.tsv, 1).sub === '사업계획' && it(parsed.tsv, 2).sub === '평가/보상', '붙여넣기(엑셀 표): 합친 칸은 위 구분·세부를 이어 씀');
+  ok(it(parsed.tsv, 1).owner === '김민지' && it(parsed.tsv, 1).due === '2026-09-30' && it(parsed.tsv, 1).status === '진행중' && it(parsed.tsv, 0).due === '', '붙여넣기(엑셀 표): 담당 이름·기한 날짜·진행상태 맞춤');
+  ok(parsed.html.head.date === '2026-09-28' && parsed.html.head.time === '13:30~15:00' && parsed.html.head.place === '10층' && parsed.html.head.attendees === '오세진, 김민지', '붙여넣기(워드 표): 일시·장소·참석자');
+  ok(parsed.html.items.length === 3 && it(parsed.html, 1).sub === '계획' && it(parsed.html, 2).cat === '기타' && it(parsed.html, 2).sub === '' && it(parsed.html, 2).status === '보류' && it(parsed.html, 0).status === '진행예정', '붙여넣기(워드 표): 세로·가로로 합친 칸');
+  ok(parsed.memo.mode === 'text' && parsed.memo.head.date === '2026-09-28' && parsed.memo.head.place === '10층 1번 회의실' && parsed.memo.items.length === 4, '붙여넣기(메모 글): 제목 줄의 일자·장소, 항목 4개');
+  ok(it(parsed.memo, 0).owner === '김민지' && it(parsed.memo, 0).due === '2026-10-10' && it(parsed.memo, 1).owner === '이준호' && it(parsed.memo, 1).due === '10월 중' && it(parsed.memo, 2).sub === '공채' && it(parsed.memo, 2).owner === '정하은' && it(parsed.memo, 2).due === '2026-10-12' && it(parsed.memo, 3).status === '완료', '붙여넣기(메모 글): 괄호·화살표·담당:·기한:·[완료]');
+  ok(parsed.num.items.length === 2 && it(parsed.num, 0).cat === '평가/보상' && it(parsed.num, 0).owner === '김민지, 이준호' && it(parsed.num, 0).due === '2026-10-02' && it(parsed.num, 1).status === '완료' && it(parsed.num, 1).content === '보고자료 보완', '붙여넣기(번호 목록)');
+  // 이 화면의 회의록을 그대로 복사해도 같은 항목으로
+  await page.evaluate(() => { go('weekly'); setTab('weekly', 'min'); });
+  await idle();
+  const round = await page.evaluate(() => { const el = document.querySelector('.min-side'); const r = mpParse(el.outerHTML, el.innerText); const a = mpItems(r), b = minCur().items; return a.length === b.length && a.every((x, i) => x.content === b[i].content && x.cat === b[i].cat && x.sub === b[i].sub && x.status === b[i].status); });
+  ok(round, '붙여넣기: 이 앱의 회의록을 복사하면 항목이 그대로');
+  // 창: 붙여넣기 → 미리 보기 → 열 맞추기 바꾸기 → 편집 화면 → 저장
+  const before = await page.evaluate(() => D.minutes.length);
+  await page.click('#main .min-actions button:has-text("붙여넣기")');
+  await idle();
+  const paste = (html, text, sel) => page.evaluate(([h, t, s]) => { const dt = new DataTransfer(); if (h) dt.setData('text/html', h); dt.setData('text/plain', t); document.querySelector(s).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, [html, text, sel]);
+  await paste('', '일시\t2026-09-29 10:00\n구분\t내용\t담당\t기한\n채용\t면접 일정 조율\t정하은\t10/5\n\t합격자 안내\t정하은\t10/7\n', '#mpIn');
+  await idle();
+  ok(await page.evaluate(() => document.querySelectorAll('#mpOut .mp-prev tbody tr').length === 2 && document.querySelector('.mp-h[data-f="date"]').value === '2026-09-29'), '붙여넣기 창: 미리 보기 2줄, 일자 2026-09-29');
+  await page.selectOption('#mpOut .mp-map label:nth-of-type(3) select', '');
+  await idle();
+  ok(await page.evaluate(() => [...document.querySelectorAll('#mpOut .mp-prev tbody tr')].every(tr => tr.children[3].textContent === '')), '열 맞추기: 담당 열을 "안 씀"으로');
+  await page.selectOption('#mpOut .mp-map label:nth-of-type(3) select', 'owner');
+  await page.click('#mpEdit');
+  await idle();
+  ok(await page.evaluate(() => !!minDraft && minDraft.items.length === 2 && minDraft.items[1].cat === '채용' && minDraft.date === '2026-09-29' && !!document.querySelector('#main table.m-edit')), '편집 화면으로 가져옴');
+  // 편집 표 칸에 엑셀 여러 칸 붙여넣기 → 그 자리에 항목으로
+  await paste('', '노사\t노동청 보고자료 보완\t이준호\t10/8\t진행중\n', 'table.m-edit textarea[data-i="1"]');
+  await idle();
+  ok(await page.evaluate(() => minDraft.items.length === 3 && minDraft.items[2].cat === '노사' && minDraft.items[2].owner === '이준호'), '편집 표에 엑셀 한 줄 붙여넣기 → 항목 추가');
+  await page.click('#minSave');
+  await page.waitForTimeout(1600);
+  ok(await page.evaluate(n => D.minutes.length === n + 1 && D.minutes.some(m => m.date === '2026-09-29' && m.items.length === 3), before), '저장 → 회의록 목록에 들어감');
+  // 바로 저장 (일자를 못 찾으면 넣으라고 한다)
+  await page.click('#main .min-actions button:has-text("붙여넣기")');
+  await idle();
+  await paste('', '- 연말 워크숍 장소 섭외 (최도윤)\n- 송년회 일정 공지\n', '#mpIn');
+  await idle();
+  await page.click('#mpSave');
+  ok(await page.evaluate(() => !document.querySelector('#scrim').hidden && document.activeElement === document.querySelector('.mp-h[data-f="date"]')), '바로 저장: 일자가 없으면 일자 칸으로');
+  await page.fill('.mp-h[data-f="date"]', '2026-09-30');
+  await page.click('#mpSave');
+  await page.waitForTimeout(1600);
+  ok(await page.evaluate(() => D.minutes.some(m => m.date === '2026-09-30' && m.items.length === 2 && m.items[0].owner === '최도윤')), '바로 저장 → 회의록 목록에 들어감');
+
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
   ok(JSON.stringify(safe) === JSON.stringify([true, true, false, false, false]), '링크 검사 okUrl');
