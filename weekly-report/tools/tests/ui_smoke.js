@@ -271,6 +271,25 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(1600);
   ok(await page.evaluate(n => minCur().items.length === n - 1, cnt), '항목 삭제');
 
+  // 14) 회의 모드 회의록: 주간보고 표 모양, 두 번 눌러 고치기, 표로 고치기 ↔ 보기
+  await page.evaluate(() => { minSel = '1'; openMeeting(D.members.length + 1); });
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('#meet table.mm-view td.m-cat') && !document.querySelector('#meet .mm-in')), '회의 모드 회의록: 표 모양 보기 (구분 칸 합침)');
+  await page.dblclick('#meet table.mm-view tbody tr[data-i="2"] td.task');
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('#scrim').hidden && !!document.querySelector('#miForm')), '회의 모드에서 두 번 누르면 고치기 창');
+  await page.fill('#miContent', '생산성 분석 (회의 중 수정)');
+  await page.click('#miForm button[type="submit"]');
+  await page.waitForTimeout(1600);
+  ok(await page.evaluate(() => /회의 중 수정/.test(document.querySelector('#meet table.mm-view').textContent) && minCur().items[2].content === '생산성 분석 (회의 중 수정)'), '고친 내용이 회의 모드 표에 바로 보임');
+  await page.click('#meet button:has-text("표로 고치기")');
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('#meet .mm-table .mm-in')), '표로 고치기 → 입력 칸');
+  await page.click('#meet button:has-text("보기로")');
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('#meet table.mm-view')), '보기로 돌아옴');
+  await page.evaluate(() => closeMeeting());
+
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
   ok(JSON.stringify(safe) === JSON.stringify([true, true, false, false, false]), '링크 검사 okUrl');
