@@ -127,21 +127,18 @@ const { chromium } = require('playwright');
   }));
   ok(pastInfo.rows >= 11 && pastInfo.bold >= 1 && pastInfo.banner, '지난 주간보고 표 (중요 업무 굵게, 보관본 안내)');
   ok(pastInfo.hr >= 1, '지난 주간보고 인사현황 표');
-  // 9) 인쇄 미리 보기 (지난 주) → 회의록은 이번 주만, Esc 로 닫기
-  await page.evaluate(() => openPrint());
-  await idle();
-  ok(await page.evaluate(() => !document.querySelector('#printView').hidden && document.querySelectorAll('#printView .p-table tbody.p-mem').length >= 11), '인쇄 미리 보기 (사람마다 묶음)');
-  await page.keyboard.press('Escape');
-  ok(await page.evaluate(() => document.querySelector('#printView').hidden && !document.body.classList.contains('printing')), 'Esc 로 인쇄 미리 보기 닫힘');
   await page.evaluate(() => pickWeek(''));
   await idle();
   ok(await page.evaluate(() => /팀 주간보고/.test(document.querySelector('#main h1').textContent)), '이번 주로 돌아옴');
-  await page.evaluate(() => openPrint());
-  await idle();
-  await page.click('#printView .print-bar label:nth-of-type(2) input');
-  await idle();
-  ok(await page.evaluate(() => /회의록/.test(document.querySelector('#printView .print-page').textContent) && document.querySelectorAll('#printView .p-table').length >= 4), '인쇄: 회의록 포함 선택');
-  await page.evaluate(() => closePrint());
+  // 9) 팀 주간보고 머리: 인쇄·시트에서 열기·굵은 글씨 안내 없음, 미작성자 알림은 팀장만 (제목 옆 작은 단추)
+  ok(await page.evaluate(() => !/인쇄|시트에서 열기|☆ 체크/.test(document.querySelector('#main').textContent) && !/미작성자 알림/.test(document.querySelector('#main .head').textContent)), '팀원: 인쇄·시트·☆ 안내·미작성자 알림 없음');
+  if (leader) {
+    await asUser(leader.email);
+    await page.evaluate(() => { go('weekly'); setTab('weekly', 'team'); });
+    await idle();
+    ok(await page.evaluate(() => !!document.querySelector('#main .head h1 button.small') && /미작성자 알림/.test(document.querySelector('#main .head h1').textContent)), '팀장: 제목 옆 작은 미작성자 알림 단추');
+    await asUser(minji.email);
+  }
 
   // 10) 통합 검색: Ctrl+K → 낱말 → 묶음별 결과 → 누르면 그 글로
   await page.evaluate(() => go('dash'));
