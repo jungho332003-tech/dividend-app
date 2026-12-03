@@ -946,6 +946,9 @@ function startNewWeek_(targetMonday) {
     const ctx = getContext();
     ctx.members.filter(m => m.write).forEach(m => carryOver_(ctx.ss, m.name, ctx));
 
+    // 회의록도 새 주로: 지난 회의록에서 끝나지 않은 항목을 이어받은 회의록을 만든다
+    try { carryMinutes_(ctx); } catch (e) { /* 회의록은 다음에 직접 만들 수 있다 */ }
+
     const props = PropertiesService.getDocumentProperties();
     props.deleteProperty(PROP.REMINDED);
     props.deleteProperty(PROP.CLOSED);
@@ -3249,6 +3252,36 @@ function apiDeleteMinutes(id) {
   if (rows[idx][MCOL.EDITOR - 1] !== me.name && !me.isLeader && !me.isAdmin) throw new Error('쓴 사람이나 팀장·관리자만 지울 수 있습니다.');
   sh.getRange(idx + 2, MCOL.DELETED).setValue('Y');
   return refreshMinutes_(ctx.ss);
+}
+
+/**
+ * 주차를 넘길 때(월요일 아침 자동 실행): 가장 최근 회의록을 이어받아 새 주 회의록을 만든다.
+ *  - 완료한 항목은 빼고 진행중·진행예정·보류 등은 그대로 넘긴다 (일시·장소·참석자·방향성도 이어받는다)
+ *  - 회의 요일은 지난 회의록과 같게 (지난 회의가 화요일이면 새 주 화요일)
+ *  - 그 주 회의록이 이미 있으면(직접 만들었거나 다시 실행) 만들지 않는다
+ * 주차 넘기기가 이미 잠금을 잡고 부르므로 여기서는 잠그지 않는다.
+ */
+function carryMinutes_(ctx) {
+  const ss = ctx.ss;
+  const list = readMinutes_(ss);
+  if (!list.length) return null;
+  const mon = ctx.thisWeek.monday, from = ymd(mon), to = ymd(addDays(mon, 6));
+  const last = list[0];
+  if (last.date >= from) return null; // 이번 주(또는 그 뒤) 회의록이 이미 있다
+  const ld = dateOfKey_(last.date);
+  if (!ld) return null;
+  const date = ymd(addDays(mon, (ld.getDay() + 6) % 7));
+  const items = (last.items || []).filter(x => x.status !== '완료');
+  const json = JSON.stringify(items);
+  if (json.length > MINUTES.MAX_JSON) return null;
+  const sh = setupMinutesSheet_(ss);
+  const lastRow = sh.getLastRow();
+  const ids = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, 1).getValues().map(r => Number(r[0]) || 0) : [];
+  const id = String(ids.reduce((mx, v) => Math.max(mx, v), 0) + 1);
+  sh.getRange(lastRow + 1, MCOL.DATE, 1, 2).setNumberFormat('@');
+  sh.getRange(lastRow + 1, 1, 1, MCOL.DELETED).setValues([[id, date, last.time, last.place, last.attendees, last.vision, json, '자동 이월', new Date(), '']]);
+  refreshMinutes_(ss);
+  return { id: id, date: date, items: items.length, from: last.date, to: to };
 }
 
 function refreshMinutes_(ss) {

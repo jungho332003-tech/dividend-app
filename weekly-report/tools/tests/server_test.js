@@ -153,7 +153,7 @@ expectError('apiAddPost', [{ title: '공지', body: 'x', category: '공지' }], 
 const rule = call('회사 기준', 'apiSaveRule', [{ category: '기타', title: '재택 기준', body: '주 1회', link: 'https://example.com/a' }], LEADER);
 ok(rule.rules.length === 1 && rule.rules[0].link === 'https://example.com/a', '회사 기준 등록 (https 링크 유지)');
 expectError('apiSaveRule', [{ title: 'x', body: 'y' }], MINJI, /팀장 또는 관리자/, '팀원은 회사 기준 등록 못 함');
-const mins = call('회의록', 'apiSaveMinutes', [{ date: '2026-12-01', time: '13:30', place: '회의실', attendees: '오세진, 김민지', vision: '', items: [{ cat: '채용', sub: '', content: '공고', owner: '김민지', due: '2026-12-05', status: '진행중' }] }], MINJI);
+const mins = call('회의록', 'apiSaveMinutes', [{ date: '2026-12-01', time: '13:30', place: '회의실', attendees: '오세진, 김민지', vision: '', items: [{ cat: '채용', sub: '', content: '공고', owner: '김민지', due: '2026-12-05', status: '진행중' }, { cat: '노사', sub: '', content: '보고', owner: '', due: '', status: '완료' }] }], MINJI);
 ok(mins.minutes.length === 1 && mins.savedId, '회의록 저장');
 // 예산: 편성액 → 시트 수식 결과(전입·전출·현재예산)를 흉내 내 숫자로 넣는다
 const acc = rt.ss.getSheetByName('예산과목');
@@ -193,6 +193,13 @@ call('매시간 (월 7시 주차 넘기기)', 'weeklyStart', [], ADMIN, { now: n
 const next = call('새 주 첫 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 7, 9, 0) });
 ok(next.week.key === '2026-12-07', '다음 주차로 넘어감');
 ok(next.members.find(m => m.name === '김민지').thisWeek.some(t => t.task === '1월 업무'), '미리 쓴 내용이 금주로');
+
+/* ---------- 회의록 주간 이월 ---------- */
+const nm = (next.minutes || []).find(m => m.date === '2026-12-08');
+ok(nm && nm.items.length === 1 && nm.items[0].content === '공고' && nm.items[0].status === '진행중', '새 주 회의록 자동 생성 (같은 요일, 완료 항목은 빼고 이월)');
+ok(nm && nm.place === '회의실' && nm.attendees === '오세진, 김민지' && nm.editor === '자동 이월', '일시·장소·참석자 이어받음');
+const again = rt.exec(c => c.carryMinutes_(c.getContext()), [], { user: ADMIN });
+ok(again.result === null, '그 주 회의록이 있으면 다시 만들지 않음');
 
 /* ---------- 지난 주간보고 (보관_ 시트) ---------- */
 ok((next.pastWeeks || []).some(w => w.key === '2026-11-30' && /11월/.test(w.label)), '지난 주간보고 목록에 지난주');

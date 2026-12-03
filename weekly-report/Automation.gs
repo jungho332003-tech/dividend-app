@@ -36,6 +36,9 @@ function startNewWeek_(targetMonday) {
     const ctx = getContext();
     ctx.members.filter(m => m.write).forEach(m => carryOver_(ctx.ss, m.name, ctx));
 
+    // 회의록도 새 주로: 지난 회의록에서 끝나지 않은 항목을 이어받은 회의록을 만든다
+    try { carryMinutes_(ctx); } catch (e) { /* 회의록은 다음에 직접 만들 수 있다 */ }
+
     const props = PropertiesService.getDocumentProperties();
     props.deleteProperty(PROP.REMINDED);
     props.deleteProperty(PROP.CLOSED);
