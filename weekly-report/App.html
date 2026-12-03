@@ -1057,17 +1057,6 @@
   /* ===== 회의록 붙여넣기 ===== */
   .mp-in { min-height: 110px; font-size: 13px; line-height: 1.5; resize: vertical; }
   .mp-sum { margin: 10px 0 6px; font-size: 13.5px; color: var(--ink-2); }
-  .mp-warn { color: var(--warn-ink); font-weight: 600; }
-  .mp-head { margin-top: 4px; }
-  .mp-att { margin-top: 8px; }
-  .mp-vis { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
-  .mp-vis b { margin-right: 6px; color: var(--muted); font-weight: 600; }
-  .mp-map { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; margin: 12px 0 4px; padding: 10px 12px; border: 1px dashed var(--line-strong); border-radius: 10px; }
-  .mp-map > b { font-size: 12.5px; color: var(--muted); align-self: center; margin-right: 2px; }
-  .mp-map label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
-  .mp-map label span { white-space: nowrap; }
-  .mp-map label em { font-style: normal; color: var(--ink-2); }
-  .mp-map select { width: 112px !important; height: 32px; padding: 0 24px 0 8px; font-size: 12.5px; }
   .mp-wrap { max-height: 300px; overflow: auto; margin-top: 8px; }
   .mp-prev th, .mp-prev td { padding: 6px 8px; font-size: 12.5px; }
   .mp-prev td { white-space: pre-wrap; text-align: left; }
@@ -2648,31 +2637,15 @@
     if (!r) { out.innerHTML = ''; btns.forEach(b => { b.disabled = true; }); return; }
     const items = mpItems(r), h = r.head;
     btns.forEach(b => { b.disabled = !items.length && !h.attendees && !h.place; });
-    const fld = (f, label, ph) => `<div class="fld"><label>${label}</label><input class="field-in mp-h" data-f="${f}" ${f === 'date' ? 'data-date inputmode="numeric" maxlength="10" autocomplete="off"' : ''} value="${esc(h[f] || '')}" placeholder="${ph}"></div>`;
-    const mapRow = r.mode === 'grid' ? `<div class="mp-map"><b>열 맞추기</b>${r.map.map((f, c) => {
-        const sample = (r.grid.header >= 0 ? r.grid.rows[r.grid.header][c] : '') || (r.grid.rows.slice(r.start).find(x => x[c]) || [])[c] || '';
-        return `<label title="${esc(sample)}"><span>${c + 1}열 <em>${esc(sample.slice(0, 14))}</em></span><select class="field-in" onchange="mpMap(${c}, this.value)">${MP_FIELDS.map(([k, l]) => `<option value="${k}" ${k === f ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
-      }).join('')}</div>` : '';
     const MAX = 40;
     const rows = items.slice(0, MAX).map(x => `<tr class="${x.status === '완료' ? 'm-done' : ''}"><td>${esc(x.cat)}</td><td>${esc(x.sub)}</td><td class="mp-c">${esc(x.content)}</td><td>${esc(x.owner)}</td><td>${esc(minDueText(x.due))}</td><td>${esc(x.status)}</td></tr>`).join('');
     out.innerHTML = `
-      <p class="mp-sum">${r.mode === 'grid' ? `표 ${r.grid.rows.length}줄` : '글'}에서 <b>항목 ${items.length}개</b>를 읽었습니다.${h.date ? '' : ' <span class="mp-warn">일자를 찾지 못했습니다 — 아래에 넣어 주세요.</span>'}</p>
-      ${mp.append ? '' : `<div class="m-grid mp-head">${fld('date', '일자', '예) 2026-12-01')}${fld('time', '시간', '예) 13:30~')}${fld('place', '장소', '예) 10층 회의실')}</div>
-        <div class="fld mp-att"><label>참석자</label><input class="field-in mp-h" data-f="attendees" value="${esc(h.attendees || '')}" placeholder="예) 오세진, 김민지"></div>
-        ${h.vision ? `<p class="mp-vis"><b>방향성/공지</b> ${esc(h.vision.split('\n')[0])}${h.vision.split('\n').length > 1 ? ` 외 ${h.vision.split('\n').length - 1}줄` : ''}</p>` : ''}`}
-      ${mapRow}
+      <p class="mp-sum">${r.mode === 'grid' ? `표 ${r.grid.rows.length}줄` : '글'}에서 <b>항목 ${items.length}개</b>를 읽었습니다.${mp.append ? '' : ` 회의 일자: <b>${h.date ? esc(fmtDue(h.date)) : `오늘 (${esc(fmtDue(dkey(now())))})`}</b>${h.date ? '' : ' · 다르면 편집 화면에서 고치세요'}`}</p>
       <div class="table-wrap mp-wrap"><table class="t mp-prev">
         <thead><tr><th>구분</th><th>세부</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="6" class="empty">읽은 항목이 없습니다. 위 글을 고치거나 열 맞추기를 바꿔 보세요.</td></tr>'}</tbody>
+        <tbody>${rows || '<tr><td colspan="6" class="empty">읽은 항목이 없습니다. 위 글을 고쳐 보세요.</td></tr>'}</tbody>
       </table></div>
       ${items.length > MAX ? `<p class="mp-sum">… 외 ${items.length - MAX}개 (가져오면 모두 들어갑니다)</p>` : ''}`;
-    out.querySelectorAll('.mp-h').forEach(el => { el.oninput = () => { mp.res.head[el.dataset.f] = el.value.trim(); }; });
-  }
-  function mpMap(c, f) {
-    const map = mp.res.map;
-    if (f && f !== 'extra') map.forEach((x, i) => { if (i !== c && x === f) map[i] = ''; }); // 한 칸에는 한 열만
-    map[c] = f;
-    mpDraw();
   }
   /** edit: 편집 화면으로 / save: 바로 저장 / add: 편집 중인 회의록에 덧붙이기 */
   function mpApply(how) {
@@ -2688,7 +2661,6 @@
       return;
     }
     const date = DUE_ISO.test(h.date || '') ? h.date : (parseDue(h.date || '', dkey(now())) || '');
-    if (how === 'save' && !date) { toast('회의 일자를 넣어 주세요.'); const el = document.querySelector('.mp-h[data-f="date"]'); if (el) el.focus(); return; }
     minDraft = { id: '', date: date || dkey(now()), time: h.time || '', place: h.place || '', attendees: h.attendees || '', vision: h.vision || '',
       items: items.length ? items : [{ cat: '', sub: '', content: '', owner: '', due: '', status: '진행중' }] };
     closeModal();

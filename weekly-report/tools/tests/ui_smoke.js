@@ -224,11 +224,8 @@ const { chromium } = require('playwright');
   const paste = (html, text, sel) => page.evaluate(([h, t, s]) => { const dt = new DataTransfer(); if (h) dt.setData('text/html', h); dt.setData('text/plain', t); document.querySelector(s).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, [html, text, sel]);
   await paste('', '일시\t2026-09-29 10:00\n구분\t내용\t담당\t기한\n채용\t면접 일정 조율\t정하은\t10/5\n\t합격자 안내\t정하은\t10/7\n', '#mpIn');
   await idle();
-  ok(await page.evaluate(() => document.querySelectorAll('#mpOut .mp-prev tbody tr').length === 2 && document.querySelector('.mp-h[data-f="date"]').value === '2026-09-29'), '붙여넣기 창: 미리 보기 2줄, 일자 2026-09-29');
-  await page.selectOption('#mpOut .mp-map label:nth-of-type(3) select', '');
-  await idle();
-  ok(await page.evaluate(() => [...document.querySelectorAll('#mpOut .mp-prev tbody tr')].every(tr => tr.children[3].textContent === '')), '열 맞추기: 담당 열을 "안 씀"으로');
-  await page.selectOption('#mpOut .mp-map label:nth-of-type(3) select', 'owner');
+  ok(await page.evaluate(() => document.querySelectorAll('#mpOut .mp-prev tbody tr').length === 2 && /09\/29/.test(document.querySelector('#mpOut .mp-sum').textContent)), '붙여넣기 창: 미리 보기 2줄, 일자 9/29');
+  ok(await page.evaluate(() => !document.querySelector('#mpOut .mp-map') && !document.querySelector('#mpOut .mp-h')), '붙여넣기 창: 일자·참석자 칸과 열 맞추기는 숨김');
   await page.click('#mpEdit');
   await idle();
   ok(await page.evaluate(() => !!minDraft && minDraft.items.length === 2 && minDraft.items[1].cat === '채용' && minDraft.date === '2026-09-29' && !!document.querySelector('#main table.m-edit')), '편집 화면으로 가져옴');
@@ -245,11 +242,8 @@ const { chromium } = require('playwright');
   await paste('', '- 연말 워크숍 장소 섭외 (최도윤)\n- 송년회 일정 공지\n', '#mpIn');
   await idle();
   await page.click('#mpSave');
-  ok(await page.evaluate(() => !document.querySelector('#scrim').hidden && document.activeElement === document.querySelector('.mp-h[data-f="date"]')), '바로 저장: 일자가 없으면 일자 칸으로');
-  await page.fill('.mp-h[data-f="date"]', '2026-09-30');
-  await page.click('#mpSave');
   await page.waitForTimeout(1600);
-  ok(await page.evaluate(() => D.minutes.some(m => m.date === '2026-09-30' && m.items.length === 2 && m.items[0].owner === '최도윤')), '바로 저장 → 회의록 목록에 들어감');
+  ok(await page.evaluate(() => D.minutes.some(m => m.date === '2026-09-28' && m.items.length === 2 && m.items[0].owner === '최도윤')), '바로 저장: 일자가 없으면 오늘로 저장');
 
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
