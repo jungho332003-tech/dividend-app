@@ -605,6 +605,10 @@
   .min-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .min-actions select { width: auto; padding: 5px 8px; font-size: 12.5px; }
   .min-meta { margin: 8px 0 0; font-size: 12px; color: var(--muted); text-align: right; }
+  table.minutes.dbl-edit tbody td { cursor: pointer; }
+  table.minutes.dbl-edit tbody td:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .mi-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .modal-actions .mi-del { margin-right: auto; }
   table.report.minutes-head { min-width: 0; width: 100%; margin-bottom: 10px; font-size: 12.5px; }
   .m-vision { white-space: pre-line; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; line-height: 1.6; font-size: 12.5px; }
   table.report.minutes { min-width: 0; width: 100%; table-layout: fixed; font-size: 12.5px; }
@@ -1863,9 +1867,9 @@
     // 구분 안에 세부가 하나도 없으면 구분 칸을 두 칸 너비로
     const noSub = [];
     m.items.forEach((x, i) => { noSub[i] = sp.cat[i] ? m.items.slice(i, i + sp.cat[i]).every(y => !y.sub) : noSub[i - 1]; });
-    const rows = m.items.map((x, i) => `<tr class="${x.status === '완료' ? 'm-done' : ''}">
-        ${sp.cat[i] ? `<td rowspan="${sp.cat[i]}" ${noSub[i] ? 'colspan="2"' : ''} class="m-cat">${esc(x.cat)}</td>` : ''}
-        ${!noSub[i] && sp.sub[i] ? `<td rowspan="${sp.sub[i]}" class="m-sub">${esc(x.sub)}</td>` : ''}
+    const rows = m.items.map((x, i) => `<tr class="${x.status === '완료' ? 'm-done' : ''}" data-i="${i}">
+        ${sp.cat[i] ? `<td rowspan="${sp.cat[i]}" ${noSub[i] ? 'colspan="2"' : ''} class="m-cat" data-span="${sp.cat[i]}">${esc(x.cat)}</td>` : ''}
+        ${!noSub[i] && sp.sub[i] ? `<td rowspan="${sp.sub[i]}" class="m-sub" data-span="${sp.sub[i]}">${esc(x.sub)}</td>` : ''}
         <td class="m-content">${esc(x.content)}</td><td>${esc(x.owner)}</td><td class="m-due">${esc(minDueText(x.due))}</td>
         <td><span class="m-st ${minStatusCls(x.status)}">${esc(x.status)}</span></td></tr>`).join('')
       || '<tr><td colspan="6" class="empty">항목이 없습니다.</td></tr>';
@@ -1877,14 +1881,96 @@
         </table>
         ${m.vision ? `<div class="m-vision">${esc(m.vision)}</div>` : ''}
         <div class="table-wrap">
-          <table class="report minutes">
+          <table class="report minutes ${D.me.name ? 'dbl-edit' : ''}" data-id="${esc(m.id)}">
             <colgroup><col style="width:17%"><col style="width:15%"><col><col style="width:11%"><col style="width:15%"><col style="width:13%"></colgroup>
             <thead><tr><th colspan="2">구분</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
-        <p class="min-meta">마지막 수정 ${esc(m.editor)} · ${esc(m.updated)}</p>
+        <p class="min-meta">${D.me.name ? '항목을 두 번 누르면 바로 고칠 수 있습니다 · ' : ''}마지막 수정 ${esc(m.editor)} · ${esc(m.updated)}</p>
       </section>`;
+  }
+
+
+  /* ---------- 회의록 보기에서 두 번 눌러 고치기 ----------
+   * 항목 칸: 그 항목(구분·세부·내용·담당·기한·진행상태) / 합쳐진 구분·세부 칸: 그 묶음 이름을 한꺼번에
+   * 마우스 더블클릭과 휴대폰 두 번 탭 모두 (click 두 번을 직접 센다)
+   */
+  let minTap = { el: null, at: 0 };
+  document.addEventListener('click', e => {
+    const td = e.target.closest && e.target.closest('table.minutes.dbl-edit tbody td');
+    if (!td || !td.closest('tr[data-i]')) return;
+    const t = Date.now();
+    if (minTap.el === td && t - minTap.at < 450) {
+      minTap = { el: null, at: 0 };
+      try { window.getSelection().removeAllRanges(); } catch (err) { /* 무시 */ }
+      const id = td.closest('table').dataset.id, i = Number(td.closest('tr').dataset.i);
+      if (td.classList.contains('m-cat') || td.classList.contains('m-sub')) minGroupEdit(id, i, td.classList.contains('m-cat') ? 'cat' : 'sub', Number(td.dataset.span) || 1);
+      else minItemEdit(id, i);
+    } else minTap = { el: td, at: t };
+  });
+  /** 회의록 하나를 고쳐 저장 (화면에 먼저 반영, 실패하면 되돌린다) */
+  function minQuickSave(id, change, msg) {
+    const cur = minList().find(x => x.id === id);
+    if (!cur) return;
+    if (String(id).indexOf('tmp-') === 0) return toast('방금 저장한 회의록을 올리는 중입니다. 잠시 후 다시 해 주세요.');
+    const before = JSON.stringify(D.minutes || []);
+    const next = JSON.parse(JSON.stringify(cur));
+    change(next);
+    next.items = next.items.filter(x => x.cat || x.sub || x.content);
+    D.minutes = D.minutes.map(x => (x.id === id ? Object.assign({}, next, { editor: D.me.name }) : x));
+    closeModal(); render();
+    call('apiSaveMinutes', next)
+      .then(data => { applyData(data); if (page === 'weekly' && (weeklyTab === 'team' || weeklyTab === 'min') && !minDraft) render(); toast(msg || '고쳤습니다.'); })
+      .catch(err => { D.minutes = JSON.parse(before); render(); fail(err); });
+  }
+  function minItemEdit(id, i) {
+    const m = minList().find(x => x.id === id), x = m && m.items[i];
+    if (!x) return;
+    const names = (D.people && D.people.length ? D.people : D.members.map(p => p.name)).slice();
+    const cur = minOwners(x.owner);
+    const all = names.concat(cur.filter(n => names.indexOf(n) < 0));
+    const iso = DUE_ISO.test(x.due || '') ? x.due : '';
+    openModal(`<h3>회의록 항목 고치기</h3>
+      <p class="sub">${esc(minDateText(m.date, m.time))} 회의록</p>
+      <form class="form" id="miForm">
+        <div class="mi-2"><div class="fld"><label>구분</label><input class="field-in" id="miCat" value="${esc(x.cat)}"></div>
+          <div class="fld"><label>세부</label><input class="field-in" id="miSub" value="${esc(x.sub)}"></div></div>
+        <div class="fld"><label>내용</label><textarea class="field-in" id="miContent" rows="3">${esc(x.content)}</textarea></div>
+        <div class="fld"><label>담당</label><div class="who-pick">${all.map(n => `<label class="chip-check"><input type="checkbox" value="${esc(n)}" ${cur.indexOf(n) >= 0 ? 'checked' : ''}>${esc(n)}</label>`).join('')}</div></div>
+        <div class="mi-2"><div class="fld"><label>기한</label><input class="field-in" id="miDue" value="${esc(iso ? fmtDue(iso) : x.due || '')}" placeholder="예) 20261210 · 12/10 · 지속" autocomplete="off"></div>
+          <div class="fld"><label>진행상태</label><select class="field-in" id="miStatus">${MIN_STATUS.map(st => `<option ${st === x.status ? 'selected' : ''}>${st}</option>`).join('')}</select></div></div>
+        <div class="modal-actions"><button type="button" class="btn danger mi-del" id="miDel">항목 삭제</button><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary">저장</button></div>
+      </form>`);
+    $('#miContent').focus();
+    $('#miForm').onsubmit = e => {
+      e.preventDefault();
+      const dueIn = $('#miDue').value.trim();
+      const patch = {
+        cat: $('#miCat').value.trim(), sub: $('#miSub').value.trim(), content: $('#miContent').value.trim(),
+        owner: [...document.querySelectorAll('#miForm .who-pick input:checked')].map(c => c.value).join(', '),
+        due: dueIn === '-' ? '' : (parseDue(dueIn, m.date) || dueIn), status: $('#miStatus').value,
+      };
+      if (!patch.cat && !patch.sub && !patch.content) return toast('구분·세부·내용 중 하나는 적어 주세요.');
+      minQuickSave(id, n => { Object.assign(n.items[i], patch); }, '항목을 고쳤습니다.');
+    };
+    $('#miDel').onclick = () => minQuickSave(id, n => { n.items.splice(i, 1); }, '항목을 지웠습니다.');
+  }
+  /** 합쳐진 구분·세부 칸: 묶음 이름을 한 번에 바꾼다 */
+  function minGroupEdit(id, i, field, span) {
+    const m = minList().find(x => x.id === id), x = m && m.items[i];
+    if (!x) return;
+    const label = field === 'cat' ? '구분' : '세부';
+    openModal(`<h3>${label} 이름 고치기</h3>
+      <p class="sub">이 칸에 묶인 항목 ${span}개의 ${label}을(를) 한꺼번에 바꿉니다. 항목 하나만 고치려면 내용 칸을 두 번 누르세요.</p>
+      <form class="form" id="mgForm"><div class="fld"><label>${label}</label><input class="field-in" id="mgVal" value="${esc(x[field])}"></div>
+        <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary">저장</button></div></form>`);
+    const inp = $('#mgVal'); inp.focus(); inp.select();
+    $('#mgForm').onsubmit = e => {
+      e.preventDefault();
+      const v = inp.value.trim(), old = x[field];
+      minQuickSave(id, n => { for (let k = i; k < i + span && k < n.items.length; k++) if (n.items[k][field] === old) n.items[k][field] = v; }, `${label}을(를) 바꿨습니다.`);
+    };
   }
 
   /* ---------- 회의록 담당(여러 명)·기한(날짜 또는 직접입력) ---------- */

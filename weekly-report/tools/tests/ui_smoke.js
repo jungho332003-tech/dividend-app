@@ -245,6 +245,32 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(1600);
   ok(await page.evaluate(() => D.minutes.some(m => m.date === '2026-09-28' && m.items.length === 2 && m.items[0].owner === '최도윤')), '바로 저장: 일자가 없으면 오늘로 저장');
 
+  // 13) 회의록 보기에서 두 번 눌러 고치기 (예시 회의록 9/28)
+  await page.evaluate(() => { minSel = '1'; go('weekly'); setTab('weekly', 'min'); });
+  await idle();
+  await page.dblclick('table.minutes.dbl-edit tbody tr[data-i="1"] td.m-content');
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('#miForm') && document.querySelector('#miContent').value === minCur().items[1].content), '두 번 누르면 항목 고치기 창');
+  await page.fill('#miContent', '27년 인사팀 사업계획 예산 (수정)');
+  await page.fill('#miDue', '20261015');
+  await page.selectOption('#miStatus', '완료');
+  await page.click('#miForm button[type="submit"]');
+  await page.waitForTimeout(1600);
+  ok(await page.evaluate(() => { const x = minCur().items[1]; return x.content === '27년 인사팀 사업계획 예산 (수정)' && x.due === '2026-10-15' && x.status === '완료'; }), '항목 고쳐서 저장 (기한 날짜·진행상태)');
+  await page.dblclick('table.minutes.dbl-edit tbody td.m-sub');
+  await idle();
+  const span = await page.evaluate(() => Number(document.querySelector('table.minutes.dbl-edit tbody td.m-sub').dataset.span));
+  await page.fill('#mgVal', '사업계획(26)');
+  await page.click('#mgForm button[type="submit"]');
+  await page.waitForTimeout(1600);
+  ok(await page.evaluate(n => minCur().items.filter(x => x.sub === '사업계획(26)').length === n, span), '합쳐진 세부 칸: 묶음 이름 한꺼번에 바꾸기');
+  const cnt = await page.evaluate(() => minCur().items.length);
+  await page.dblclick('table.minutes.dbl-edit tbody tr[data-i="0"] td.m-content');
+  await idle();
+  await page.click('#miDel');
+  await page.waitForTimeout(1600);
+  ok(await page.evaluate(n => minCur().items.length === n - 1, cnt), '항목 삭제');
+
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
   ok(JSON.stringify(safe) === JSON.stringify([true, true, false, false, false]), '링크 검사 okUrl');
