@@ -39,9 +39,7 @@
     --side-accent: #2457d6;
     --side-line: #e1e6f1;
     /* 휴가 종류: 연차(남색) · 반차(살구) · 반반차(민트) */
-    --lv-full-bg: #dfe5ff; --lv-full-ink: #2c3e8f;
-    --lv-half-bg: #ffe3cc; --lv-half-ink: #9a4a12;
-    --lv-quarter-bg: #d4f4e8; --lv-quarter-ink: #1c7356;
+    --lv-bg: #ffe3cc; --lv-ink: #9a4a12;
     --toast-bg: #1f2937; --toast-ink: #ffffff;
     --shadow-sm: 0 1px 2px rgba(17, 24, 39, .05);
     --shadow: 0 18px 48px rgba(17, 24, 39, .16);
@@ -58,7 +56,7 @@
       --warn-bg: #3d1d1f; --warn-ink: #ffab9f; --pend-bg: #3a2f14; --pend-ink: #f2cd78; --ok-bg: #163327; --ok-ink: #9fdcb8;
       --side-bg: #0e1424; --side-ink: #c5cde0; --side-muted: #7d879c; --side-strong: #ffffff; --side-hover: rgba(255, 255, 255, .06);
       --side-active: rgba(122, 162, 255, .16); --side-active-ink: #ffffff; --side-accent: #8fb0ff; --side-line: rgba(255, 255, 255, .08);
-      --lv-full-bg: #26305a; --lv-full-ink: #c6d0ff; --lv-half-bg: #4a2e1a; --lv-half-ink: #ffc89c; --lv-quarter-bg: #173f33; --lv-quarter-ink: #9fe6c8;
+      --lv-bg: #4a2e1a; --lv-ink: #ffc89c;
       --toast-bg: #e6eaf2; --toast-ink: #0b1020;
       --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 18px 48px rgba(0, 0, 0, .55);
     }
@@ -72,7 +70,7 @@
     --warn-bg: #3d1d1f; --warn-ink: #ffab9f; --pend-bg: #3a2f14; --pend-ink: #f2cd78; --ok-bg: #163327; --ok-ink: #9fdcb8;
     --side-bg: #0e1424; --side-ink: #c5cde0; --side-muted: #7d879c; --side-strong: #ffffff; --side-hover: rgba(255, 255, 255, .06);
     --side-active: rgba(122, 162, 255, .16); --side-active-ink: #ffffff; --side-accent: #8fb0ff; --side-line: rgba(255, 255, 255, .08);
-    --lv-full-bg: #26305a; --lv-full-ink: #c6d0ff; --lv-half-bg: #4a2e1a; --lv-half-ink: #ffc89c; --lv-quarter-bg: #173f33; --lv-quarter-ink: #9fe6c8;
+    --lv-bg: #4a2e1a; --lv-ink: #ffc89c;
     --toast-bg: #e6eaf2; --toast-ink: #0b1020;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 18px 48px rgba(0, 0, 0, .55);
   }
@@ -560,20 +558,15 @@
   /* 여러 날 이어지는 일정: 시작 칸에서 오른쪽 칸들 위로 이어 그린 막대 */
   .cal-day { overflow: visible; }
   .ev.span { position: relative; z-index: 1; flex: none; max-width: none; text-align: center; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); box-shadow: inset 3px 0 0 var(--accent); }
-  .ev.span.leave { background: var(--lv-full-bg); color: var(--lv-full-ink); box-shadow: none; }
-  .ev.span.leave.lv-half { background: var(--lv-half-bg); color: var(--lv-half-ink); }
-  .ev.span.leave.lv-quarter { background: var(--lv-quarter-bg); color: var(--lv-quarter-ink); }
+  .ev.span.leave { background: var(--lv-bg); color: var(--lv-ink); box-shadow: none; }
   .ev.span.mine { background: color-mix(in srgb, var(--ink-2) 16%, var(--panel)); box-shadow: none; }
   .ev.span.recruit { background: color-mix(in srgb, #16a34a 24%, var(--panel)); }
   .ev.span.extra { background: color-mix(in srgb, var(--xc) 26%, var(--panel)); }
   .ev.span.cont-l { margin-left: -7px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
   .ev.span.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .ev.ev-gap { visibility: hidden; flex: none; }
-  .ev.leave { background: var(--lv-full-bg); color: var(--lv-full-ink); font-weight: 600; }
+  .ev.leave { background: var(--lv-bg); color: var(--lv-ink); font-weight: 600; }
   /* 반차 · 반반차 (연차·휴가 등은 기본 남색) */
-  .cal-day .ev.leave.lv-half:not(.holiday), .ev.leave.lv-half { background: var(--lv-half-bg); color: var(--lv-half-ink); }
-  .cal-day .ev.leave.lv-quarter:not(.holiday), .ev.leave.lv-quarter { background: var(--lv-quarter-bg); color: var(--lv-quarter-ink); }
-  .tt.leave.lv-half { color: var(--lv-half-ink); } .tt.leave.lv-quarter { color: var(--lv-quarter-ink); }
   .ev.mine { background: var(--panel); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
   .tt.mine { color: var(--ink-2); }
   /* 함께 볼 캘린더 (보기 전용) — 캘린더마다 색 */
@@ -589,7 +582,7 @@
   .lg.recruit { background: color-mix(in srgb, #16a34a 22%, var(--panel)); box-shadow: inset 3px 0 0 #16a34a; }
   /* 하루짜리 일정도 막대와 같은 진한 색·굵은 글씨 */
   .cal-day .ev:not(.holiday):not(.ev-gap) { font-weight: 600; color: var(--ink); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); box-shadow: inset 3px 0 0 var(--accent); }
-  .cal-day .ev.leave:not(.holiday) { background: var(--lv-full-bg); color: var(--lv-full-ink); box-shadow: none; }
+  .cal-day .ev.leave:not(.holiday) { background: var(--lv-bg); color: var(--lv-ink); box-shadow: none; }
   .cal-day .ev.mine:not(.holiday) { background: color-mix(in srgb, var(--ink-2) 16%, var(--panel)); box-shadow: none; }
   .cal-day .ev.recruit:not(.holiday) { background: color-mix(in srgb, #16a34a 24%, var(--panel)); }
   .cal-day .ev.extra:not(.holiday) { background: color-mix(in srgb, var(--xc) 26%, var(--panel)); }
@@ -729,9 +722,9 @@
   .cal-tg.cal-add:hover { color: var(--accent); border-color: var(--accent); }
   .lg.event { background: color-mix(in srgb, var(--accent) 13%, var(--panel)); box-shadow: inset 3px 0 0 var(--accent); }
   .lg.mine { background: color-mix(in srgb, var(--ink-2) 16%, var(--panel)); }
-  .lg.leave { background: var(--lv-full-bg); }
+  .lg.leave { background: var(--lv-bg); }
   .lg.holiday { background: var(--warn-ink); height: 3px; }
-  .tt.leave { color: var(--lv-full-ink); font-weight: 600; }
+  .tt.leave { color: var(--lv-ink); font-weight: 600; }
   .leave-strip { padding: 14px 18px; }
   .leave-strip .panel-head { margin-bottom: 8px; }
   .leave-strip .panel-head h2 span { color: var(--muted); font-weight: 500; font-size: 12.5px; margin-left: 6px; }
@@ -2838,7 +2831,6 @@
     return map;
   }
   /** 휴가 일정 색: 반반차(민트) · 반차(살구) · 그 밖(연차 등, 남색) */
-  const lvCls = t => /반반차/.test(t || '') ? ' lv-quarter' : /반차/.test(t || '') ? ' lv-half' : '';
   function timeText(ev) {
     if (ev.allDay) return '종일';
     const s = parseD(ev.start), e = parseD(ev.end);
@@ -2906,7 +2898,7 @@
     // 내용 먼저, 시간은 뒤에 괄호로 (종일 일정은 시간 없이)
     const del = canDelLeaveEv(ev) ? `<button class="icon-btn ag-del" onclick="event.stopPropagation();deleteLeaveEvent('${esc(ev.id)}')" title="휴가 지우기" aria-label="${esc(ev.title)} 지우기">${ic('x', 'sm')}</button>` : '';
     const edit = canEditEv(ev);
-    return `<div class="ag${del ? ' has-del' : ''}${edit ? ' editable' : ''}"${edit ? ` role="button" tabindex="0" title="눌러서 수정·삭제" onclick="openEvEdit('${esc(ev.id)}')" onkeydown="if(event.key==='Enter'&&event.target===this)openEvEdit('${esc(ev.id)}')"` : ''}>${del}<div><div class="tt ${ev.kind}${ev.kind === 'leave' ? lvCls(ev.title) : ''}">${ev.kind === 'mine' ? '<span class="only-me">나만</span>' : ''}${ev.kind === 'extra' ? `<span class="cal-tag c${ev.cal}">${esc(ev.calName || '')}</span>` : ''}${ev.kind === 'own' ? `<span class="cal-tag p${ev.ocal}">${esc(ev.calName || '')}</span>` : ''}${ev.kind === 'recruit' ? '<span class="cal-tag rec">채용</span>' : ''}${esc(ev.title)}${ev.allDay ? '' : ` <span class="tm">(${timeText(ev)})</span>`}</div>${ev.location || ev.desc ? `<div class="ds">${esc([ev.location, ev.desc].filter(Boolean).join(ev.desc && /\n|^·/.test(ev.desc) ? '\n' : ' · '))}</div>` : ''}</div></div>`;
+    return `<div class="ag${del ? ' has-del' : ''}${edit ? ' editable' : ''}"${edit ? ` role="button" tabindex="0" title="눌러서 수정·삭제" onclick="openEvEdit('${esc(ev.id)}')" onkeydown="if(event.key==='Enter'&&event.target===this)openEvEdit('${esc(ev.id)}')"` : ''}>${del}<div><div class="tt ${ev.kind}">${ev.kind === 'mine' ? '<span class="only-me">나만</span>' : ''}${ev.kind === 'extra' ? `<span class="cal-tag c${ev.cal}">${esc(ev.calName || '')}</span>` : ''}${ev.kind === 'own' ? `<span class="cal-tag p${ev.ocal}">${esc(ev.calName || '')}</span>` : ''}${ev.kind === 'recruit' ? '<span class="cal-tag rec">채용</span>' : ''}${esc(ev.title)}${ev.allDay ? '' : ` <span class="tm">(${timeText(ev)})</span>`}</div>${ev.location || ev.desc ? `<div class="ds">${esc([ev.location, ev.desc].filter(Boolean).join(ev.desc && /\n|^·/.test(ev.desc) ? '\n' : ' · '))}</div>` : ''}</div></div>`;
   }
   function dayLabel(k) { const d = parseD(k); return `${d.getMonth() + 1}/${d.getDate()} (${DAY[d.getDay()]})`; }
 
@@ -3358,7 +3350,7 @@
     let cells = DAY.map((d, i) => `<div class="dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('');
     const lay = data ? calSpans(shown, r.start) : { lanes: [], spanOf: new Map() };
     const evText = e => `${esc(e.title)}${e.allDay || e.kind === 'holiday' || e.kind === 'leave' ? '' : ` (${hm(parseD(e.start))})`}`;
-    const evCls = e => `ev ${e.kind}${e.kind === 'leave' ? lvCls(e.title) : ''}${e.kind === 'extra' ? ' c' + e.cal : ''}${e.kind === 'own' ? ' extra p' + e.ocal : ''}`;
+    const evCls = e => `ev ${e.kind}${e.kind === 'extra' ? ' c' + e.cal : ''}${e.kind === 'own' ? ' extra p' + e.ocal : ''}`;
     for (let i = 0; i < 42; i++) {
       const d = addD(r.start, i);
       const dk = dkey(d);
