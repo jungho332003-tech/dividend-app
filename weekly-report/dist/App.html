@@ -391,7 +391,16 @@
   .meet-hr table.hr { font-size: 1.05em; }
   .meet-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
   .meet-top, .meet-pills, .meet-nav { flex: none; }
-  .meet-body:not(.split) > * { flex-shrink: 0; }
+  .meet-body:not(.split):not(.swipe) > * { flex-shrink: 0; }
+  /* 휴대폰 회의 모드: 개인 업무 ↔ 회의록 옆으로 밀기 */
+  .meet-seg { flex: none; display: flex; gap: 4px; padding: 3px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+  .meet-seg button { flex: 1 1 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); padding: 7px 0; border-radius: 7px; cursor: pointer; }
+  .meet-seg button.on { background: var(--panel); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, .12), inset 0 0 0 1px var(--line); }
+  .meet-body.swipe { padding: 0; overflow: hidden; display: flex; flex-direction: row; align-items: stretch; }
+  .meet-swipe { flex: 1 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .meet-swipe::-webkit-scrollbar { display: none; }
+  .meet-pane { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; overflow-y: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 18px; }
+  .meet-pane > * { flex-shrink: 0; }
   /* 휴대폰 회의록 카드 */
   .mm-cards { display: none; flex-direction: column; gap: 14px; }
   .mc-group { display: flex; flex-direction: column; gap: 8px; }
@@ -415,7 +424,7 @@
     .mm-cards { display: flex; }
     .min-tbl { display: none !important; }
     .min-side .mm-cards { font-size: 14px; }
-    .meet-split-btn, .mm-grid-btn, .meet-close span { display: none !important; }
+    .meet-split-btn, .mm-grid-btn, .meet-close span, .mp.hr { display: none !important; }
     .meet-close { padding: 0 10px; }
     .meet-title b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
     .meet-who h2 { font-size: 1.6em; }
@@ -4491,7 +4500,7 @@
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* 무시 */ }
     render();
   }
-  function meetGo(i) { meetMinFlush(); meetIdx = Math.max(0, Math.min(i, D.members.length + 1)); drawMeeting(); }
+  function meetGo(i) { meetMinFlush(); meetIdx = Math.max(0, Math.min(i, D.members.length + 1)); meetPane = 0; if (meetNarrow() && D.members.length && meetIdx >= D.members.length) meetIdx = Math.min(meetIdx, D.members.length - 1); drawMeeting(); }
   function meetZoom(d) {
     meetScale = Math.max(0.8, Math.min(1.6, Math.round((meetScale + d) * 10) / 10));
     try { localStorage.setItem('meetScale', String(meetScale)); } catch (e) { /* 저장소 없음 */ }
@@ -4501,8 +4510,12 @@
   function drawMeeting() {
     ownClose();
     const total = D.members.length;
+    // 휴대폰: 한 사람 화면 = [개인별 주간업무 | 회의록 | 인사현황] 세 칸을 옆으로 밀어 넘긴다
+    const swipe = total > 0 && meetNarrow();
+    if (swipe && meetIdx >= total) { meetPane = meetIdx === total ? 2 : 1; meetIdx = Math.min(meetMem, total - 1); }
+    if (meetIdx < total) meetMem = meetIdx;
     const onHr = meetIdx === total, onMin = meetIdx > total;
-    const split = meetSplit && !onMin && !meetNarrow(); // 휴대폰에서는 한 화면에 하나씩
+    const split = meetSplit && !onMin && !swipe;
     const pills = D.members.map((m, i) => `<button class="mp ${i === meetIdx ? 'on' : ''} ${m.done ? '' : 'pending'}" onclick="meetGo(${i})">${esc(m.name)}</button>`).join('')
       + `<button class="mp hr ${onHr ? 'on' : ''}" onclick="meetGo(${total})">인사현황</button>`
       + `<button class="mp hr ${onMin ? 'on' : ''}" onclick="meetGo(${total + 1})">회의록</button>`;
@@ -4510,11 +4523,12 @@
     const list = (items, isThis) => items.length
       ? `<ol>${items.map((it, i) => `<li class="${isMarked(mm, isThis ? 'this' : 'next', it.task) ? 'mk' : ''} ${D.me.isLeader ? 'markable' : ''}" ${D.me.isLeader ? `data-mk="${esc(mm.name)}|${isThis ? 'this' : 'next'}|${i}" title="눌러서 굵게 표시"` : ''}><span class="t">${esc(it.task)}</span><span class="d">${dueHtml(it, isThis)}</span></li>`).join('')}</ol>`
       : '<p class="none">작성한 업무가 없습니다.</p>';
+    const hrHtml = () => `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="mcards">${hrCards(false)}</div><div class="table-wrap desk">${hrTableHtml(false)}</div></div>`;
     let body;
     if (onMin) {
       body = meetMinHtml();
     } else if (onHr) {
-      body = `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="mcards">${hrCards(false)}</div><div class="table-wrap desk">${hrTableHtml(false)}</div></div>`;
+      body = hrHtml();
     } else {
       const m = D.members[meetIdx];
       const note = noteOf(m);
@@ -4540,13 +4554,41 @@
         </div>
       </div>
       <div class="meet-pills">${pills}</div>
-      <div class="meet-body ${split ? 'split' : ''}" style="font-size:${Math.round(meetScale * 18)}px">${split
-        ? `<div class="meet-left">${body}</div><div class="meet-right">${meetMinHtml(true)}</div>` : body}</div>
+      ${swipe ? `<div class="meet-seg" role="tablist">${['주간업무', '회의록', '인사현황'].map((t, i) => `<button role="tab" class="${meetPane === i ? 'on' : ''}" onclick="meetPaneGo(${i})">${t}</button>`).join('')}</div>` : ''}
+      <div class="meet-body ${split ? 'split' : ''} ${swipe ? 'swipe' : ''}" style="font-size:${Math.round(meetScale * 18)}px">${split
+        ? `<div class="meet-left">${body}</div><div class="meet-right">${meetMinHtml(true)}</div>`
+        : swipe ? `<div class="meet-swipe" id="meetSwipe"><div class="meet-pane">${body}</div><div class="meet-pane">${meetMinHtml(false)}</div><div class="meet-pane">${hrHtml()}</div></div>` : body}</div>
       <div class="meet-nav">
         <button class="btn" onclick="meetGo(${meetIdx - 1})" ${meetIdx === 0 ? 'disabled' : ''}>${ic('chevL', 'sm')}이전</button>
         <span>${onMin ? '회의록' : onHr ? '인사현황' : `${meetIdx + 1} / ${total}`} · ← → 이동</span>
-        <button class="btn primary" onclick="meetGo(${meetIdx + 1})" ${onMin ? 'disabled' : ''}>다음${ic('chev', 'sm')}</button>
-      </div>`;    fitAreas();
+        <button class="btn primary" onclick="meetGo(${meetIdx + 1})" ${onMin || (swipe && meetIdx >= total - 1) ? 'disabled' : ''}>다음${ic('chev', 'sm')}</button>
+      </div>`;
+    if (swipe) meetSwipeInit();
+    fitAreas();
+  }
+  /* 휴대폰 회의 모드: 옆으로 밀면 회의록 → 인사현황 (scroll-snap) */
+  let meetPane = 0, meetMem = 0;
+  function meetSwipeInit() {
+    const el = $('#meetSwipe');
+    if (!el) return;
+    el.scrollLeft = meetPane * el.clientWidth;
+    let t = null;
+    el.addEventListener('scroll', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const p = el.clientWidth ? Math.round(el.scrollLeft / el.clientWidth) : 0;
+        if (p === meetPane) return;
+        meetPane = p;
+        document.querySelectorAll('#meet .meet-seg button').forEach((b, i) => b.classList.toggle('on', i === p));
+      }, 80);
+    }, { passive: true });
+  }
+  function meetPaneGo(p) {
+    const el = $('#meetSwipe');
+    if (!el) return;
+    meetPane = p;
+    document.querySelectorAll('#meet .meet-seg button').forEach((b, i) => b.classList.toggle('on', i === p));
+    try { el.scrollTo({ left: p * el.clientWidth, behavior: 'smooth' }); } catch (e) { el.scrollLeft = p * el.clientWidth; }
   }
 
   /* ---------- 회의 모드: 회의록 바로 고치기 (자동 저장) ---------- */
