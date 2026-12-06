@@ -315,6 +315,24 @@ const { chromium } = require('playwright');
   await page.evaluate(() => closeMeeting());
   await page.setViewportSize({ width: 1360, height: 900 });
 
+  // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
+  const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
+  await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });
+  await idle();
+  await back();
+  ok(await page.evaluate(() => page === 'weekly' && weeklyTab === 'team'), '뒤로가기: 일정 → 팀 주간보고');
+  await page.evaluate(() => openSearch());
+  await idle();
+  await back();
+  ok(await page.evaluate(() => document.querySelector('#scrim').hidden && page === 'weekly'), '뒤로가기: 떠 있는 창만 닫힘');
+  await page.evaluate(() => openMeeting(0));
+  await idle();
+  await back();
+  ok(await page.evaluate(() => document.querySelector('#meet').hidden && page === 'weekly'), '뒤로가기: 회의 모드 닫힘');
+  await back();
+  ok(await page.evaluate(() => page === 'weekly' && weeklyTab !== 'team'), '뒤로가기: 이전 탭으로');
+  await page.evaluate(() => go('dash'));
+
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
   ok(JSON.stringify(safe) === JSON.stringify([true, true, false, false, false]), '링크 검사 okUrl');

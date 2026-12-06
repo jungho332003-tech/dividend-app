@@ -1394,7 +1394,52 @@
     if (page === 'calendar') loadMonth();
     renderDemoBar();
     fitAreas();
+    navPush();
   }
+  /* ---------- 휴대폰 뒤로가기: 앱이 꺼지지 않고 이전 메뉴로 ----------
+   * 메뉴·탭을 옮길 때마다 기록을 남기고, 뒤로가기를 누르면
+   *  1) 창(입력 창·회의 모드)이 떠 있으면 그것만 닫고
+   *  2) 아니면 바로 전 메뉴·탭으로 돌아간다. 맨 처음까지 가면 대시보드 → "한 번 더 누르면 종료" 안내 → 그다음 뒤로가기는 앱 종료.
+   * Apps Script 웹 앱은 iframe 안이라 google.script.history 를 쓴다 (예시 화면은 브라우저 history).
+   */
+  const navGh = () => (window.google && google.script && google.script.history) || null;
+  let navLast = '', navRestoring = false;
+  const navState = () => ({ p: page, w: weeklyTab, b: budgetTab, a: adminTab });
+  function navCall(kind, st) {
+    try { const gh = navGh(); if (gh) gh[kind](st, {}, ''); else history[kind === 'push' ? 'pushState' : 'replaceState'](st, ''); } catch (e) { /* 기록 불가: 무시 */ }
+  }
+  function navPush() {
+    if (!D) return;
+    const st = navState(), key = JSON.stringify(st);
+    if (key === navLast) return;
+    navCall(navRestoring ? 'replace' : 'push', st); // 되돌아온 화면은 새 기록을 만들지 않는다
+    navLast = key;
+  }
+  function navPop(st) {
+    if (!D) return;
+    const layer = !$('#scrim').hidden || !$('#meet').hidden;
+    if (layer) { // 떠 있는 창만 닫고, 지금 화면 기록은 다시 남긴다
+      if (!$('#scrim').hidden) closeModal(); else closeMeeting();
+      navCall('push', navState()); navLast = JSON.stringify(navState());
+      return;
+    }
+    if (!st || !st.p) { // 바닥까지 왔다: 대시보드로 (대시보드면 그대로 두어 다음 뒤로가기에 종료)
+      if (page !== 'dash') { page = 'dash'; navLast = 'base'; render(); window.scrollTo(0, 0); } // 바닥 위에 대시보드 기록을 새로 남긴다
+      else toast('한 번 더 누르면 종료됩니다.');
+      return;
+    }
+    page = st.p; weeklyTab = st.w || weeklyTab; budgetTab = st.b || budgetTab; adminTab = st.a || adminTab;
+    navLast = JSON.stringify(navState());
+    navRestoring = true;
+    try { render(); } finally { navRestoring = false; }
+    window.scrollTo(0, 0);
+  }
+  (function navInit() {
+    navCall('replace', { base: 1 });     // 바닥 기록
+    const gh = navGh();
+    if (gh && gh.setChangeHandler) gh.setChangeHandler(e => navPop(e && e.state));
+    else window.addEventListener('popstate', e => navPop(e.state));
+  })();
   /** 여러 줄 입력칸 높이를 내용에 맞춘다 (회의록 편집) */
   function fitAreas() {
     document.querySelectorAll('textarea.m-in, textarea.mm-in').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
