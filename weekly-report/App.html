@@ -390,6 +390,43 @@
   .meet-hr h2 { margin: 0 0 12px; }
   .meet-hr table.hr { font-size: 1.05em; }
   .meet-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
+  .meet-top, .meet-pills, .meet-nav { flex: none; }
+  .meet-body:not(.split) > * { flex-shrink: 0; }
+  /* 휴대폰 회의록 카드 */
+  .mm-cards { display: none; flex-direction: column; gap: 14px; }
+  .mc-group { display: flex; flex-direction: column; gap: 8px; }
+  .mc-cat { margin: 0; font-size: 1.05em; display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 2px solid var(--line-strong); }
+  .mc-sub { margin-top: 4px; font-size: .86em; font-weight: 700; color: var(--accent); }
+  .mc-item { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .mc-item[role="button"] { cursor: pointer; }
+  .mc-item[role="button"]:active { background: color-mix(in srgb, var(--accent) 8%, var(--panel-2)); }
+  .mc-top { display: flex; align-items: flex-start; gap: 10px; }
+  .mc-txt { flex: 1 1 auto; min-width: 0; white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
+  .mc-st { flex: none; font-size: .78em; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-2); }
+  .mc-st.ing { color: var(--wk-next); box-shadow: inset 0 0 0 1px currentColor; }
+  .mc-st.done { color: var(--accent); box-shadow: inset 0 0 0 1px currentColor; }
+  .mc-st.hold { color: var(--warn-ink); box-shadow: inset 0 0 0 1px currentColor; }
+  .mc-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82em; color: var(--muted); }
+  .mc-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+  .mc-meta .due-late { color: var(--warn-ink); font-weight: 700; }
+  .mc-item.m-done .mc-txt { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+  .mc-hint { text-align: left; }
+  @media (max-width: 760px) {
+    .mm-cards { display: flex; }
+    .min-tbl { display: none !important; }
+    .min-side .mm-cards { font-size: 14px; }
+    .meet-split-btn, .mm-grid-btn, .meet-close span { display: none !important; }
+    .meet-close { padding: 0 10px; }
+    .meet-title b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
+    .meet-who h2 { font-size: 1.6em; }
+    .meet-cols { flex: none; align-content: start; }
+    .meet-cols .msec { padding: 12px 14px 6px; }
+    .meet-min-head { gap: 6px; }
+    .meet-min-head h2 { font-size: 1.2em; }
+    .meet-min-head select { flex: 1 1 auto; min-width: 0; }
+    .mm-info { font-size: .85em; }
+    .meet-hr table.hr { font-size: .9em; }
+  }
   @media (max-width: 760px) {
     .meet { padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
     .meet-cols { grid-template-columns: 1fr; }
@@ -420,7 +457,7 @@
   .hr-sec { margin-top: 22px; }
   .hr-sec .panel-head { margin-bottom: 10px; }
   .mcard li.hr-li { cursor: pointer; }
-  .mcard li.hr-li small { display: block; color: var(--muted); font-size: 12px; }
+  .mcard li small { display: block; color: var(--muted); font-size: .85em; margin-top: 2px; }
   .report-note { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
 
   /* ===== 내 주간업무 ===== */
@@ -1183,6 +1220,7 @@
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     userCheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
@@ -1836,6 +1874,28 @@
         ${minPanelHtml()}
       </div>`;
   };
+  /** 휴대폰용 회의록: 구분 → 세부 → 항목 카드 (항목을 누르면 바로 고치기) */
+  function minCardsHtml(m) {
+    const sp = minSpans(m.items), today = dkey(now()), edit = !!D.me.name;
+    const due = x => {
+      if (x.due === '지속') return '<span class="due-cont">지속</span>';
+      if (!DUE_ISO.test(x.due || '')) return x.due && x.due !== '-' ? `<span>${ic('calendar', 'sm')}${esc(x.due)}</span>` : '';
+      const late = x.status !== '완료' && x.due < today;
+      return `<span class="mc-due${late ? ' due-late' : ''}">${ic('calendar', 'sm')}${esc(fmtDue(x.due))}${late ? ' 지남' : ''}</span>`;
+    };
+    let out = '', sub = null;
+    m.items.forEach((x, i) => {
+      if (sp.cat[i]) { out += `${i ? '</section>' : ''}<section class="mc-group">${x.cat ? `<h3 class="mc-cat">${esc(x.cat)}</h3>` : ''}`; sub = null; }
+      if (x.sub && x.sub !== sub) out += `<div class="mc-sub">${esc(x.sub)}</div>`;
+      sub = x.sub;
+      const meta = [x.owner ? `<span class="mc-own">${ic('user', 'sm')}${esc(x.owner)}</span>` : '', due(x)].filter(Boolean).join('');
+      out += `<div class="mc-item ${x.status === '완료' ? 'm-done' : ''}" ${edit ? `role="button" tabindex="0" onclick="minItemEdit('${esc(m.id)}', ${i})" onkeydown="if(event.key==='Enter')minItemEdit('${esc(m.id)}', ${i})"` : ''}>
+        <div class="mc-top"><div class="mc-txt">${esc(x.content) || '<span class="muted">(내용 없음)</span>'}</div>${x.status ? `<span class="mc-st ${minStatusCls(x.status)}">${esc(x.status)}</span>` : ''}</div>
+        ${meta ? `<div class="mc-meta">${meta}</div>` : ''}</div>`;
+    });
+    if (m.items.length) out += '</section>';
+    return `<div class="mm-cards">${out || '<div class="empty">항목이 없습니다.</div>'}${edit && m.items.length ? '<p class="min-meta mc-hint">항목을 누르면 고칠 수 있습니다</p>' : ''}</div>`;
+  }
   function minPanelHtml() {
     const m = minCur();
     const opts = minList().map(x => `<option value="${esc(x.id)}" ${m && x.id === m.id ? 'selected' : ''}>${esc(minDateText(x.date, ''))}${x.place ? ' · ' + esc(x.place) : ''}</option>`).join('');
@@ -1867,14 +1927,15 @@
           <tr><th>참석자</th><td colspan="3">${esc(m.attendees)}</td></tr>
         </table>
         ${m.vision ? `<div class="m-vision">${esc(m.vision)}</div>` : ''}
-        <div class="table-wrap">
+        ${minCardsHtml(m)}
+        <div class="table-wrap min-tbl">
           <table class="report minutes ${D.me.name ? 'dbl-edit' : ''}" data-id="${esc(m.id)}">
             <colgroup><col style="width:17%"><col style="width:15%"><col><col style="width:11%"><col style="width:15%"><col style="width:13%"></colgroup>
             <thead><tr><th colspan="2">구분</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
-        <p class="min-meta">${D.me.name ? '항목을 두 번 누르면 바로 고칠 수 있습니다 · ' : ''}마지막 수정 ${esc(m.editor)} · ${esc(m.updated)}</p>
+        <p class="min-meta"><span class="min-tbl">${D.me.name ? '항목을 두 번 누르면 바로 고칠 수 있습니다 · ' : ''}</span>마지막 수정 ${esc(m.editor)} · ${esc(m.updated)}</p>
       </section>`;
   }
 
@@ -4441,6 +4502,7 @@
     ownClose();
     const total = D.members.length;
     const onHr = meetIdx === total, onMin = meetIdx > total;
+    const split = meetSplit && !onMin && !meetNarrow(); // 휴대폰에서는 한 화면에 하나씩
     const pills = D.members.map((m, i) => `<button class="mp ${i === meetIdx ? 'on' : ''} ${m.done ? '' : 'pending'}" onclick="meetGo(${i})">${esc(m.name)}</button>`).join('')
       + `<button class="mp hr ${onHr ? 'on' : ''}" onclick="meetGo(${total})">인사현황</button>`
       + `<button class="mp hr ${onMin ? 'on' : ''}" onclick="meetGo(${total + 1})">회의록</button>`;
@@ -4452,7 +4514,7 @@
     if (onMin) {
       body = meetMinHtml();
     } else if (onHr) {
-      body = `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="table-wrap">${hrTableHtml(false)}</div></div>`;
+      body = `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="mcards">${hrCards(false)}</div><div class="table-wrap desk">${hrTableHtml(false)}</div></div>`;
     } else {
       const m = D.members[meetIdx];
       const note = noteOf(m);
@@ -4471,14 +4533,14 @@
       <div class="meet-top">
         <div class="meet-title"><b>${esc(D.team)} 주간업무</b><span>${esc(D.week.thisLabel)}</span></div>
         <div class="meet-tools">
-          <button class="btn small ${meetSplit ? 'primary' : ''}" onclick="meetToggleSplit()" aria-pressed="${meetSplit}">${ic('file', 'sm')}회의록 옆에 띄우기</button>
+          <button class="btn small meet-split-btn ${meetSplit ? 'primary' : ''}" onclick="meetToggleSplit()" aria-pressed="${meetSplit}">${ic('file', 'sm')}회의록 옆에 띄우기</button>
           <button class="icon-btn" onclick="meetZoom(-0.1)" aria-label="글자 작게">A−</button>
           <button class="icon-btn" onclick="meetZoom(0.1)" aria-label="글자 크게">A+</button>
-          <button class="btn small" onclick="closeMeeting()">${ic('x', 'sm')}닫기 (Esc)</button>
+          <button class="btn small meet-close" onclick="closeMeeting()" aria-label="닫기">${ic('x', 'sm')}<span>닫기 (Esc)</span></button>
         </div>
       </div>
       <div class="meet-pills">${pills}</div>
-      <div class="meet-body ${meetSplit && !onMin ? 'split' : ''}" style="font-size:${Math.round(meetScale * 18)}px">${meetSplit && !onMin
+      <div class="meet-body ${split ? 'split' : ''}" style="font-size:${Math.round(meetScale * 18)}px">${split
         ? `<div class="meet-left">${body}</div><div class="meet-right">${meetMinHtml(true)}</div>` : body}</div>
       <div class="meet-nav">
         <button class="btn" onclick="meetGo(${meetIdx - 1})" ${meetIdx === 0 ? 'disabled' : ''}>${ic('chevL', 'sm')}이전</button>
@@ -4491,6 +4553,9 @@
   let meetMin = null, meetMinTimer = null, meetMinBusy = false, meetMinAgain = false;
   let meetSplit = true; // 회의 모드: 주간업무 옆에 회의록을 같이 띄운다
   try { meetSplit = localStorage.getItem('meetSplit') !== '0'; } catch (e) { /* 저장소 없음 */ }
+  const meetNarrowMq = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
+  const meetNarrow = () => !!(meetNarrowMq && meetNarrowMq.matches);
+  if (meetNarrowMq) { const f = () => { if (!$('#meet').hidden) drawMeeting(); }; if (meetNarrowMq.addEventListener) meetNarrowMq.addEventListener('change', f); else if (meetNarrowMq.addListener) meetNarrowMq.addListener(f); }
   function meetToggleSplit() { meetMinFlush(); meetSplit = !meetSplit; try { localStorage.setItem('meetSplit', meetSplit ? '1' : '0'); } catch (e) { /* 저장소 없음 */ } drawMeeting(); }
   /** 회의 모드 회의록 보기: 팀 주간보고 표처럼 (구분·세부 칸 합침), 항목을 두 번 누르면 고치기 */
   function meetMinView(side) {
@@ -4517,15 +4582,16 @@
     return `<div class="meet-min ${side ? 'mm-side' : ''}">
       <div class="meet-min-head"><h2>■ 회의록</h2>${others}
         ${D.me.name ? `<button class="btn small" onclick="minItemEdit('${esc(m.id)}', -1)">${ic('plus', 'sm')}항목 추가</button>
-        <button class="btn small" onclick="meetMinMode(true)">${ic('pencil', 'sm')}표로 고치기</button>
+        <button class="btn small mm-grid-btn" onclick="meetMinMode(true)">${ic('pencil', 'sm')}표로 고치기</button>
         <button class="btn small" onclick="meetMinNew()">${ic('plus', 'sm')}새 회의록</button>` : ''}</div>
       <p class="mm-info"><b>일시</b> ${esc(minDateText(m.date, m.time))}${m.place ? ` <b>장소</b> ${esc(m.place)}` : ''}${m.attendees ? ` <b>참석자</b> ${esc(m.attendees)}` : ''}</p>
       ${m.vision ? `<div class="m-vision">${esc(m.vision)}</div>` : ''}
-      <div class="table-wrap"><table class="report team mm-view ${D.me.name ? 'dbl-edit' : ''}" data-id="${esc(m.id)}">
+      ${minCardsHtml(m)}
+      <div class="table-wrap min-tbl"><table class="report team mm-view ${D.me.name ? 'dbl-edit' : ''}" data-id="${esc(m.id)}">
         <colgroup><col style="width:14%"><col style="width:12%"><col><col style="width:11%"><col style="width:12%"><col style="width:10%"></colgroup>
         <thead><tr><th colspan="2">구분</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
-      ${D.me.name ? '<p class="min-meta">항목을 두 번 누르면 바로 고칠 수 있습니다 · 구분·세부 칸을 두 번 누르면 묶음 이름을 바꿉니다</p>' : ''}
+      ${D.me.name ? '<p class="min-meta min-tbl">항목을 두 번 누르면 바로 고칠 수 있습니다 · 구분·세부 칸을 두 번 누르면 묶음 이름을 바꿉니다</p>' : ''}
     </div>`;
   }
   let meetMinEditing = false; // 회의 모드 회의록: false = 보기, true = 입력 칸 표

@@ -287,6 +287,24 @@ const { chromium } = require('playwright');
   ok(await page.evaluate(() => !!document.querySelector('#meet table.mm-view')), '보기로 돌아옴');
   await page.evaluate(() => closeMeeting());
 
+  // 15) 휴대폰 회의 모드: 옆에 띄우기 없음, 회의록은 카드, 카드를 누르면 고치기 창
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { meetSplit = true; minSel = '1'; openMeeting(0); });
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('#meet .meet-body.split') && getComputedStyle(document.querySelector('#meet .meet-split-btn')).display === 'none'), '휴대폰 회의 모드: 회의록 옆에 띄우기 꺼짐');
+  await page.evaluate(() => meetGo(D.members.length + 1));
+  await idle();
+  ok(await page.evaluate(() => { const c = document.querySelector('#meet .mm-cards'); const t = document.querySelector('#meet .min-tbl'); return c && getComputedStyle(c).display !== 'none' && getComputedStyle(t).display === 'none' && c.querySelectorAll('.mc-item').length === minCur().items.length; }), '휴대폰 회의록: 카드로 보임 (표 숨김)');
+  ok(await page.evaluate(() => document.querySelector('#meet').scrollWidth <= window.innerWidth), '휴대폰 회의 모드: 옆으로 넘치지 않음');
+  await page.click('#meet .mm-cards .mc-item >> nth=1');
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('#scrim').hidden && !!document.querySelector('#miForm')), '휴대폰 회의록: 카드를 누르면 고치기 창');
+  await page.evaluate(() => { closeModal(); meetGo(D.members.length); });
+  await idle();
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('#meet .meet-hr .mcards')).display !== 'none'), '휴대폰 회의 모드 인사현황: 카드로 보임');
+  await page.evaluate(() => closeMeeting());
+  await page.setViewportSize({ width: 1360, height: 900 });
+
   // 6) 링크: http(s) 가 아니면 링크로 그리지 않는다
   const safe = await page.evaluate(() => [okUrl('https://a.com'), okUrl('http://a.com'), okUrl('javascript:alert(1)'), okUrl('data:text/html,1'), okUrl('')]);
   ok(JSON.stringify(safe) === JSON.stringify([true, true, false, false, false]), '링크 검사 okUrl');
