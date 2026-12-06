@@ -295,6 +295,7 @@ window.MockApi = (function () {
 
 
   // ---- 지난 주간보고 (보관본) 예시 ----
+  const dashStore = {}; // 사람별 대시보드 꾸미기
   const PAST_WEEKS = [
     { key: '2026-09-21', label: '9월 3주 (9/21~9/23)' },
     { key: '2026-09-14', label: '9월 2주 (9/14~9/18)' },
@@ -438,6 +439,7 @@ window.MockApi = (function () {
         },
         people: !meInfo().menus.includes('weekly') ? [] : people.map(p => p.name),
         pastWeeks: !meInfo().menus.includes('weekly') ? [] : PAST_WEEKS.slice(),
+        dash: dashStore[me] || null,
         members: !meInfo().menus.includes('weekly') ? [] : people.filter(p => p.write).map(p => {
           const x = inputs[p.name];
           const pr = x.pre || { exists: false, note: '', thisWeek: [], nextWeek: [] };
@@ -580,6 +582,7 @@ window.MockApi = (function () {
     apiDeleteMinutes(id) { const i = minutes.findIndex(y => y.id === id); if (i >= 0) minutes.splice(i, 1); return { minutes: JSON.parse(JSON.stringify(minutes)) }; },
     // 내 메모 (사람마다 따로)
     apiMemos() { return Object.assign({}, memoStore[me] || {}); },
+    apiSaveDash(p) { dashStore[me] = p ? { order: p.order || [], hide: p.hide || [], cols: p.cols === 1 ? 1 : 2 } : null; return dashStore[me]; },
     apiSaveMemo(day, text) { const m = memoStore[me] = memoStore[me] || {}; if (String(text).trim()) m[day] = text; else delete m[day]; return true; },
     apiSaveAccounts(data, force) {
       const rows = data.rows.filter(a => a.cost || a.name || a.budget);

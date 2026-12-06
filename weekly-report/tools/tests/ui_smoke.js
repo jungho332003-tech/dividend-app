@@ -359,6 +359,21 @@ const { chromium } = require('playwright');
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.evaluate(() => go('dash'));
 
+  // 19) 대시보드 꾸미기: 숨기기·순서·한 칸씩, 처음 상태로
+  await page.evaluate(() => go('dash'));
+  await idle();
+  const dashIds = () => page.evaluate(() => [...document.querySelectorAll('#main > .grid-2 > .panel h2, #main > .panel h2')].map(h => h.textContent.trim().slice(0, 6)));
+  const dashBefore = await dashIds();
+  await page.click('button:has-text("꾸미기")');
+  await idle();
+  ok(await page.evaluate(() => document.querySelectorAll('#modal .de-row').length >= 4), '꾸미기 창: 칸 목록');
+  await page.evaluate(() => { const i = dashDraft.panels.findIndex(x => x.id === 'upcoming'); dashDraft.panels[i].on = false; const m = dashDraft.panels.findIndex(x => x.id === 'memo'); const t = dashDraft.panels.splice(m, 1)[0]; dashDraft.panels.unshift(t); dashDraft.cols = 1; saveDash(false); });
+  await page.waitForTimeout(400);
+  ok(await page.evaluate(() => !document.querySelector('#upcoming') && !document.querySelector('#main .grid-2') && /메모/.test(document.querySelector('#main .panel h2').textContent)), '숨긴 칸 빠짐 · 메모가 맨 앞 · 한 칸씩');
+  await page.evaluate(() => { openDashEdit(); saveDash(true); });
+  await page.waitForTimeout(400);
+  ok(JSON.stringify(await dashIds()) === JSON.stringify(dashBefore), '처음 상태로 되돌림');
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

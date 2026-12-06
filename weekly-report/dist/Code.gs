@@ -4845,7 +4845,25 @@ function apiBootstrap() {
     members: [], hr: { thisWeek: [], nextWeek: [] }, budget: { accounts: [], requests: [] }, board: [], rules: [], minutes: [],
     people: can('weekly') ? ctx.members.filter(m => m.name).map(m => m.name) : [], // 회의록 담당 고르기용 (주간보고를 안 쓰는 팀장도 포함)
     pastWeeks: can('weekly') ? cached_(CK.pastWeeks, () => listPastWeeks_(ctx), PAST_TTL) : [], // 지난 주간보고 고르기
+    dash: readDashPrefs_(), // 내 대시보드 꾸미기 (사람마다)
   }, screenParts_(ctx, base.me, null));
+}
+
+/* ---------- 내 대시보드 꾸미기: 보일 칸·순서 (접속한 사람의 사용자 속성에 저장 → PC·휴대폰 같이) ---------- */
+const DASH_KEY = 'dashPrefs';
+function readDashPrefs_() {
+  try {
+    const v = JSON.parse(PropertiesService.getUserProperties().getProperty(DASH_KEY) || 'null');
+    return v && typeof v === 'object' ? v : null;
+  } catch (e) { return null; }
+}
+function apiSaveDash(prefs) {
+  const ids = a => (Array.isArray(a) ? a : []).map(String).filter(x => /^[a-z0-9-]{1,20}$/.test(x)).slice(0, 30);
+  const props = PropertiesService.getUserProperties();
+  if (!prefs) { props.deleteProperty(DASH_KEY); return null; } // 기본으로
+  const clean = { order: ids(prefs.order), hide: ids(prefs.hide), cols: prefs.cols === 1 ? 1 : 2 };
+  props.setProperty(DASH_KEY, JSON.stringify(clean));
+  return clean;
 }
 
 /** 화면을 열어 둔 동안 1분마다: 다른 사람이 저장해 지문이 바뀐 부분만 보낸다 (안 바뀌면 지문만) */
