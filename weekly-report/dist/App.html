@@ -765,6 +765,22 @@
   .mm-table tr.m-done td { background: var(--panel-2); }
   .mm-table select.st-ing { color: var(--wk-next); font-weight: 700; }
   .mm-table select.st-done { color: var(--accent); font-weight: 700; }
+  .theme-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .theme-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 14px; font: inherit; color: inherit; cursor: pointer; }
+  .theme-opt.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .theme-opt > span:nth-child(2) { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+  .theme-opt small { color: var(--muted); font-size: 12.5px; }
+  .theme-opt > svg { color: var(--accent); }
+  .theme-sw { flex: none; width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line-strong); }
+  .theme-sw-light { background: #f4f6fb; }
+  .theme-sw-dark { background: #121a2b; }
+  .theme-sw-auto { background: linear-gradient(135deg, #f4f6fb 50%, #121a2b 50%); }
+  .day-pop { max-height: 45vh; overflow: auto; margin-top: 4px; }
+  .add-day { width: 100%; justify-content: center; margin-top: 10px; }
+  .day-memo { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .day-memo .memo-head { display: flex; align-items: center; justify-content: space-between; }
+  .day-memo .memo-head b { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+  .day-memo #memoIn { min-height: 110px; }
   .cal-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .memo-head h2 { display: inline-flex; align-items: center; gap: 6px; }
   .memo-head small.ph { font-size: 12px; font-weight: 500; }
@@ -1185,6 +1201,33 @@
 <!-- MOCK -->
 
 <script>
+  /* ================= 화면 모드 (휴대폰: 이름을 눌러 자동·밝게·어둡게) ================= */
+  const isPhone = () => !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  function applyTheme(t) {
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    else document.documentElement.removeAttribute('data-theme');
+  }
+  try { applyTheme(localStorage.getItem('theme')); } catch (e) { /* 저장소 없음: 휴대폰 설정 따라 */ }
+  function themeNow() { return document.documentElement.getAttribute('data-theme') || 'auto'; }
+  function setTheme(t) {
+    applyTheme(t);
+    try { if (t === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch (e) { /* 저장 불가: 이번만 */ }
+    openThemePick();
+  }
+  function openThemePick() {
+    const cur = themeNow();
+    const opt = (v, label, sub) => `<button type="button" class="theme-opt ${cur === v ? 'on' : ''}" onclick="setTheme('${v}')" aria-pressed="${cur === v}">
+        <span class="theme-sw theme-sw-${v}"></span><span><b>${label}</b><small>${sub}</small></span>${cur === v ? ic('check', 'sm') : ''}</button>`;
+    openModal(`<h3>${esc(D.me.name || '')} ${D.me.name ? '님' : ''}</h3>
+      <p class="sub">화면 모드 · 이 휴대폰에만 적용됩니다</p>
+      <div class="theme-opts">
+        ${opt('auto', '자동', '휴대폰 설정(다크 모드)을 따릅니다')}
+        ${opt('light', '밝은 모드', '항상 밝게')}
+        ${opt('dark', '다크 모드', '항상 어둡게')}
+      </div>
+      <div class="modal-actions">${D.me.name ? `<button type="button" class="btn" onclick="openMailPrefs()">${ic('bell', 'sm')}내 알림 메일 설정</button>` : ''}<button type="button" class="btn primary" onclick="closeModal()">닫기</button></div>`);
+  }
+
   /* ================= 서버 호출 ================= */
   let lastWriteAt = 0; // 자동 갱신이 저장 직전 데이터로 덮어쓰지 않게
   function call(fn, ...args) {
@@ -1488,7 +1531,7 @@
         <button type="button" class="top-search" onclick="openSearch()" title="통합 검색 (Ctrl+K)" aria-label="통합 검색">${ic('search', 'sm')}<span>검색</span><kbd>Ctrl K</kbd></button>
         <span class="week-pill">${ic('calendar', 'sm')}${esc(D.week.thisLabel)}</span>
         ${D.me.isAdmin && D.sheetUrl ? `<a class="sheet-link" href="${esc(D.sheetUrl)}" target="_blank" rel="noopener" title="구글 스프레드시트 열기 (관리자)">${ic('ext', 'sm')}<span>스프레드시트</span></a>` : ''}
-        <button type="button" class="top-user" onclick="openMailPrefs()" title="${esc(D.me.email || '')} · 내 알림 메일 설정"><span class="avatar">${initials}</span><b>${esc(D.me.name || '')}</b></button>
+        <button type="button" class="top-user" onclick="isPhone() ? openThemePick() : openMailPrefs()" title="${esc(D.me.email || '')} · 내 알림 메일 설정"><span class="avatar">${initials}</span><b>${esc(D.me.name || '')}</b></button>
       </div>`;
   }
 
@@ -3087,7 +3130,11 @@
   function loadMonth(force, monthDate) {
     const m = monthDate || calMonth;
     const k = dkey(m).slice(0, 7);
-    const redraw = () => { if (page === 'calendar' && dkey(calMonth).slice(0, 7) === k) $('#main').innerHTML = PAGES.calendar(); };
+    const redraw = () => {
+      if (page === 'calendar' && dkey(calMonth).slice(0, 7) === k) $('#main').innerHTML = PAGES.calendar();
+      const pop = $('#modal .day-pop'); // 휴대폰 날짜 팝업이 떠 있으면 일정 목록만 새로
+      if (pop && !$('#scrim').hidden && calSel && calSel.slice(0, 7) === k && calCache[k]) pop.innerHTML = (byDay(calCache[k].events.filter(calShown))[calSel] || []).map(agRow).join('') || '<div class="empty">일정이 없습니다.</div>';
+    };
     if (calLoading[k] || (calCache[k] && !calCache[k].stale && !force)) return;
     if (!calCache[k]) {
       const st = tidyEvents(calStored(k));
@@ -3133,7 +3180,7 @@
     render();
   }
   // 날짜를 누르면 그날 일정을 옆(휴대폰은 아래) 목록에 보여준다. 추가는 [추가] 버튼으로
-  function calPick(k) { memoFlush(); calSel = k; $('#main').innerHTML = PAGES.calendar(); }
+  function calPick(k) { memoFlush(); calSel = k; $('#main').innerHTML = PAGES.calendar(); if (isPhone()) openDayPop(k); }
 
   /* ---------- 내 메모 (일별, 나만 보기) ----------
    * 서버의 내 계정 전용 저장소에 둔다 (시트에 남지 않음). 이 기기에도 저장해 두었다가 먼저 보여준다. */
@@ -3545,7 +3592,7 @@
           </div>
           <div class="cal-grid">${cells}</div>
         </section>
-        <div class="cal-side">
+        ${isPhone() ? '' : `<div class="cal-side">
           <section class="panel">
             <div class="panel-head"><h2>${dayLabel(calSel)}</h2><button class="btn small" onclick="openEventForm('${calSel}')">${ic('plus', 'sm')}추가</button></div>
             <div class="agenda">${selEvents.map(agRow).join('') || '<div class="empty">일정이 없습니다.</div>'}</div>
@@ -3555,9 +3602,20 @@
               <span class="memo-st" id="memoSt"></span><button class="btn small ghost" onclick="openMemoHistory()">지난 메모${ic('chev', 'sm')}</button></div>
             ${memoBoxHtml(calSel)}
           </section>
-        </div>
+        </div>`}
       </div>`;
   };
+  /** 휴대폰: 날짜를 누르면 그날 일정·메모를 팝업으로 */
+  function openDayPop(k) {
+    const data = calCache[k.slice(0, 7)];
+    const evs = data ? (byDay(data.events.filter(calShown))[k] || []) : [];
+    openModal(`<h3>${dayLabel(k)}</h3>
+      <div class="agenda day-pop">${data ? evs.map(agRow).join('') || '<div class="empty">일정이 없습니다.</div>' : '<div class="loading">불러오는 중…</div>'}</div>
+      <button type="button" class="btn add-day" onclick="openEventForm('${k}')">${ic('plus', 'sm')}이 날 일정·휴가 추가</button>
+      ${D.me.name ? `<div class="day-memo"><div class="memo-head"><b>${ic('pencil', 'sm')}내 메모</b><span class="memo-st" id="memoSt"></span></div>${memoBoxHtml(k)}</div>` : ''}
+      <div class="modal-actions"><button type="button" class="btn primary" onclick="closeModal()">닫기</button></div>`);
+    const f = $('#modal').querySelector('.modal-x'); if (f) f.focus(); // 열자마자 키보드가 올라오지 않게
+  }
 
   /**
    * 일정 추가 창: [일정] / [휴가] 탭.
@@ -5673,6 +5731,7 @@
   }
   function closeModal() {
     const big = $('#memoBig'); if (big && big.onblur) big.onblur(); // 크게 보기 메모: 닫을 때 저장
+    if ($('#modal #memoIn')) memoFlush(); // 휴대폰 날짜 팝업 메모
     $('#modal').classList.remove('wide');
     $('#scrim').hidden = true; setTimeout(liveRender, 300);
   }

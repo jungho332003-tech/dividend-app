@@ -336,6 +336,29 @@ const { chromium } = require('playwright');
   await idle();
   ok(await page.evaluate(() => /금주 \d+건/.test(document.querySelectorAll('.wk-rows .wk-row')[2].textContent)), '한 번 본 지난주는 목록에 건수 표시');
 
+  // 18) 휴대폰: 이름 → 화면 모드, 달력 날짜 → 일정 팝업
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => go('calendar'));
+  await page.waitForTimeout(700);
+  ok(await page.evaluate(() => !document.querySelector('.cal-side')), '휴대폰 달력: 아래 상세 칸 없음');
+  await page.click('.cal-day:not(.out) >> nth=10');
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('#scrim').hidden && !!document.querySelector('#modal .day-pop') && !!document.querySelector('#modal .add-day')), '휴대폰 달력: 날짜를 누르면 일정 팝업');
+  await page.evaluate(() => closeModal());
+  await page.click('.top-user');
+  await idle();
+  ok(await page.evaluate(() => document.querySelectorAll('#modal .theme-opt').length === 3), '휴대폰: 이름을 누르면 화면 모드 고르기');
+  ok(await page.evaluate(() => document.documentElement.getAttribute('data-theme') === 'light' && document.querySelector('#modal .theme-opt.on').textContent.includes('밝은 모드')), '기본은 밝은 모드');
+  await page.click('#modal .theme-opt >> nth=1');
+  ok(await page.evaluate(() => document.documentElement.getAttribute('data-theme') === 'dark' && localStorage.getItem('theme') === 'dark' && getComputedStyle(document.body).backgroundColor !== 'rgb(244, 246, 251)'), '다크 모드 선택 → 바로 적용·저장');
+  await page.click('#modal .theme-opt >> nth=2');
+  ok(await page.evaluate(() => !document.documentElement.hasAttribute('data-theme') && localStorage.getItem('theme') === 'auto'), '자동 선택 (휴대폰 설정 따라)');
+  await page.click('#modal .theme-opt >> nth=0');
+  ok(await page.evaluate(() => document.documentElement.getAttribute('data-theme') === 'light' && getComputedStyle(document.body).backgroundColor === 'rgb(244, 246, 251)'), '밝은 모드로 되돌림');
+  await page.evaluate(() => closeModal());
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });
