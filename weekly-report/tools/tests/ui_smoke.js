@@ -315,6 +315,27 @@ const { chromium } = require('playwright');
   await page.evaluate(() => closeMeeting());
   await page.setViewportSize({ width: 1360, height: 900 });
 
+  // 17) 내 주간업무: 목록 화면 → 주차를 누르면 입력(보기) 화면
+  await page.evaluate(() => { go('weekly'); setTab('weekly', 'my'); });
+  await idle();
+  ok(await page.evaluate(() => { const l = [...document.querySelectorAll('.wk-rows .wk-row')]; return l.length === 2 + (D.pastWeeks || []).length && /다음 주/.test(l[0].textContent) && /이번 주/.test(l[1].textContent) && !document.querySelector('#main textarea') && ![...document.querySelectorAll('.subtabs button')].some(b => /미리 쓰기/.test(b.textContent)); }), '내 주간업무: 목록 화면 (입력칸 없음, 미리 쓰기 탭은 목록으로)');
+  await page.click('.wk-rows .wk-row >> nth=1');
+  await idle();
+  ok(await page.evaluate(() => weeklyTab === 'mine' && !!document.querySelector('#saveMine') && !!document.querySelector('.wk-back')), '목록에서 이번 주 → 입력 화면');
+  await page.click('.wk-back button');
+  await idle();
+  await page.click('.wk-rows .wk-row >> nth=0');
+  await idle();
+  ok(await page.evaluate(() => weeklyTab === 'pre' && !!document.querySelector('#savePre')), '목록에서 다음 주 미리 쓰기');
+  await page.evaluate(() => history.back()); await page.waitForTimeout(250);
+  ok(await page.evaluate(() => weeklyTab === 'my' && !!document.querySelector('.wk-rows')), '뒤로가기: 입력 화면 → 목록');
+  await page.click('.wk-rows .wk-row >> nth=2');
+  await page.waitForTimeout(800);
+  ok(await page.evaluate(() => weeklyTab === 'past' && !!document.querySelector('.past-mine .msec li') && !document.querySelector('#main input.field-in, #main textarea')), '목록에서 지난주: 내 업무만 읽기 전용');
+  await page.evaluate(() => setTab('weekly', 'my'));
+  await idle();
+  ok(await page.evaluate(() => /금주 \d+건/.test(document.querySelectorAll('.wk-rows .wk-row')[2].textContent)), '한 번 본 지난주는 목록에 건수 표시');
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });
