@@ -1203,15 +1203,18 @@
 <script>
   /* ================= 화면 모드 (휴대폰: 이름을 눌러 자동·밝게·어둡게) ================= */
   const isPhone = () => !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  // 기본은 밝은 모드. 고르면 이 기기에 기억한다 (auto = 휴대폰 설정 따라)
   function applyTheme(t) {
-    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
-    else document.documentElement.removeAttribute('data-theme');
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
   }
-  try { applyTheme(localStorage.getItem('theme')); } catch (e) { /* 저장소 없음: 휴대폰 설정 따라 */ }
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem('theme'); } catch (e) { /* 저장소 없음 */ }
+  applyTheme(savedTheme || 'light');
   function themeNow() { return document.documentElement.getAttribute('data-theme') || 'auto'; }
   function setTheme(t) {
     applyTheme(t);
-    try { if (t === 'auto') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch (e) { /* 저장 불가: 이번만 */ }
+    try { localStorage.setItem('theme', t); } catch (e) { /* 저장 불가: 이번만 */ }
     openThemePick();
   }
   function openThemePick() {
@@ -1221,9 +1224,9 @@
     openModal(`<h3>${esc(D.me.name || '')} ${D.me.name ? '님' : ''}</h3>
       <p class="sub">화면 모드 · 이 휴대폰에만 적용됩니다</p>
       <div class="theme-opts">
-        ${opt('auto', '자동', '휴대폰 설정(다크 모드)을 따릅니다')}
-        ${opt('light', '밝은 모드', '항상 밝게')}
+        ${opt('light', '밝은 모드', '기본')}
         ${opt('dark', '다크 모드', '항상 어둡게')}
+        ${opt('auto', '자동', '휴대폰 설정(다크 모드)을 따릅니다')}
       </div>
       <div class="modal-actions">${D.me.name ? `<button type="button" class="btn" onclick="openMailPrefs()">${ic('bell', 'sm')}내 알림 메일 설정</button>` : ''}<button type="button" class="btn primary" onclick="closeModal()">닫기</button></div>`);
   }
