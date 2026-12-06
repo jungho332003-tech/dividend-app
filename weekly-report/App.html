@@ -377,7 +377,8 @@
   .meet-body { flex: 1 1 auto; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px; }
   .meet-who { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .meet-who h2 { margin: 0; font-size: 2em; }
-  .meet-note { display: inline-flex; align-items: center; gap: 6px; background: var(--panel-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); border-radius: 8px; padding: 6px 12px; font-weight: 600; font-size: 1.05em; }
+  .meet-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; background: var(--panel-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); border-radius: 12px; padding: 12px 18px; font-weight: 600; font-size: 1.1em; }
+  .meet-note b { color: var(--muted); font-weight: 600; font-size: .85em; }
   .meet-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; flex: 1 1 auto; }
   .meet-cols .msec { padding: 16px 20px 10px; border-radius: 12px; }
   .meet .meet-cols .msec h4 { font-size: 1em; margin-bottom: 10px; }
@@ -1935,7 +1936,7 @@
       if (x.due === '지속') return '<span class="due-cont">지속</span>';
       if (!DUE_ISO.test(x.due || '')) return x.due && x.due !== '-' ? `<span>${ic('calendar', 'sm')}${esc(x.due)}</span>` : '';
       const late = x.status !== '완료' && x.due < today;
-      return `<span class="mc-due${late ? ' due-late' : ''}">${ic('calendar', 'sm')}${esc(fmtDue(x.due))}${late ? ' 지남' : ''}</span>`;
+      return `<span class="mc-due${late ? ' due-late' : ''}">${ic('calendar', 'sm')}${esc(fmtDue(x.due))}</span>`;
     };
     let out = '', sub = null;
     m.items.forEach((x, i) => {
@@ -4581,12 +4582,12 @@
         <div class="meet-who">
           <h2>${esc(m.name)}</h2>
           ${m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>'}
-          ${note ? `<span class="meet-note">${ic('leave', 'sm')}${esc(note)}</span>` : ''}
         </div>
         <div class="meet-cols">
           <section class="msec wk-this"><h4><span class="wk this">금주</span>${esc(D.week.thisLabel)}</h4>${list(m.thisWeek, true)}</section>
           <section class="msec wk-next"><h4><span class="wk next">차주</span>${esc(D.week.nextLabel)}</h4>${list(m.nextWeek, false)}</section>
-        </div>`;
+        </div>
+        ${note ? `<div class="meet-note">${ic('leave', 'sm')}<b>휴무·특이사항</b><span>${esc(note)}</span></div>` : ''}`;
     }
     $('#meet').innerHTML = `
       <div class="meet-top">
@@ -4669,8 +4670,7 @@
     return `<div class="meet-min ${side ? 'mm-side' : ''}">
       <div class="meet-min-head"><h2>■ 회의록</h2>${others}
         ${D.me.name ? `<button class="btn small" onclick="minItemEdit('${esc(m.id)}', -1)">${ic('plus', 'sm')}항목 추가</button>
-        <button class="btn small mm-grid-btn" onclick="meetMinMode(true)">${ic('pencil', 'sm')}표로 고치기</button>
-        <button class="btn small" onclick="meetMinNew()">${ic('plus', 'sm')}새 회의록</button>` : ''}</div>
+        <button class="btn small mm-grid-btn" onclick="meetMinMode(true)">${ic('pencil', 'sm')}표로 고치기</button>` : ''}</div>
       <p class="mm-info"><b>일시</b> ${esc(minDateText(m.date, m.time))}${m.place ? ` <b>장소</b> ${esc(m.place)}` : ''}${m.attendees ? ` <b>참석자</b> ${esc(m.attendees)}` : ''}</p>
       ${m.vision ? `<div class="m-vision">${esc(m.vision)}</div>` : ''}
       ${minCardsHtml(m)}
@@ -4692,8 +4692,7 @@
     if (!meetMinEditing && minCur()) return meetMinView(side);
     if (!meetMin) { const cur = minCur(); meetMin = cur ? minNormDue(JSON.parse(JSON.stringify(cur))) : null; }
     const m = meetMin;
-    if (!m) return `<div class="meet-hr"><h2>■ 회의록</h2><p class="none">아직 회의록이 없습니다.</p>
-      <button class="btn primary" onclick="meetMinNew()">${ic('plus', 'sm')}새 회의록 시작</button></div>`;
+    if (!m) return `<div class="meet-hr"><h2>■ 회의록</h2><p class="none">아직 회의록이 없습니다. 회의록 탭에서 만들 수 있습니다.</p></div>`;
     const inp = (i, f, v, ph) => `<input class="field-in mm-in" data-i="${i}" data-f="${f}" value="${esc(v)}" placeholder="${ph}" aria-label="${ph}">`;
     const rows = m.items.map((x, i) => `<tr class="${x.status === '완료' ? 'm-done' : ''}">
         <td>${inp(i, 'cat', x.cat, '구분')}</td><td>${inp(i, 'sub', x.sub, '세부')}</td>
@@ -4706,8 +4705,7 @@
     return `<div class="meet-min ${side ? 'mm-side' : ''}">
       <div class="meet-min-head"><h2>■ 회의록</h2>${others}
         <span class="memo-st" id="mmSt">${String(m.id).startsWith('tmp-') ? '' : ''}</span>
-        <button class="btn small primary" onclick="meetMinMode(false)">${ic('check', 'sm')}보기로</button>
-        <button class="btn small" onclick="meetMinNew()">${ic('plus', 'sm')}새 회의록</button></div>
+        <button class="btn small primary" onclick="meetMinMode(false)">${ic('check', 'sm')}보기로</button></div>
       <div class="mm-top">
         <label>일시 <input class="field-in mm-top" type="text" data-date inputmode="numeric" maxlength="10" autocomplete="off" data-f="date" value="${esc(m.date)}"><input class="field-in mm-top" data-f="time" value="${esc(m.time)}" placeholder="13:30~" style="width:110px"></label>
         <label>장소 <input class="field-in mm-top" data-f="place" value="${esc(m.place)}" placeholder="장소"></label>
@@ -4747,15 +4745,6 @@
       if (meetMinAgain) { meetMinAgain = false; meetMinSave(); return; }
       const s2 = $('#mmSt'); if (s2) s2.textContent = '저장됨';
     }).catch(e => { meetMinBusy = false; meetMinAgain = false; const s2 = $('#mmSt'); if (s2) s2.textContent = ''; fail(e); });
-  }
-  function meetMinNew() {
-    meetMinFlush();
-    meetMinEditing = true; // 새 회의록은 입력 칸 표로 바로 쓴다
-    const base = minCur();
-    meetMin = base
-      ? { id: 'tmp-' + Date.now(), date: dkey(now()), time: base.time, place: base.place, attendees: base.attendees, vision: base.vision, items: JSON.parse(JSON.stringify(base.items)).filter(x => x.status !== '완료') }
-      : { id: 'tmp-' + Date.now(), date: dkey(now()), time: '', place: '', attendees: '', vision: '', items: [{ cat: '', sub: '', content: '', owner: '', due: '', status: '진행중' }] };
-    minNormDue(meetMin); drawMeeting(); meetMinSave();
   }
   function meetMinAdd() {
     const last = meetMin.items[meetMin.items.length - 1];
@@ -5145,9 +5134,9 @@
     const note = noteOf(m);
     openModal(`
       <h3>${esc(m.name)} ${m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>'}</h3>
-      ${note ? `<p class="mnote">${ic('leave', 'sm')}<span><b>휴무·특이사항</b> ${esc(note)}</span></p>` : ''}
       <div class="msec wk-this" style="margin-top:12px"><h4><span class="wk this">금주</span>${esc(D.week.thisLabel)}</h4>${list(m.thisWeek, true)}</div>
       <div class="msec wk-next" style="margin-top:10px"><h4><span class="wk next">차주</span>${esc(D.week.nextLabel)}</h4>${list(m.nextWeek, false)}</div>
+      ${note ? `<p class="mnote" style="margin-top:10px">${ic('leave', 'sm')}<span><b>휴무·특이사항</b> ${esc(note)}</span></p>` : ''}
       <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">닫기</button>
         <button type="button" class="btn primary" onclick="closeModal();openMeeting(${D.members.indexOf(m)})">크게 보기</button></div>`);
   }
