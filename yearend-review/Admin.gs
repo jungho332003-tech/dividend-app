@@ -304,8 +304,8 @@ function apiStartYear(opts) {
         const rows = all.filter(r => String(r[0]) && String(r[RCOL.DELETED - 1]).toUpperCase() !== 'Y' && cellText_(r[RCOL.YEAR - 1]) === from)
           .map(r => { const x = r.slice(); x[0] = next++; x[RCOL.YEAR - 1] = year; x[RCOL.UPDATED - 1] = now; x[RCOL.EDITOR - 1] = me.name || me.email; return x; });
         if (rows.length) {
-          sh.getRange(sh.getLastRow() + 1, 1, rows.length, RCOL.FILES).setValues(rows);
-          hsh.getRange(hsh.getLastRow() + 1, 1, rows.length, 4).setValues(rows.map(x => [String(x[0]), now, me.name || me.email, `${from}년 기준에서 복사`]));
+          appendRows_(sh, rows);
+          appendRows_(hsh, rows.map(x => [String(x[0]), now, me.name || me.email, `${from}년 기준에서 복사`]));
         }
         copied = rows.length;
       }

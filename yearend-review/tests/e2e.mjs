@@ -11,7 +11,8 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(new URL(import.meta.url).pathname);
 const { makeEnv } = require('./gas_sim.js');
 
-const { api, ss, state, swapCode } = makeEnv({ codePath: process.env.FROM, standalone: !!process.env.STANDALONE });
+const { api, ss, state, swapCode, setStrict } = makeEnv({ codePath: process.env.FROM, standalone: !!process.env.STANDALONE });
+if (process.env.FROM) setStrict(false); // 예전 코드는 시트 크기를 맞추지 않고 썼다 (새 코드로 바꾼 뒤 다시 켠다)
 state.user = 'owner@x.com';
 api.initialize();
 const mem = ss.getSheetByName('담당자');
@@ -21,7 +22,7 @@ state.user = 'lead@x.com';
 api.apiImportPeople(Array.from({ length: 40 }, (_, i) => ({ empNo: String(9000 + i), name: '직원' + i, dept: '부서' + (i % 4), owner: i % 2 ? '김도현' : '', owner2: '최유나', note1: i % 3 ? '' : '메모 <b>태그</b> "따옴표" \'작은\' \\역슬래시' })));
 api.apiAddLog('9001', '전화', '첫 통화');
 api.apiSaveNotice({ category: '공지', title: '시험 공지', body: '본문' });
-if (process.env.FROM && !process.env.KEEP) { for (const u of ['lead@x.com', 'kim@x.com']) { state.user = u; api.apiBootstrap(); } swapCode(); }
+if (process.env.FROM && !process.env.KEEP) { for (const u of ['lead@x.com', 'kim@x.com']) { state.user = u; api.apiBootstrap(); } swapCode(); setStrict(true); }
 
 const users = process.argv.slice(2).length ? process.argv.slice(2) : ['owner@x.com', 'lead@x.com', 'kim@x.com', 'choi@x.com', 'nobody@x.com'];
 const html = fs.readFileSync(path.join(here, '..', 'dist', 'App.html'), 'utf8');

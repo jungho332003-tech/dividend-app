@@ -152,7 +152,6 @@
   .post-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .chip.cat-공지 { background: var(--accent); color: var(--accent-ink); }
   .chip.cat-자료 { background: var(--accent-soft); color: var(--accent-2); }
-  .chip.cat-일반 { background: var(--panel-2); color: var(--muted); }
   .post-body { padding: 4px 4px 16px; display: flex; flex-direction: column; gap: 12px; }
   .post-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
   .post-link { overflow-wrap: anywhere; }
@@ -274,13 +273,7 @@
 
   /* 표 */
   .table-wrap { overflow-x: auto; }
-  table.t { border-collapse: separate; border-spacing: 0; width: 100%; }
-  .t th, .t td { border-bottom: 1px solid var(--line); padding: 11px 12px; text-align: left; vertical-align: top; }
-  .t th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; background: var(--panel-2); border-top: 1px solid var(--line); }
-  .t th:first-child { border-left: 1px solid var(--line); border-top-left-radius: 8px; }
-  .t th:last-child { border-right: 1px solid var(--line); border-top-right-radius: 8px; }
-  .t tbody tr:hover td { background: var(--panel-2); }
-  .t tbody tr:last-child td { border-bottom: 0; }
+  table.t { width: 100%; }
   .t td.num, .t th.num { text-align: right; white-space: nowrap; }
   .t td.nowrap { white-space: nowrap; }
   .t td.strong { font-weight: 700; }
@@ -501,18 +494,15 @@
   .mini span.on { background: var(--ok-bg); color: var(--ok-ink); border-color: transparent; }
   .t tbody tr.click { cursor: pointer; }
   .t tbody tr.click:hover { background: var(--panel-2); }
-  .sheet-grid { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 13px; }
+  .sheet-grid { width: 100%; min-width: 860px; font-size: 13px; }
 
   .sheet-grid td.nm { font-weight: 600; }
   .sheet-grid th.sortable { cursor: pointer; user-select: none; }
-  .sheet-grid th.sortable:hover { background: var(--accent-soft); }
-  .sheet-grid th.sorted { color: var(--accent-2); }
   .sort-ic { display: inline-block; margin-left: 4px; font-size: 10px; color: var(--muted); }
   .sheet-grid th.sorted .sort-ic { color: var(--accent-2); }
   .sheet-grid tbody tr { cursor: pointer; }
   .sheet-grid th.pick, .sheet-grid td.pick { width: 38px; padding: 0; cursor: default; }
   .sheet-grid td.pick label, .sheet-grid th.pick label { display: flex; align-items: center; justify-content: center; min-height: 34px; cursor: pointer; }
-  .sheet-grid tr.picked td { background: var(--accent-soft); }
   .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); font-size: 13px; position: sticky; top: 68px; z-index: 5; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
   @media (max-width: 760px) { .bulk-bar { top: 64px; } } /* 위쪽 표시줄 아래에 붙는다 */
   .bulk-bar label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -521,7 +511,6 @@
   .sheet-grid tr.gone td.nm { text-decoration: line-through; text-decoration-color: var(--line); }
   .chip.emp-휴직 { background: var(--pend-bg); color: var(--pend-ink); }
   .chip.emp-퇴사 { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
-  .sheet-grid tbody tr:hover td { background: var(--accent-soft); }
   .modal.wide { max-width: 820px; }
   /* 대상자 입력 칸: 짧은 값이 대부분이라 한 줄에 4칸, 높이도 낮게 */
   .form .three { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; }
@@ -573,8 +562,7 @@
   .tab-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 2px; border-radius: 99px; background: var(--panel-2); color: var(--muted); font-size: 11.5px; font-weight: 600; text-align: center; }
   .subtabs button[aria-selected="true"] .tab-n { background: var(--accent-soft); color: var(--accent-2); }
   .filters button { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; cursor: pointer; padding: 3px 11px; font-size: 12.5px; }
-  .sheet-grid th { background: var(--panel-2); font-size: 12px; font-weight: 600; color: var(--ink-2); height: 38px; }
-  .sheet-grid th, .sheet-grid td { border: 1px solid var(--line); text-align: center; white-space: nowrap; padding: 6px 10px; }
+  .sheet-grid td { text-align: center; white-space: nowrap; }
 
   /* 공지 알림 (한 줄) */
   .alerts { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -614,7 +602,6 @@
   .more-rows { margin-top: 10px; }
   .t td .file { border: 0; padding: 0; background: none; max-width: 360px; }
   .t td .file:hover .fn { text-decoration: underline; }
-  .t td { vertical-align: middle; }
   .list-row { display: grid; grid-template-columns: 72px auto minmax(0, 1fr); gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 7px 0; }
 
   /* 캘린더 간격 */
@@ -748,14 +735,14 @@
   window.addEventListener('error', function (ev) {
     var m = document.getElementById('main');
     if (!m || !m.querySelector('.loading') || (typeof D !== 'undefined' && D)) return;
-    m.innerHTML = '<div class="load-err"><h2>화면을 불러오지 못했습니다</h2><p class="load-err-msg"></p><p class="hint">새로고침(F5)해 보세요. 계속 같으면 위 문구를 관리자에게 알려 주세요.</p></div>';
+    m.innerHTML = '<div class="load-err"><h2>화면을 불러오지 못했습니다</h2><p class="load-err-msg"></p><p class="hint">새로고침(F5)해 보세요. 계속되면 관리자에게 알려 주세요.</p></div>';
     m.querySelector('.load-err-msg').textContent = (ev.message || '스크립트 오류') + (ev.lineno ? ' (줄 ' + ev.lineno + ')' : '');
   });
   // 서버 응답이 오래 없으면 안내를 덧붙인다
   setTimeout(function () {
     var l = document.querySelector('#main > .loading');
     if (!l || l.querySelector('.hint')) return;
-    l.insertAdjacentHTML('beforeend', '<p class="hint">응답이 늦어지고 있습니다. 조금 더 기다리거나 새로고침(F5)해 보세요.</p><p class="hint load-diag"></p>');
+    l.insertAdjacentHTML('beforeend', '<p class="hint">응답이 늦습니다. 새로고침(F5)해 보세요.</p><p class="hint load-diag"></p>');
     try { l.querySelector('.load-diag').textContent = loadDiag(); } catch (e) {
       // 본문 스크립트가 아예 돌지 않음: 파일 끝(endMark)까지 왔는지, 스크립트가 몇 자 왔는지 보여 준다
       var sc = document.scripts, last = sc[sc.length - 1];
@@ -843,6 +830,17 @@
         const i = n.comments.findIndex(c => c._tmp && c.body === data.commentAdded.comment.body);
         if (i >= 0) n.comments[i] = data.commentAdded.comment; else n.comments.push(data.commentAdded.comment);
       }
+    }
+    if (data.peopleSet) {
+      // 자동 새로고침: 바뀐 사람만 (그 자리에서 바꾸고, 없던 사람은 뒤에 붙이고, 지운 사람은 뺀다)
+      const byId = {};
+      unpackPeople(data.peopleSet.up).forEach(p => { byId[p.id] = p; });
+      const gone = new Set(data.peopleSet.rm);
+      D.people = D.people.filter(p => !gone.has(p.id)).map(p => { const n = byId[p.id]; delete byId[p.id]; return n || p; }).concat(Object.values(byId));
+    }
+    if (data.logsAdd) {
+      const have = new Set(D.logs.map(logKey));
+      data.logsAdd.forEach(l => { if (!have.has(logKey(l))) D.logs.unshift(l); });
     }
     if (data.people) data.people = unpackPeople(data.people);
     ['people', 'logs', 'notices', 'reads', 'rules', 'files', 'events', 'me'].forEach(k => { if (data[k]) D[k] = data[k]; });
@@ -960,7 +958,7 @@
     $('#main').innerHTML = `<div class="load-err"><h2>화면을 불러오지 못했습니다</h2>
       <p class="load-err-msg">${esc(e && e.message ? e.message : String(e))}</p>
       <p class="hint">${esc(loadDiag())}</p>
-      <p class="hint">잠시 뒤 다시 시도해 보세요. 계속 같으면 위 문구를 관리자에게 알려 주세요.<br>관리자: 코드를 새로 붙여넣었다면 Apps Script 편집기에서 <b>initialize</b>를 한 번 실행한 뒤 「배포 관리 → 새 버전」으로 다시 배포하세요.</p>
+      <p class="hint">계속되면 위 문구를 관리자에게 알려 주세요.<br>관리자: <b>initialize</b>를 실행하고 「배포 관리 → 새 버전」으로 다시 배포해 보세요.</p>
       <button class="btn primary" onclick="retryLoad()">다시 시도</button></div>`;
   }
   /** 진단용 한 줄: 페이지에 넣어 온 첫 화면 데이터 상태 + 기다리는 서버 호출 */
@@ -987,7 +985,7 @@
   /* ---------- 자동 새로고침: 다른 담당자가 저장한 내용을 1분 30초마다 받아 온다 ----------
    * 바뀐 부분만 받는다. 입력 창이 열려 있거나 저장 중·입력 중이면 미뤘다가 다시 시도한다. */
   const POLL_MS = 90000;
-  const POLL_PARTS = ['people', 'logs', 'notices', 'events', 'files'];
+  const POLL_PARTS = ['people', 'logs', 'notices', 'events', 'files', 'peopleSet', 'logsAdd'];
   let pollTimer = null, polling = false, lastPoll = Date.now();
   function schedulePoll(ms) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, ms); }
   function uiBusy() {
@@ -1448,7 +1446,7 @@
     $('#modal').classList.remove('wide');
     openModal(`<h3>${esc(D.year)}년 귀속 대상자 ${targets.length}명을 삭제할까요?</h3>
       <p class="sub">${names}</p>
-      <div class="notice">응대기록·첨부는 남습니다. 잘못 지우면 시트의 <b>파일 → 버전 기록</b>에서 되돌립니다.</div>
+      <div class="notice">응대기록은 남습니다. 잘못 지우면 시트의 <b>파일 → 버전 기록</b>에서 되돌립니다.</div>
       ${many ? `<div class="fld" style="margin-top:12px"><label for="bdConfirm">확인을 위해 <b>삭제</b>라고 입력해 주세요</label><input class="field-in" id="bdConfirm" autocomplete="off"></div>` : ''}
       <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn danger" id="bdOk" ${many ? 'disabled' : ''}>${targets.length}명 삭제</button></div>`);
     if (many) $('#bdConfirm').oninput = e => { $('#bdOk').disabled = e.target.value.trim() !== '삭제'; };
@@ -1516,7 +1514,7 @@
       return head + `<section class="panel">
         <input class="search" id="logSearch" type="search" placeholder="대상자·담당자·내용 검색" value="${esc(logQuery)}" aria-label="응대기록 검색">
         <div class="logs" id="logList">${logsListHtml()}</div>
-        <p style="color:var(--muted);font-size:12px;margin:10px 0 0">응대기록은 대상자를 눌러 남깁니다. 누가 응대했든 모든 담당자가 같은 기록을 봅니다.</p>
+        <p style="color:var(--muted);font-size:12px;margin:10px 0 0">응대기록은 대상자를 눌러 남깁니다.</p>
       </section>`;
     }
     const base = reviewBase();
@@ -1537,11 +1535,12 @@
 
   // 검색: 입력이 잠깐(0.15초) 멈추면 목록만 다시 그린다 (한 글자마다 그리지 않음)
   let searchTimer = null;
+  const fill = (id, html) => { const el = $('#' + id); if (el) el.innerHTML = html(); }; // 그사이 다른 화면으로 옮겼으면 그리지 않는다
   const SEARCHES = {
-    reviewSearch: v => { reviewQuery = v; reviewLimit = PAGE_ROWS; $('#reviewList').innerHTML = reviewListHtml(); },
-    logSearch: v => { logQuery = v; $('#logList').innerHTML = logsListHtml(); },
-    ruleSearch: v => { ruleQuery = v; $('#ruleList').innerHTML = ruleListHtml(); },
-    fileSearch: v => { fileQuery = v; $('#fileList').innerHTML = fileListHtml(); },
+    reviewSearch: v => { reviewQuery = v; reviewLimit = PAGE_ROWS; fill('reviewList', reviewListHtml); },
+    logSearch: v => { logQuery = v; fill('logList', logsListHtml); },
+    ruleSearch: v => { ruleQuery = v; fill('ruleList', ruleListHtml); },
+    fileSearch: v => { fileQuery = v; fill('fileList', fileListHtml); },
   };
   document.addEventListener('input', e => {
     const fn = SEARCHES[e.target.id];
@@ -1607,17 +1606,15 @@
   const canChange = p => !ro() && (isLead() || (!p.owner && !!D.me.name) || D.cols.some(c => c.who !== 'assign' && canEdit(p, c, '')));
   function lockForEdit(p, force) {
     if (!canChange(p)) return; // 고칠 수 있는 칸이 없으면 잠그지 않는다 (보기만)
-    const ok = $('#pOk');
-    if (ok) { ok.disabled = true; ok.textContent = '확인 중…'; }
+    // 잠금 확인을 기다리지 않고 바로 입력·저장할 수 있다 (저장할 때 서버가 다시 확인한다)
     const mine = { id: p.id, timer: null };
     editLock = mine;
     call('apiLockPerson', p.id, !!force).then(r => {
       if (editLock !== mine) { if (r && r.ok) call('apiUnlockPerson', p.id).catch(() => {}); return; } // 그사이 닫음
       if (r && r.lockedBy) { editLock = null; return showEditLocked(p, r); }
-      if (ok) { ok.disabled = false; ok.textContent = '저장'; }
       if (r && r.took) toast(`${r.took}님의 수정을 넘겨받았습니다.`);
       mine.timer = setInterval(() => heartbeat(mine), 40000);
-    }).catch(() => { if (editLock === mine && ok) { ok.disabled = false; ok.textContent = '저장'; } }); // 확인 못 해도 입력은 막지 않는다 (저장 때 서버가 다시 확인)
+    }).catch(() => {});
   }
   function heartbeat(mine) {
     if (editLock !== mine) return clearInterval(mine.timer);
@@ -1626,7 +1623,7 @@
       // 총괄·관리자가 넘겨받았으면 더는 저장할 수 없다
       clearInterval(mine.timer); editLock = null;
       const ok = $('#pOk'); if (ok) ok.disabled = true;
-      const e = $('#pErr'); if (e) { e.textContent = `${r.lockedBy}님이 수정을 넘겨받았습니다. 지금 입력한 내용은 저장할 수 없습니다.`; e.hidden = false; }
+      const e = $('#pErr'); if (e) { e.textContent = `${r.lockedBy}님이 수정을 넘겨받아 저장할 수 없습니다.`; e.hidden = false; }
     }).catch(() => {});
   }
   function showEditLocked(p, r) {
@@ -1671,7 +1668,7 @@
         <div class="msg err" id="pErr" hidden></div>
       </div>
       <form class="form" id="personForm" novalidate>
-        ${canTake ? `<div class="notice take"><span>아직 1차 담당자가 없습니다. 맡으면 검토 내용을 입력할 수 있습니다.</span><button type="button" class="btn small primary" onclick="draftOwner=D.me.name;drawPerson()">내가 담당하기</button></div>` : ''}
+        ${canTake ? `<div class="notice take"><span>아직 1차 담당자가 없습니다.</span><button type="button" class="btn small primary" onclick="draftOwner=D.me.name;drawPerson()">내가 담당하기</button></div>` : ''}
         ${ro() ? `<div class="notice">🔒 ${esc(D.year)}년 귀속은 마감되어 조회만 할 수 있습니다.</div>` : ''}
         ${!ro() && !editable && !canTake ? `<div class="notice">보기만 할 수 있습니다 (1차 ${esc(p.owner || '미지정')} · 2차 ${esc(p.owner2 || '미지정')}). 응대기록은 남길 수 있습니다.</div>` : ''}
         ${groupHtml(p, '기본 정보')}
@@ -1704,7 +1701,7 @@
     const target = nav.total && nav.ids[nav.i + step];
     if (!target) return;
     const ok = $('#pOk');
-    if (ok && !ok.disabled) savePerson(target); else openPerson(target);
+    if (ok && !ok.disabled) savePerson(target); else openPerson(target); // 저장할 수 없는 화면이면 그냥 넘어간다
   }
   function loadHistory(el, id) {
     if (!el.open || el.dataset.loaded) return;
@@ -1773,7 +1770,7 @@
 
   function deletePerson() {
     const p = curPerson;
-    openModal(`<h3>${esc(p.name)}(${esc(p.empNo)})님을 삭제할까요?</h3><p class="sub">응대기록·첨부는 남습니다.</p>
+    openModal(`<h3>${esc(p.name)}(${esc(p.empNo)})님을 삭제할까요?</h3><p class="sub">응대기록은 남습니다.</p>
       <div class="modal-actions"><button class="btn" onclick="drawPerson()">취소</button><button class="btn primary" id="dpOk">삭제</button></div>`);
     $('#dpOk').onclick = () => {
       $('#dpOk').disabled = true;
@@ -1834,7 +1831,7 @@
     const hdr = h >= 0 ? rows[h].map(matchCol) : null;
     const map = hdr || D.cols.slice(0, rows[0].length);
     const unknown = hdr ? rows[h].filter((x, i) => x.trim() && !hdr[i]) : [];
-    if (!map.some(c => c && c.k === 'name')) return { err: '「성명」 열을 찾지 못했습니다. 제목 행(No., 부서, 사원번호, 성명…)이 있는지 확인해 주세요.' };
+    if (!map.some(c => c && c.k === 'name')) return { err: '「성명」 열을 찾지 못했습니다. 제목 행이 있는지 확인해 주세요.' };
     // 빈 칸은 보내지 않는다: 이미 있는 대상자의 값이 빈 칸으로 지워지지 않게 (체크를 풀려면 X)
     const data = rows.slice(h + 1).map(r => { const o = {}; map.forEach((c, i) => { const v = (r[i] || '').trim(); if (c && v) o[c.k] = v; }); return o; }).filter(o => o.name);
     const emps = data.map(o => o.empNo).filter(Boolean);
@@ -1850,7 +1847,7 @@
       const sc = document.createElement('script');
       sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
       sc.onload = () => resolve(window.XLSX);
-      sc.onerror = () => { xlsxLoading = null; reject(new Error('엑셀 읽기 도구를 불러오지 못했습니다. 인터넷 연결을 확인하거나, 엑셀에서 복사해 붙여넣기 탭을 써주세요.')); };
+      sc.onerror = () => { xlsxLoading = null; reject(new Error('엑셀 읽기 도구를 불러오지 못했습니다. 「붙여넣기」 탭을 써 주세요.')); };
       document.head.appendChild(sc);
     });
     return xlsxLoading;
@@ -1906,7 +1903,7 @@
           <div><b>현재 명단 포함</b><span>지금 보이는 대상자 ${D.people.length}명이 채워진 파일. 엑셀에서 한꺼번에 고쳐 다시 올릴 때</span></div>
           <button type="button" class="btn" onclick="downloadTemplate(true)">명단으로 받기</button>
         </div>
-        <div class="hint">체크는 O, 풀기는 X. 내 드라이브에 「연말정산 대상자 업로드 양식」으로 만들어집니다.</div>
+        <div class="hint">체크는 O, 풀기는 X로 적습니다.</div>
         <div id="tplMsg"></div>
         <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">닫기</button></div>
       </div>`);
@@ -2337,14 +2334,14 @@
         <div class="filters" style="margin-bottom:12px">${areas.map(a => `<button aria-pressed="${fileArea === a}" onclick="fileArea='${a}';render()">${a === 'all' ? '전체' : esc(D.fileAreas[a])} ${cnt(a)}</button>`).join('')}</div>
         <input class="search" id="fileSearch" type="search" placeholder="파일명·대상자·올린 사람 검색" value="${esc(fileQuery)}" aria-label="첨부파일 검색">
         <div id="fileList">${fileListHtml()}</div>
-        <p class="hint" style="margin:10px 0 0">개인정보가 들어 있으니 첨부 폴더는 담당자에게만 공유하세요. 지운 파일은 30일 안에 휴지통에서 복구할 수 있습니다.</p>
+        <p class="hint" style="margin:10px 0 0">첨부 폴더는 담당자에게만 공유하세요. 지운 파일은 30일 안에 드라이브 휴지통에서 복구됩니다.</p>
       </section>`;
   };
   function openEtcUpload() {
     $('#modal').classList.remove('wide');
     openModal(`
       <h3>자료 올리기</h3>
-      <p class="sub">서식·안내문 등 공통 자료. 대상자 증빙은 대상자 화면에서 올리세요.</p>
+      <p class="sub">서식·안내문 등 공통 자료</p>
       <div class="form">
         <div class="fld"><label for="etcMemo">메모 (무슨 자료인지)</label><input class="field-in" id="etcMemo" placeholder="예) 2026 귀속 소득·세액공제신고서 양식"></div>
         ${uploaderHtml('etc', '파일 (올리는 즉시 저장됩니다)')}
@@ -2404,7 +2401,7 @@
   }
 
   VIEWS.admin = function () {
-    if (!A) return '<div class="loading">권한 정보를 불러오는 중… (시트·첨부 폴더 공유 상태를 확인합니다)</div>';
+    if (!A) return '<div class="loading">권한 정보를 불러오는 중…</div>';
     const tab = (k, label) => `<button role="tab" aria-selected="${adminTab === k}" onclick="adminTab='${k}';render()">${label}</button>`;
     const body = { members: adminMembers, scope: adminScope, menus: adminMenus, settings: adminSettings, guide: adminGuide }[adminTab]();
     return `<div class="subtabs" role="tablist">${tab('members', '담당자·권한')}${tab('scope', '열람 범위')}${tab('menus', '메뉴 권한')}${tab('settings', '설정')}${tab('guide', '접속 안내')}</div>${body}`;
@@ -2432,7 +2429,7 @@
     }).join('');
     return `
       <div class="head">
-        <div><h1>담당자·권한</h1><p>시트·첨부 폴더 공유와 시트 보호는 「권한 한 번에 적용」으로 처리됩니다.</p></div>
+        <div><h1>담당자·권한</h1><p>공유·시트 보호는 「권한 한 번에 적용」으로 처리됩니다.</p></div>
         <div class="head-actions">
           <button class="btn" onclick="refreshAdmin()">상태 새로고침</button>
           <button class="btn primary" onclick="applyAll()">권한 한 번에 적용</button>
@@ -2542,14 +2539,14 @@
         <td class="num"><b>${scopeCount(m)}명</b></td></tr>`;
     }).join('');
     return `
-      <div class="head"><div><h1>열람 범위</h1><p>체크하지 않은 담당자의 대상자는 보이지 않습니다. 설정하지 않으면 전체입니다.</p></div></div>
+      <div class="head"><div><h1>열람 범위</h1><p>체크한 담당자의 대상자만 보입니다. 비워 두면 전체입니다.</p></div></div>
       <section class="panel">
         <div class="table-wrap"><table class="t">
           <thead><tr><th>볼 사람 ＼ 담당자</th><th style="text-align:center">전체</th>${head}<th class="num">보이는 인원</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
         <details class="help"><summary>도움말</summary><div>
-          · 내 1차·2차 담당과 담당자 없는 대상자(${A.owners[UNASSIGNED] || 0}명)는 항상 보입니다. 응대기록·증빙도 보이는 대상자 것만 나옵니다.
+          · 내 1차·2차 담당과 담당자 없는 대상자(${A.owners[UNASSIGNED] || 0}명)는 항상 보입니다. 응대기록도 보이는 대상자 것만 나옵니다.
         </div></details>
       </section>
       <div class="save-bar" id="aBar" ${aDirty ? '' : 'hidden'}><div class="left">변경사항이 있습니다. 저장해야 반영됩니다.</div>
@@ -2577,7 +2574,7 @@
           <thead><tr><th>메뉴</th>${A.roles.map(r => `<th style="text-align:center">${r}</th>`).join('')}<th style="text-align:center">관리자</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
-        <details class="help"><summary>도움말</summary><div>· 관리자는 항상 모든 메뉴와 [권한 관리] 메뉴를 봅니다.<br>· 서류 검토를 끄면 그 역할에게는 대상자 증빙 첨부도 보이지 않습니다.</div></details>
+        <details class="help"><summary>도움말</summary><div>· 관리자는 항상 모든 메뉴와 [권한 관리] 메뉴를 봅니다.</div></details>
         <button class="btn primary" id="mSave" disabled onclick="saveMenus()">저장</button>
       </section>`;
   }
@@ -2599,7 +2596,7 @@
             <div class="fld"><label for="sYear">기본 연도 (지금 진행 중인 귀속연도)</label><select class="field-in" id="sYear">${st.years.map(y => `<option ${y === st.year ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></div>
           </div>
           <div class="fld"><label for="sFolder">첨부 폴더 (폴더 주소 또는 ID)</label><input class="field-in" id="sFolder" value="${esc(st.folderId)}" placeholder="https://drive.google.com/drive/folders/... 를 그대로 붙여넣어도 됩니다">${status(res.folder)}</div>
-          <p class="hint">증빙이 올라가는 폴더입니다. 담당자에게만 공유하세요. 기본 연도는 처음 접속할 때 보이는 연도입니다.</p>
+          <p class="hint">첨부 파일이 올라가는 폴더로, 담당자에게만 공유하세요. 기본 연도는 처음 접속할 때 보이는 연도입니다.</p>
           <div class="msg err" id="sErr" hidden></div>
           <div><button class="btn primary" id="sOk">저장</button></div>
         </form>
@@ -2612,7 +2609,7 @@
             <span>${shut ? '<span class="chip plain">🔒 마감</span> 총괄·관리자만 수정 · 담당자는 조회만' : `<span class="chip ok">진행 중</span>${y === st.year ? ' 기본 연도' : ''}`}</span>
             <button class="btn small ${shut ? '' : 'danger'}" onclick="confirmCloseYear('${esc(y)}', ${!shut})">${shut ? '마감 풀기' : '마감하기'}</button></div>`;
         }).join('')}</div>
-        <p class="hint" style="margin:0 0 12px">연도별 시트를 새로 만듭니다. 지난 연도는 왼쪽 위 연도 선택에서 볼 수 있습니다.</p>
+        <p class="hint" style="margin:0 0 12px">연도별 시트를 새로 만듭니다. 지난 연도는 오른쪽 위 연도 선택에서 봅니다.</p>
         <form class="form" id="yForm" novalidate>
           <div class="fld"><label for="yYear">새 귀속연도</label><input class="field-in" id="yYear" inputmode="numeric" value="${Number(st.years[0]) + 1}" style="max-width:160px" oninput="yearFormHint()"></div>
           <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="check" id="yCarry" checked> ${esc(st.year)}년 대상자 명단 가져오기 (기본 정보·담당자만, 진행 체크·특이사항은 비움)</label>
@@ -2717,7 +2714,7 @@
       <input type="file" id="file-${key}" multiple hidden>
       <div class="files" id="up-${key}"></div></div>`;
   }
-  /** extra: { ref, refLabel, memo(함수), onDone } — 대상자 증빙·일반 자료는 올리자마자 [첨부]에 기록된다 */
+  /** extra: { ref, refLabel, memo(함수), onDone } — 일반 자료는 올리자마자 [첨부]에 기록된다 */
   function initUploader(key, area, existing, extra) {
     UP[key] = { area, extra: extra || {}, items: (existing || []).map(f => ({ status: 'done', f })) };
     const drop = $('#drop-' + key), input = $('#file-' + key);
@@ -2750,8 +2747,8 @@
   function drawUploader(key) {
     const el = $('#up-' + key);
     if (!el) return;
-    // 올리는 즉시 저장되는 곳(대상자 증빙·일반 자료)은 완료된 파일을 빼지 않는다
-    const instant = UP[key].area === 'person' || UP[key].area === 'etc';
+    // 올리는 즉시 저장되는 곳(일반 자료)은 완료된 파일을 빼지 않는다
+    const instant = UP[key].area === 'etc';
     el.innerHTML = UP[key].items.map((it, i) => fileRow(it.f, {
       status: it.status === 'done' ? '' : it.status,
       msg: it.status === 'err' ? it.msg : it.status === 'done' && instant ? '저장됨' : '',

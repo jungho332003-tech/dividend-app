@@ -24,6 +24,8 @@ const measure = (label, fn) => {
 state.user = 'u0@x.com';
 clear(); measure('첫 화면 (캐시 없음)', () => api.apiBootstrap());
 measure('첫 화면 (캐시 있음)', () => api.apiBootstrap());
+api.apiSavePerson('30005', { note1: '버전 만들기' }, { __name: '직원5', note1: '' }); // 평소처럼 저장·기록이 한 번 이상 있었던 상태
+api.apiAddLog('30005', '전화', '버전 만들기');
 const b = api.apiBootstrap();
 measure('자동 새로고침 (변경 없음)', () => api.apiPoll(b.stamp));
 measure('수정 화면 열기 (잠금)', () => api.apiLockPerson('30000'));

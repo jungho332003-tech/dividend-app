@@ -13,25 +13,36 @@ function a1ToRC(a1) {
   return [r1, c1, r2 - r1 + 1, c2 - c1 + 1];
 }
 
+// 시트 크기를 넘는 범위를 막을지 (예전 코드로 설치하는 업데이트 재현 때만 잠깐 끈다)
+let STRICT = true;
 // 시트 호출 횟수 (최적화 측정용)
 const OPS = { read: 0, write: 0, meta: 0, cache: 0, cacheBytes: 0, props: 0 };
 class Sheet {
-  constructor(name, id) { this.name = name; this.id = id; this.d = []; this.prot = []; this.maxRows = 1000; this.frozen = 0; }
+  constructor(name, id) { this.name = name; this.id = id; this.d = []; this.prot = []; this.maxRows = 1000; this.maxCols = 26; this.frozen = 0; }
   getName() { return this.name; }
   getSheetId() { return this.id; }
   getLastRow() { OPS.meta++; for (let r = this.d.length; r > 0; r--) if ((this.d[r - 1] || []).some(v => v !== '' && v != null)) return r; return 0; }
   getLastColumn() { OPS.meta++; let m = 0; this.d.forEach(row => { for (let c = row.length; c > 0; c--) if (row[c - 1] !== '' && row[c - 1] != null) { m = Math.max(m, c); break; } }); return m; }
-  getMaxRows() { return this.maxRows; }
+  getMaxRows() { OPS.meta++; return this.maxRows; }
+  getMaxColumns() { OPS.meta++; return this.maxCols; }
+  insertColumnsAfter(after, n) { this.d.forEach(row => { if (row.length > after) row.splice(after, 0, ...Array(n).fill('')); }); this.maxCols += n; return this; }
   getFrozenRows() { return this.frozen; }
   setFrozenRows(n) { this.frozen = n; return this; }
   insertRowsAfter(after, n) { this.d.splice(after, 0, ...Array.from({ length: n }, () => [])); this.maxRows += n; return this; }
   get(r, c) { return (this.d[r - 1] || [])[c - 1] ?? ''; }
-  set(r, c, v) { if (r > this.maxRows) this.maxRows = r; /* 시트가 늘어난다 */ while (this.d.length < r) this.d.push([]); const row = this.d[r - 1]; while (row.length < c) row.push(''); row[c - 1] = v; }
+  set(r, c, v) { if (r > this.maxRows) this.maxRows = r; if (c > this.maxCols) this.maxCols = c; /* appendRow는 시트를 늘린다 */ while (this.d.length < r) this.d.push([]); const row = this.d[r - 1]; while (row.length < c) row.push(''); row[c - 1] = v; }
   getRange(a, b, nr, nc) {
-    if (typeof a === 'string') [a, b, nr, nc] = a1ToRC(a);
-    return new Range(this, a, b, nr || 1, nc || 1);
+    // '1:1'처럼 행 전체: 실제 시트처럼 최대 열 수만큼
+    const rows = typeof a === 'string' && /^(\d+):(\d+)$/.exec(a);
+    if (rows) [a, b, nr, nc] = [+rows[1], 1, rows[2] - rows[1] + 1, this.maxCols];
+    else if (typeof a === 'string') [a, b, nr, nc] = a1ToRC(a);
+    nr = nr || 1; nc = nc || 1;
+    // 실제 시트처럼: 최대 행·열 수를 넘는 범위는 만들 수 없다 (쓰기 전에 insertRowsAfter 등으로 늘려야 한다)
+    if (a < 1 || b < 1) throw new Error('범위 시작이 1보다 작습니다.');
+    if (STRICT && (a + nr - 1 > this.maxRows || b + nc - 1 > this.maxCols)) throw new Error(`The coordinates of the range are outside the dimensions of the sheet. (${this.name} ${a},${b} ${nr}x${nc} / ${this.maxRows}x${this.maxCols})`);
+    return new Range(this, a, b, nr, nc);
   }
-  appendRow(vals) { OPS.write++; const r = this.getLastRow() + 1; vals.forEach((v, i) => this.set(r, i + 1, v)); }
+  appendRow(vals) { OPS.write++; const m = OPS.meta; const r = this.getLastRow() + 1; OPS.meta = m; /* 실제 appendRow는 크기 조회 없이 한 번 */ vals.forEach((v, i) => this.set(r, i + 1, v)); }
   // 실제 시트처럼: 고정되지 않은 행을 모두 지울 수는 없다
   deleteRow(r) { this.deleteRows(r, 1); }
   deleteRows(r, n) { if (this.maxRows - n <= this.frozen || this.maxRows - n < 1) throw new Error('고정되지 않은 행을 모두 삭제할 수는 없습니다.'); this.d.splice(r - 1, n); this.maxRows -= n; }
@@ -153,7 +164,8 @@ function makeEnv(opts = {}) {
   const api = wrap(raw);
   /** 같은 시트·캐시 위에서 다른 코드로 바꿔 싣기 (예전 버전 → 새 버전 업데이트 재현) */
   const swapCode = codePath => Object.assign(api, wrap(load(codePath)));
-  return { api, ss, state, cacheStore, books, scriptProps, swapCode };
+  const setStrict = on => { STRICT = on; };
+  return { api, ss, state, cacheStore, books, scriptProps, swapCode, setStrict };
 }
 
 module.exports = { makeEnv, assert, OPS };

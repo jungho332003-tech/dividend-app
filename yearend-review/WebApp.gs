@@ -223,25 +223,61 @@ function patchCache_(key, fn) {
 
 /**
  * 큰 목록(대상자·응대기록)은 다시 쓰지 않고 변경분만 적는다. 문서 잠금 안에서 부른다.
- * add(d): 변경분 객체를 고친다. 목록 캐시가 없으면 아무것도 하지 않는다.
+ *  add(d): 변경분 객체를 고친다 (목록 캐시가 없으면 부르지 않는다)
+ *  ids: 자동 새로고침이 전체 목록 대신 받을 것 (변경 사슬): 대상자는 바뀐 id, 응대기록은 새 기록
+ *  extra: 같이 쓸 다른 캐시 { 키: 값 }
+ * 캐시는 한 번 읽고(머리·변경분·버전·사슬, 잠금 안에서 이미 읽었으면 다시 읽지 않음) 한 번에 쓴다.
+ * 시트에 쓴 내용을 먼저 내보낸 뒤 버전을 바꾼다: 새 버전을 본 다른 실행이 저장 전 시트를 캐시하지 않게.
  */
-function patchDelta_(key, add) {
-  bumpVer_(key);
-  fetchRaw_([key, 'd:' + key]); // 잠금 안에서 새로 읽는다
-  const m = HEAD_RE.exec(RAW_[key] || '');
-  if (!m) return;
-  let d = {};
-  if (m[2]) {
-    try { d = JSON.parse(RAW_['d:' + key]); } catch (e) { d = null; }
-    if (!d || d.id !== m[2]) return removeCache_(key); // 변경분이 사라졌으면 목록을 버린다
+function commitDelta_(key, add, ids, extra) {
+  const vk = 'v:' + key, dk = 'd:' + key, ck = 'c:' + key;
+  const need = [key, dk, vk, ck].filter(k => !(k in RAW_));
+  if (need.length) fetchRaw_(need);
+  SpreadsheetApp.flush();
+  const ver = Utilities.getUuid();
+  const map = Object.assign({}, extra);
+  map[vk] = ver;
+  if (ids) {
+    // 변경 사슬: [이전 버전, 새 버전, 바뀐 id…] 최근 50개. 사슬을 거치지 않은 변경(업로드·시트 직접 수정 등)이 있으면 이어지지 않아 전체를 보낸다
+    let chain = [];
+    try { chain = JSON.parse(RAW_[ck] || '[]'); } catch (e) { chain = []; }
+    chain.push([RAW_[vk] || '', ver, ids]);
+    let keep = 50, json = JSON.stringify(chain.slice(-keep));
+    while (json.length > 30000 && keep > 1) json = JSON.stringify(chain.slice(-(keep = Math.ceil(keep / 2)))); // 캐시 한 칸(100KB)을 넘지 않게
+    map[ck] = json;
   }
-  add(d);
-  d.id = Utilities.getUuid();
-  const map = {};
-  map['d:' + key] = JSON.stringify(d);
-  map[key] = `CHUNKS:${m[1]}|${d.id}`;
-  try { cache_().putAll(map, cacheTtl_()); } catch (e) { removeCache_(key); }
+  const m = HEAD_RE.exec(RAW_[key] || '');
+  let drop = false;
+  if (m) {
+    let d = {};
+    if (m[2]) { try { d = JSON.parse(RAW_[dk]); } catch (e) { d = null; } }
+    if (m[2] && (!d || d.id !== m[2])) drop = true; // 변경분이 사라졌으면 목록을 버린다
+    else {
+      add(d);
+      d.id = Utilities.getUuid();
+      map[dk] = JSON.stringify(d);
+      map[key] = `CHUNKS:${m[1]}|${d.id}`;
+    }
+  }
+  try { cache_().putAll(map, cacheTtl_()); } catch (e) { drop = true; }
+  if (drop) removeCache_(key);
   forget_(key);
+  Object.keys(map).forEach(k => { if (k !== key && k !== dk) RAW_[k] = map[k]; });
+}
+
+/** 변경 사슬을 따라 화면의 버전(from)에서 지금 버전(to)까지 이어지면 그 사이 실린 것들(차례대로), 끊기면 null */
+function chainSince_(key, from, to) {
+  if (!from) return null;
+  let chain;
+  try { chain = JSON.parse(RAW_['c:' + key] || '[]'); } catch (e) { return null; }
+  const out = [];
+  for (let v = from, n = 0; v !== to; n++) {
+    const step = n < chain.length && chain.find(e => e[0] === v);
+    if (!step) return null;
+    out.push.apply(out, step[2]);
+    v = step[1];
+  }
+  return out;
 }
 
 function removeCache_(key) {
@@ -313,8 +349,9 @@ function canSee_(me, p) {
 }
 
 /** 범위가 제한된 사람이 볼 수 있는 사원번호(또는 행 id) 모음. 전체면 null */
+const seesAll_ = me => !!(me.isLeader || me.isAdmin || me.scope === SCOPE_ALL);
 function visibleEmpNos_(me) {
-  if (me.isLeader || me.isAdmin || me.scope === SCOPE_ALL) return null;
+  if (seesAll_(me)) return null;
   const people = cached_(CK.people, () => readPeople_(book_()));
   return new Set(people.filter(p => canSee_(me, p)).map(p => p.empNo || p.id));
 }
@@ -354,7 +391,7 @@ function stampOf_(year) {
 }
 
 function apiPoll(stamp) {
-  begin_();
+  begin_(y => POLL_PARTS_.map(p => `v:${p}:${y}`));
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   const want = partsFor_(me);
@@ -362,15 +399,46 @@ function apiPoll(stamp) {
   const out = { stamp: now, year: ctx.year };
   if (!stamp || stamp.year !== ctx.year) return out; // 다른 연도를 보고 있으면 화면이 알아서 다시 불러온다
   const parts = POLL_PARTS_.filter(part => want[part] && stamp[part] !== now[part]);
-  // 응대기록·첨부는 열람 범위를 거르느라 대상자 목록도 쓴다
-  warmCache_(parts.concat(parts.some(p => p === 'logs' || p === 'files') ? ['people'] : []).map(part => CK[part]));
-  parts.forEach(part => { out[part] = forMe_(part, cached_(CK[part], () => READERS[part](ctx.ss)), me); });
+  if (!parts.length) return out;
+  // 대상자·응대기록은 화면 버전에서 이어지는 변경 사슬이 있으면 바뀐 것만 보낸다 (목록 전체를 읽지도 보내지도 않는다)
+  // 바뀐 부분의 목록 머리와 변경분·사슬을 한 번에 읽는다
+  const P = CK.people, L = CK.logs, has = part => parts.indexOf(part) >= 0;
+  const first = parts.map(part => CK[part]).concat(has('people') ? ['d:' + P, 'c:' + P] : [], has('logs') ? ['c:' + L] : []);
+  fetchRaw_(first.filter(k => !(k in RAW_)));
+  const rest = parts.filter(part => !(part === 'people' ? pollPeople_(out, stamp.people, now.people, me) : part === 'logs' ? pollLogs_(out, stamp.logs, now.logs, me) : false));
+  // 나머지는 목록 전체 (응대기록·첨부는 열람 범위를 거르느라 범위가 정해진 사람은 대상자 목록도 쓴다)
+  if (rest.length) warmCache_(rest.map(part => CK[part]).concat(rest.some(p => p === 'logs' || p === 'files') && !seesAll_(me) ? [P] : []));
+  rest.forEach(part => { out[part] = forMe_(part, cached_(CK[part], () => READERS[part](ctx.ss)), me); });
   return out;
+}
+
+/** 자동 새로고침: 바뀐 대상자만 { up: 지금 값, rm: 지울 id }. 지금 값은 변경분에 있으면 목록을 읽지 않는다 */
+function pollPeople_(out, from, to, me) {
+  const ids = chainSince_(CK.people, from, to);
+  if (!ids) return false;
+  const uniq = ids.filter((id, i) => ids.indexOf(id) === i);
+  const key = CK.people, m = HEAD_RE.exec(RAW_[key] || '');
+  let d = null;
+  try { d = m && m[2] ? JSON.parse(RAW_['d:' + key]) : null; } catch (e) { d = null; }
+  const set = d && d.id === m[2] && d.set ? d.set : null;
+  const list = set && uniq.every(id => id in set) ? uniq.map(id => set[id]).filter(Boolean)
+    : cached_(key, () => readPeople_(book_())).filter(p => uniq.indexOf(p.id) >= 0);
+  const up = list.filter(p => canSee_(me, p));
+  out.peopleSet = { up: encodePeople_(up), rm: uniq.filter(id => !up.some(p => p.id === id)) };
+  return true;
+}
+
+/** 자동 새로고침: 새 응대기록만 (변경 사슬에 기록이 실려 있다) */
+function pollLogs_(out, from, to, me) {
+  const added = chainSince_(CK.logs, from, to);
+  if (!added) return false;
+  out.logsAdd = forMe_('logs', added, me);
+  return true;
 }
 
 /** 화면 전체 데이터. 권한 없는 메뉴의 데이터는 아예 보내지 않는다 */
 function apiBootstrap() {
-  begin_();
+  begin_(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => `${p}:${y}`).concat(POLL_PARTS_.map(p => `v:${p}:${y}`)));
   const ctx = getContext();
   // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
   warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));

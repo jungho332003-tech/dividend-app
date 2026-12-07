@@ -12,6 +12,7 @@ function setupPeopleSheets_(ss, year) {
   if (!sh) {
     sh = ss.insertSheet(`${SHEET.PEOPLE}_${year}`);
     const header = COLS.concat(META_COLS).map(c => c.l);
+    ensureSize_(sh, 0, header.length);
     sh.getRange(1, 1, 1, header.length).setValues([header]);
     styleHeader_(sh.getRange(1, 1, 1, header.length));
     sh.getRange(1, 1, 1, header.length).setWrap(true);
@@ -29,6 +30,7 @@ function setupPeopleSheets_(ss, year) {
     COLS.concat(META_COLS).forEach(c => {
       if (map[c.k]) return;
       last += 1;
+      ensureSize_(sh, 0, last);
       sh.getRange(1, last).setValue(c.l);
       styleHeader_(sh.getRange(1, last));
     });
@@ -49,6 +51,7 @@ function setupPeopleSheets_(ss, year) {
 function ensureCol_(sh, map, col) {
   if (map[col.k]) return map[col.k];
   const at = sh.getLastColumn() + 1;
+  ensureSize_(sh, 0, at);
   sh.getRange(1, at).setValue(col.l);
   styleHeader_(sh.getRange(1, at));
   map[col.k] = at;
@@ -170,8 +173,11 @@ function apiDeleteLog(ref) {
  */
 /** 제목 행 한 번 읽기: { width, map } */
 function headerOf_(sh) {
-  const width = sh.getLastColumn();
-  return { width: width, map: width ? colMapFrom_(sh.getRange(1, 1, 1, width).getValues()[0]) : {} };
+  // 1행 전체를 한 번에 읽는다 (마지막 열 크기 조회를 따로 하지 않는다)
+  const row = sh.getRange('1:1').getValues()[0];
+  let width = row.length;
+  while (width && String(row[width - 1]).trim() === '') width--;
+  return { width: width, map: width ? colMapFrom_(row.slice(0, width)) : {} };
 }
 
 /**
@@ -253,9 +259,18 @@ const histVal_ = (col, v) => col && col.t === 'bool' ? (boolOf_(col, v) ? '체�
 
 /** rows: [[일시, 사원번호, 성명, 칸, 이전 값, 새 값, 수정자], …] */
 function writeHistory_(ss, rows) {
-  if (!rows.length) return;
-  const sh = historySheet_(ss);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 7).setValues(rows);
+  if (rows.length) appendRows_(historySheet_(ss), rows);
+}
+
+/** 한 행의 여러 칸 쓰기: 이어진 칸끼리 묶어 한 번에 (cols = 쓸 열 번호들, values = 그 행 전체 값) */
+function writeCells_(sh, row, values, cols) {
+  const list = cols.slice().sort((a, b) => a - b).filter((c, i, a) => c !== a[i - 1]);
+  for (let i = 0; i < list.length;) {
+    let j = i;
+    while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
+    sh.getRange(row, list[i], 1, j - i + 1).setValues([values.slice(list[i] - 1, list[j])]);
+    i = j + 1;
+  }
 }
 
 /** 대상자 한 명의 변경 이력 (최근 것부터 100건) */
@@ -283,7 +298,11 @@ const EDIT_TTL = 150;
 const editKey_ = id => `edit:${viewYear_()}:${id}`;
 
 function readEditLock_(id) {
-  try { const v = cache_().get(editKey_(id)); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  try { return editLockOf_(cache_().get(editKey_(id))); } catch (e) { return null; }
+}
+/** 캐시 값 → 잠금 { email, name, since } (저장하며 푼 자리는 '0') */
+function editLockOf_(v) {
+  try { const o = v ? JSON.parse(v) : null; return o && o.email ? o : null; } catch (e) { return null; }
 }
 
 /** 잠그기(이미 내 잠금이면 연장). 다른 사람이 수정 중이면 { lockedBy, since } */
@@ -337,8 +356,11 @@ function apiSavePerson(id, patch, base) {
     // 사원번호 없는 대상자(행 번호로 찾음)는 행이 밀렸을 수 있으니 이름까지 확인한다
     if (base && base.__name != null && String(base.__name) !== cur.name) throw new Error('대상자 정보가 바뀌었습니다. 새로고침한 뒤 다시 저장해 주세요.');
     if (!canSee_(me, cur)) throw new Error('열람 범위 밖의 대상자입니다. 관리자에게 열람 범위를 요청하세요.');
+    // 수정 잠금과 대상자 캐시(머리·변경분·버전·변경 사슬)를 잠금 안에서 한 번에 읽는다
+    const ekey = editKey_(String(id));
+    fetchRaw_([ekey, CK.people, 'd:' + CK.people, 'v:' + CK.people, 'c:' + CK.people]);
     // 다른 사람이 수정 화면을 열어 둔 대상자는 저장하지 않는다
-    const held = readEditLock_(String(id));
+    const held = editLockOf_(RAW_[ekey]);
     if (held && held.email !== me.email) throw new Error(`${held.name}님이 ${held.since}부터 수정 중이라 저장하지 않았습니다. 수정이 끝난 뒤 다시 저장해 주세요.`);
 
     const keys = Object.keys(patch || {}).filter(k => COLS.some(c => c.k === k));
@@ -357,30 +379,32 @@ function apiSavePerson(id, patch, base) {
       const emp = String(patch.empNo || '').trim();
       if (emp && emp !== cur.empNo && findPersonRow_(sh, map, emp) > 0) throw new Error(`사원번호 ${emp}가 이미 있습니다.`);
     }
-    // 바뀐 칸만 쓴다 (수식이 있는 다른 칸은 건드리지 않는다). 쓰기만 이어서 하면 Apps Script가 한 번에 보낸다
+    // 바뀐 칸만 쓴다 (수식이 있는 다른 칸은 건드리지 않는다). 이어진 칸은 한 번에 쓰고, 쓰기 중간에 읽지 않아 한 번에 보내진다
     const now = new Date();
     const hist = [];
+    const cols = [];
     keys.forEach(k => {
       const col = COLS.find(c => c.k === k);
       const v = cellValue_(col, values[map[k] - 1], patch[k]);
       const from = histVal_(col, values[map[k] - 1]), to = histVal_(col, v);
       if (from !== to) hist.push([now, cur.empNo || cur.id, cur.name, col.l, from, to, me.name || me.email]);
-      sh.getRange(row, map[k]).setValue(v);
       values[map[k] - 1] = v;
+      cols.push(map[k]);
     });
+    if (map.updated) { values[map.updated - 1] = now; cols.push(map.updated); }
+    if (map.editor) { values[map.editor - 1] = me.name || me.email; cols.push(map.editor); }
+    writeCells_(sh, row, values, cols);
     writeHistory_(ctx.ss, hist);
-    if (map.updated) { sh.getRange(row, map.updated).setValue(now); values[map.updated - 1] = now; }
-    if (map.editor) { sh.getRange(row, map.editor).setValue(me.name || me.email); values[map.editor - 1] = me.name || me.email; }
 
-    // 다시 읽지 않고 저장한 값으로 결과를 만들고, 캐시의 그 사람만 바꾼다
+    // 다시 읽지 않고 저장한 값으로 결과를 만들고, 캐시의 그 사람만 바꾼다. 내 수정 잠금도 같이 푼다 (화면은 저장을 누르며 이미 닫혔다)
     const saved = rowToPerson_(values, map, row);
-    patchDelta_(CK.people, d => {
+    const extra = {};
+    if (held) extra[ekey] = '0';
+    commitDelta_(CK.people, d => {
       d.set = d.set || {};
       if (saved.id !== String(id)) d.set[String(id)] = null; // 사원번호를 바꾼 경우 예전 id는 지운다
       d.set[saved.id] = saved;
-    });
-    // 저장이 끝났으니 내 수정 잠금을 푼다 (화면은 저장을 누르며 이미 닫혔다)
-    if (held) { try { cache_().remove(editKey_(String(id))); } catch (e) { /* 캐시 없음 */ } }
+    }, saved.id !== String(id) ? [String(id), saved.id] : [saved.id], extra);
     return { personPatch: saved, oldId: String(id) };
   } finally {
     lock.releaseLock();
@@ -528,8 +552,9 @@ function apiImportPeople(rows) {
       if (map.updated) r[map.updated - 1] = now;
       if (map.editor) r[map.editor - 1] = me.name || me.email;
     });
-    if (data.length) sh.getRange(2, 1, data.length, width).setValues(data);
+    if (data.length) { ensureSize_(sh, data.length + 1, width); sh.getRange(2, 1, data.length, width).setValues(data); }
     writeHistory_(ctx.ss, hist);
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
@@ -618,9 +643,9 @@ function apiAddLog(id, kind, body, row) {
   // 기록과 캐시 갱신을 한 번에: 시트 전체를 다시 읽지 않고 캐시 맨 앞에 넣는다 (동시에 남긴 기록이 빠지지 않게 잠금 안에서)
   withLock_(() => {
     const lg = yearSheet_(ctx.ss, SHEET.LOGS);
+    entry.row = lg.getLastRow() + 1; // 쓰기 전에 행 번호를 정한다 (쓴 뒤 묻으면 쓰기를 먼저 보내느라 느리다)
     lg.appendRow([now, p.empNo, p.name, me.name || me.email, k, text]);
-    entry.row = lg.getLastRow();
-    patchDelta_(CK.logs, d => { d.add = [entry].concat(d.add || []); });
+    commitDelta_(CK.logs, d => { d.add = [entry].concat(d.add || []); }, [entry]);
   });
   return { logAdded: entry };
 }
@@ -652,9 +677,12 @@ function apiTemplateLink(withPeople) {
   }
 
   const header = COLS.map(c => c.l);
+  const ROWS = 1000;
+  const rows = withPeople ? cached_(CK.people, () => readPeople_(ctx.ss)).filter(p => canSee_(me, p)).map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k])) : [];
   let sh = ss.getSheetByName('대상자') || ss.getSheets()[0].setName('대상자');
   sh.clear();
   sh.getDataRange().clearDataValidations();
+  ensureSize_(sh, Math.max(ROWS, rows.length) + 1, header.length);
   sh.getRange(1, 1, 1, header.length).setValues([header])
     .setBackground('#efefef').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
   sh.setRowHeight(1, 42);
@@ -662,7 +690,6 @@ function apiTemplateLink(withPeople) {
   sh.setFrozenColumns(4);
   COLS.forEach((c, i) => sh.setColumnWidth(i + 1, c.t === 'long' ? 220 : c.t === 'bool' ? 90 : 110));
 
-  const ROWS = 1000;
   const boolRule = SpreadsheetApp.newDataValidation().requireValueInList(['O', 'X'], true).setAllowInvalid(true).build();
   COLS.forEach((c, i) => { if (c.t === 'bool') sh.getRange(2, i + 1, ROWS, 1).setDataValidation(boolRule).setHorizontalAlignment('center'); });
   const staff = ctx.members.map(m => m.name);
@@ -672,13 +699,8 @@ function apiTemplateLink(withPeople) {
   }
   sh.getRange(2, COLS.findIndex(c => c.k === 'empNo') + 1, ROWS, 1).setNumberFormat('@'); // 사원번호 앞자리 0 유지
 
-  let count = 0;
-  if (withPeople) {
-    const people = cached_(CK.people, () => readPeople_(ctx.ss)).filter(p => canSee_(me, p));
-    const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]));
-    if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);
-    count = rows.length;
-  }
+  if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);
+  const count = rows.length;
 
   let guide = ss.getSheetByName('작성 안내') || ss.insertSheet('작성 안내');
   guide.clear();
@@ -746,6 +768,7 @@ function apiExportStatus() {
   const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]).concat(statusOf_(p), p.updated, p.editor));
   const sh = ss.getSheetByName('현황') || ss.getSheets()[0].setName('현황');
   sh.clear();
+  ensureSize_(sh, rows.length + 1, header.length);
   sh.getRange(1, 1, 1, header.length).setValues([header]).setBackground('#efefef').setFontWeight('bold').setWrap(true);
   if (rows.length) sh.getRange(2, COLS.findIndex(c => c.k === 'empNo') + 1, rows.length, 1).setNumberFormat('@');
   if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);

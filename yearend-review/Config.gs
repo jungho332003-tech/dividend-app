@@ -119,6 +119,20 @@ function parseDate_(v) {
 
 /* ---------- 시트 데이터 ---------- */
 
+/** 시트의 최대 행·열 수를 넘는 칸에는 쓸 수 없으므로 모자라면 늘린다 (rows·cols = 쓸 마지막 행·열 번호, 0이면 확인 안 함) */
+function ensureSize_(sh, rows, cols) {
+  if (rows) { const max = sh.getMaxRows(); if (rows > max) sh.insertRowsAfter(max, rows - max); }
+  if (cols) { const max = sh.getMaxColumns(); if (cols > max) sh.insertColumnsAfter(max, cols - max); }
+}
+
+/** 시트 끝에 행 붙이기: 몇 줄이면 appendRow(시트가 알아서 늘어나고 크기 조회도 없음), 많으면 크기를 맞춘 뒤 한 번에 쓴다 */
+function appendRows_(sh, rows) {
+  if (rows.length <= 3) return rows.forEach(r => sh.appendRow(r));
+  const at = sh.getLastRow() + 1;
+  ensureSize_(sh, at + rows.length - 1, 0);
+  sh.getRange(at, 1, rows.length, rows[0].length).setValues(rows);
+}
+
 /**
  * 시트 전체를 한 번에 읽는다 (getDataRange 1번 = 행 수·열 수 조회 없이 읽기 1번).
  * 1행(제목)을 뺀 행들을 width 열 길이로 맞춰 돌려준다. 시트가 없거나 비었으면 [].
@@ -250,8 +264,10 @@ function setUserProp_(key, value) {
 }
 
 /** 자주 쓰는 공통 캐시(설정·소유자·메뉴 권한)를 한 번에 읽어 둔다 */
-function begin_() {
-  warmCache_([CK.ctx, CK.owner, 'menus']);
+function begin_(yearKeys) {
+  // yearKeys(연도): 그 연도의 캐시 키도 같은 호출로 읽는다 (보는 연도 = 저장해 둔 연도, 없으면 올해 기준 연도로 짐작. 틀리면 나중에 마저 읽는다)
+  const keys = [CK.ctx, CK.owner, 'menus'];
+  warmCache_(yearKeys ? keys.concat(yearKeys(String(userProp_('VIEW_YEAR') || defaultYear_()))) : keys);
 }
 
 /* ---------- 잠금 ---------- */
@@ -262,7 +278,8 @@ const LOCK_BUSY_MSG = '다른 담당자의 저장이 몰려 있습니다. 잠시
 function withLock_(fn) {
   const lock = docLock_();
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  try { return fn(); } finally { lock.releaseLock(); }
+  // 잠금을 풀기 전에 시트에 쓴 내용을 내보낸다 (다음 실행이 잠금을 얻은 뒤 예전 값을 읽지 않게)
+  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
 }
 
 /* ---------- 연도 마감 ---------- */

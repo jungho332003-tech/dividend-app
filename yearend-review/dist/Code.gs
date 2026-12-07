@@ -128,6 +128,20 @@ function parseDate_(v) {
 
 /* ---------- 시트 데이터 ---------- */
 
+/** 시트의 최대 행·열 수를 넘는 칸에는 쓸 수 없으므로 모자라면 늘린다 (rows·cols = 쓸 마지막 행·열 번호, 0이면 확인 안 함) */
+function ensureSize_(sh, rows, cols) {
+  if (rows) { const max = sh.getMaxRows(); if (rows > max) sh.insertRowsAfter(max, rows - max); }
+  if (cols) { const max = sh.getMaxColumns(); if (cols > max) sh.insertColumnsAfter(max, cols - max); }
+}
+
+/** 시트 끝에 행 붙이기: 몇 줄이면 appendRow(시트가 알아서 늘어나고 크기 조회도 없음), 많으면 크기를 맞춘 뒤 한 번에 쓴다 */
+function appendRows_(sh, rows) {
+  if (rows.length <= 3) return rows.forEach(r => sh.appendRow(r));
+  const at = sh.getLastRow() + 1;
+  ensureSize_(sh, at + rows.length - 1, 0);
+  sh.getRange(at, 1, rows.length, rows[0].length).setValues(rows);
+}
+
 /**
  * 시트 전체를 한 번에 읽는다 (getDataRange 1번 = 행 수·열 수 조회 없이 읽기 1번).
  * 1행(제목)을 뺀 행들을 width 열 길이로 맞춰 돌려준다. 시트가 없거나 비었으면 [].
@@ -259,8 +273,10 @@ function setUserProp_(key, value) {
 }
 
 /** 자주 쓰는 공통 캐시(설정·소유자·메뉴 권한)를 한 번에 읽어 둔다 */
-function begin_() {
-  warmCache_([CK.ctx, CK.owner, 'menus']);
+function begin_(yearKeys) {
+  // yearKeys(연도): 그 연도의 캐시 키도 같은 호출로 읽는다 (보는 연도 = 저장해 둔 연도, 없으면 올해 기준 연도로 짐작. 틀리면 나중에 마저 읽는다)
+  const keys = [CK.ctx, CK.owner, 'menus'];
+  warmCache_(yearKeys ? keys.concat(yearKeys(String(userProp_('VIEW_YEAR') || defaultYear_()))) : keys);
 }
 
 /* ---------- 잠금 ---------- */
@@ -271,7 +287,8 @@ const LOCK_BUSY_MSG = '다른 담당자의 저장이 몰려 있습니다. 잠시
 function withLock_(fn) {
   const lock = docLock_();
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  try { return fn(); } finally { lock.releaseLock(); }
+  // 잠금을 풀기 전에 시트에 쓴 내용을 내보낸다 (다음 실행이 잠금을 얻은 뒤 예전 값을 읽지 않게)
+  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
 }
 
 /* ---------- 연도 마감 ---------- */
@@ -598,6 +615,7 @@ function setupPeopleSheets_(ss, year) {
   if (!sh) {
     sh = ss.insertSheet(`${SHEET.PEOPLE}_${year}`);
     const header = COLS.concat(META_COLS).map(c => c.l);
+    ensureSize_(sh, 0, header.length);
     sh.getRange(1, 1, 1, header.length).setValues([header]);
     styleHeader_(sh.getRange(1, 1, 1, header.length));
     sh.getRange(1, 1, 1, header.length).setWrap(true);
@@ -615,6 +633,7 @@ function setupPeopleSheets_(ss, year) {
     COLS.concat(META_COLS).forEach(c => {
       if (map[c.k]) return;
       last += 1;
+      ensureSize_(sh, 0, last);
       sh.getRange(1, last).setValue(c.l);
       styleHeader_(sh.getRange(1, last));
     });
@@ -635,6 +654,7 @@ function setupPeopleSheets_(ss, year) {
 function ensureCol_(sh, map, col) {
   if (map[col.k]) return map[col.k];
   const at = sh.getLastColumn() + 1;
+  ensureSize_(sh, 0, at);
   sh.getRange(1, at).setValue(col.l);
   styleHeader_(sh.getRange(1, at));
   map[col.k] = at;
@@ -756,8 +776,11 @@ function apiDeleteLog(ref) {
  */
 /** 제목 행 한 번 읽기: { width, map } */
 function headerOf_(sh) {
-  const width = sh.getLastColumn();
-  return { width: width, map: width ? colMapFrom_(sh.getRange(1, 1, 1, width).getValues()[0]) : {} };
+  // 1행 전체를 한 번에 읽는다 (마지막 열 크기 조회를 따로 하지 않는다)
+  const row = sh.getRange('1:1').getValues()[0];
+  let width = row.length;
+  while (width && String(row[width - 1]).trim() === '') width--;
+  return { width: width, map: width ? colMapFrom_(row.slice(0, width)) : {} };
 }
 
 /**
@@ -839,9 +862,18 @@ const histVal_ = (col, v) => col && col.t === 'bool' ? (boolOf_(col, v) ? '체�
 
 /** rows: [[일시, 사원번호, 성명, 칸, 이전 값, 새 값, 수정자], …] */
 function writeHistory_(ss, rows) {
-  if (!rows.length) return;
-  const sh = historySheet_(ss);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 7).setValues(rows);
+  if (rows.length) appendRows_(historySheet_(ss), rows);
+}
+
+/** 한 행의 여러 칸 쓰기: 이어진 칸끼리 묶어 한 번에 (cols = 쓸 열 번호들, values = 그 행 전체 값) */
+function writeCells_(sh, row, values, cols) {
+  const list = cols.slice().sort((a, b) => a - b).filter((c, i, a) => c !== a[i - 1]);
+  for (let i = 0; i < list.length;) {
+    let j = i;
+    while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
+    sh.getRange(row, list[i], 1, j - i + 1).setValues([values.slice(list[i] - 1, list[j])]);
+    i = j + 1;
+  }
 }
 
 /** 대상자 한 명의 변경 이력 (최근 것부터 100건) */
@@ -869,7 +901,11 @@ const EDIT_TTL = 150;
 const editKey_ = id => `edit:${viewYear_()}:${id}`;
 
 function readEditLock_(id) {
-  try { const v = cache_().get(editKey_(id)); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  try { return editLockOf_(cache_().get(editKey_(id))); } catch (e) { return null; }
+}
+/** 캐시 값 → 잠금 { email, name, since } (저장하며 푼 자리는 '0') */
+function editLockOf_(v) {
+  try { const o = v ? JSON.parse(v) : null; return o && o.email ? o : null; } catch (e) { return null; }
 }
 
 /** 잠그기(이미 내 잠금이면 연장). 다른 사람이 수정 중이면 { lockedBy, since } */
@@ -923,8 +959,11 @@ function apiSavePerson(id, patch, base) {
     // 사원번호 없는 대상자(행 번호로 찾음)는 행이 밀렸을 수 있으니 이름까지 확인한다
     if (base && base.__name != null && String(base.__name) !== cur.name) throw new Error('대상자 정보가 바뀌었습니다. 새로고침한 뒤 다시 저장해 주세요.');
     if (!canSee_(me, cur)) throw new Error('열람 범위 밖의 대상자입니다. 관리자에게 열람 범위를 요청하세요.');
+    // 수정 잠금과 대상자 캐시(머리·변경분·버전·변경 사슬)를 잠금 안에서 한 번에 읽는다
+    const ekey = editKey_(String(id));
+    fetchRaw_([ekey, CK.people, 'd:' + CK.people, 'v:' + CK.people, 'c:' + CK.people]);
     // 다른 사람이 수정 화면을 열어 둔 대상자는 저장하지 않는다
-    const held = readEditLock_(String(id));
+    const held = editLockOf_(RAW_[ekey]);
     if (held && held.email !== me.email) throw new Error(`${held.name}님이 ${held.since}부터 수정 중이라 저장하지 않았습니다. 수정이 끝난 뒤 다시 저장해 주세요.`);
 
     const keys = Object.keys(patch || {}).filter(k => COLS.some(c => c.k === k));
@@ -943,30 +982,32 @@ function apiSavePerson(id, patch, base) {
       const emp = String(patch.empNo || '').trim();
       if (emp && emp !== cur.empNo && findPersonRow_(sh, map, emp) > 0) throw new Error(`사원번호 ${emp}가 이미 있습니다.`);
     }
-    // 바뀐 칸만 쓴다 (수식이 있는 다른 칸은 건드리지 않는다). 쓰기만 이어서 하면 Apps Script가 한 번에 보낸다
+    // 바뀐 칸만 쓴다 (수식이 있는 다른 칸은 건드리지 않는다). 이어진 칸은 한 번에 쓰고, 쓰기 중간에 읽지 않아 한 번에 보내진다
     const now = new Date();
     const hist = [];
+    const cols = [];
     keys.forEach(k => {
       const col = COLS.find(c => c.k === k);
       const v = cellValue_(col, values[map[k] - 1], patch[k]);
       const from = histVal_(col, values[map[k] - 1]), to = histVal_(col, v);
       if (from !== to) hist.push([now, cur.empNo || cur.id, cur.name, col.l, from, to, me.name || me.email]);
-      sh.getRange(row, map[k]).setValue(v);
       values[map[k] - 1] = v;
+      cols.push(map[k]);
     });
+    if (map.updated) { values[map.updated - 1] = now; cols.push(map.updated); }
+    if (map.editor) { values[map.editor - 1] = me.name || me.email; cols.push(map.editor); }
+    writeCells_(sh, row, values, cols);
     writeHistory_(ctx.ss, hist);
-    if (map.updated) { sh.getRange(row, map.updated).setValue(now); values[map.updated - 1] = now; }
-    if (map.editor) { sh.getRange(row, map.editor).setValue(me.name || me.email); values[map.editor - 1] = me.name || me.email; }
 
-    // 다시 읽지 않고 저장한 값으로 결과를 만들고, 캐시의 그 사람만 바꾼다
+    // 다시 읽지 않고 저장한 값으로 결과를 만들고, 캐시의 그 사람만 바꾼다. 내 수정 잠금도 같이 푼다 (화면은 저장을 누르며 이미 닫혔다)
     const saved = rowToPerson_(values, map, row);
-    patchDelta_(CK.people, d => {
+    const extra = {};
+    if (held) extra[ekey] = '0';
+    commitDelta_(CK.people, d => {
       d.set = d.set || {};
       if (saved.id !== String(id)) d.set[String(id)] = null; // 사원번호를 바꾼 경우 예전 id는 지운다
       d.set[saved.id] = saved;
-    });
-    // 저장이 끝났으니 내 수정 잠금을 푼다 (화면은 저장을 누르며 이미 닫혔다)
-    if (held) { try { cache_().remove(editKey_(String(id))); } catch (e) { /* 캐시 없음 */ } }
+    }, saved.id !== String(id) ? [String(id), saved.id] : [saved.id], extra);
     return { personPatch: saved, oldId: String(id) };
   } finally {
     lock.releaseLock();
@@ -1114,8 +1155,9 @@ function apiImportPeople(rows) {
       if (map.updated) r[map.updated - 1] = now;
       if (map.editor) r[map.editor - 1] = me.name || me.email;
     });
-    if (data.length) sh.getRange(2, 1, data.length, width).setValues(data);
+    if (data.length) { ensureSize_(sh, data.length + 1, width); sh.getRange(2, 1, data.length, width).setValues(data); }
     writeHistory_(ctx.ss, hist);
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
@@ -1204,9 +1246,9 @@ function apiAddLog(id, kind, body, row) {
   // 기록과 캐시 갱신을 한 번에: 시트 전체를 다시 읽지 않고 캐시 맨 앞에 넣는다 (동시에 남긴 기록이 빠지지 않게 잠금 안에서)
   withLock_(() => {
     const lg = yearSheet_(ctx.ss, SHEET.LOGS);
+    entry.row = lg.getLastRow() + 1; // 쓰기 전에 행 번호를 정한다 (쓴 뒤 묻으면 쓰기를 먼저 보내느라 느리다)
     lg.appendRow([now, p.empNo, p.name, me.name || me.email, k, text]);
-    entry.row = lg.getLastRow();
-    patchDelta_(CK.logs, d => { d.add = [entry].concat(d.add || []); });
+    commitDelta_(CK.logs, d => { d.add = [entry].concat(d.add || []); }, [entry]);
   });
   return { logAdded: entry };
 }
@@ -1238,9 +1280,12 @@ function apiTemplateLink(withPeople) {
   }
 
   const header = COLS.map(c => c.l);
+  const ROWS = 1000;
+  const rows = withPeople ? cached_(CK.people, () => readPeople_(ctx.ss)).filter(p => canSee_(me, p)).map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k])) : [];
   let sh = ss.getSheetByName('대상자') || ss.getSheets()[0].setName('대상자');
   sh.clear();
   sh.getDataRange().clearDataValidations();
+  ensureSize_(sh, Math.max(ROWS, rows.length) + 1, header.length);
   sh.getRange(1, 1, 1, header.length).setValues([header])
     .setBackground('#efefef').setFontWeight('bold').setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true);
   sh.setRowHeight(1, 42);
@@ -1248,7 +1293,6 @@ function apiTemplateLink(withPeople) {
   sh.setFrozenColumns(4);
   COLS.forEach((c, i) => sh.setColumnWidth(i + 1, c.t === 'long' ? 220 : c.t === 'bool' ? 90 : 110));
 
-  const ROWS = 1000;
   const boolRule = SpreadsheetApp.newDataValidation().requireValueInList(['O', 'X'], true).setAllowInvalid(true).build();
   COLS.forEach((c, i) => { if (c.t === 'bool') sh.getRange(2, i + 1, ROWS, 1).setDataValidation(boolRule).setHorizontalAlignment('center'); });
   const staff = ctx.members.map(m => m.name);
@@ -1258,13 +1302,8 @@ function apiTemplateLink(withPeople) {
   }
   sh.getRange(2, COLS.findIndex(c => c.k === 'empNo') + 1, ROWS, 1).setNumberFormat('@'); // 사원번호 앞자리 0 유지
 
-  let count = 0;
-  if (withPeople) {
-    const people = cached_(CK.people, () => readPeople_(ctx.ss)).filter(p => canSee_(me, p));
-    const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]));
-    if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);
-    count = rows.length;
-  }
+  if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);
+  const count = rows.length;
 
   let guide = ss.getSheetByName('작성 안내') || ss.insertSheet('작성 안내');
   guide.clear();
@@ -1332,6 +1371,7 @@ function apiExportStatus() {
   const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]).concat(statusOf_(p), p.updated, p.editor));
   const sh = ss.getSheetByName('현황') || ss.getSheets()[0].setName('현황');
   sh.clear();
+  ensureSize_(sh, rows.length + 1, header.length);
   sh.getRange(1, 1, 1, header.length).setValues([header]).setBackground('#efefef').setFontWeight('bold').setWrap(true);
   if (rows.length) sh.getRange(2, COLS.findIndex(c => c.k === 'empNo') + 1, rows.length, 1).setNumberFormat('@');
   if (rows.length) sh.getRange(2, 1, rows.length, header.length).setValues(rows);
@@ -2324,8 +2364,8 @@ function apiStartYear(opts) {
         const rows = all.filter(r => String(r[0]) && String(r[RCOL.DELETED - 1]).toUpperCase() !== 'Y' && cellText_(r[RCOL.YEAR - 1]) === from)
           .map(r => { const x = r.slice(); x[0] = next++; x[RCOL.YEAR - 1] = year; x[RCOL.UPDATED - 1] = now; x[RCOL.EDITOR - 1] = me.name || me.email; return x; });
         if (rows.length) {
-          sh.getRange(sh.getLastRow() + 1, 1, rows.length, RCOL.FILES).setValues(rows);
-          hsh.getRange(hsh.getLastRow() + 1, 1, rows.length, 4).setValues(rows.map(x => [String(x[0]), now, me.name || me.email, `${from}년 기준에서 복사`]));
+          appendRows_(sh, rows);
+          appendRows_(hsh, rows.map(x => [String(x[0]), now, me.name || me.email, `${from}년 기준에서 복사`]));
         }
         copied = rows.length;
       }
@@ -2658,25 +2698,61 @@ function patchCache_(key, fn) {
 
 /**
  * 큰 목록(대상자·응대기록)은 다시 쓰지 않고 변경분만 적는다. 문서 잠금 안에서 부른다.
- * add(d): 변경분 객체를 고친다. 목록 캐시가 없으면 아무것도 하지 않는다.
+ *  add(d): 변경분 객체를 고친다 (목록 캐시가 없으면 부르지 않는다)
+ *  ids: 자동 새로고침이 전체 목록 대신 받을 것 (변경 사슬): 대상자는 바뀐 id, 응대기록은 새 기록
+ *  extra: 같이 쓸 다른 캐시 { 키: 값 }
+ * 캐시는 한 번 읽고(머리·변경분·버전·사슬, 잠금 안에서 이미 읽었으면 다시 읽지 않음) 한 번에 쓴다.
+ * 시트에 쓴 내용을 먼저 내보낸 뒤 버전을 바꾼다: 새 버전을 본 다른 실행이 저장 전 시트를 캐시하지 않게.
  */
-function patchDelta_(key, add) {
-  bumpVer_(key);
-  fetchRaw_([key, 'd:' + key]); // 잠금 안에서 새로 읽는다
-  const m = HEAD_RE.exec(RAW_[key] || '');
-  if (!m) return;
-  let d = {};
-  if (m[2]) {
-    try { d = JSON.parse(RAW_['d:' + key]); } catch (e) { d = null; }
-    if (!d || d.id !== m[2]) return removeCache_(key); // 변경분이 사라졌으면 목록을 버린다
+function commitDelta_(key, add, ids, extra) {
+  const vk = 'v:' + key, dk = 'd:' + key, ck = 'c:' + key;
+  const need = [key, dk, vk, ck].filter(k => !(k in RAW_));
+  if (need.length) fetchRaw_(need);
+  SpreadsheetApp.flush();
+  const ver = Utilities.getUuid();
+  const map = Object.assign({}, extra);
+  map[vk] = ver;
+  if (ids) {
+    // 변경 사슬: [이전 버전, 새 버전, 바뀐 id…] 최근 50개. 사슬을 거치지 않은 변경(업로드·시트 직접 수정 등)이 있으면 이어지지 않아 전체를 보낸다
+    let chain = [];
+    try { chain = JSON.parse(RAW_[ck] || '[]'); } catch (e) { chain = []; }
+    chain.push([RAW_[vk] || '', ver, ids]);
+    let keep = 50, json = JSON.stringify(chain.slice(-keep));
+    while (json.length > 30000 && keep > 1) json = JSON.stringify(chain.slice(-(keep = Math.ceil(keep / 2)))); // 캐시 한 칸(100KB)을 넘지 않게
+    map[ck] = json;
   }
-  add(d);
-  d.id = Utilities.getUuid();
-  const map = {};
-  map['d:' + key] = JSON.stringify(d);
-  map[key] = `CHUNKS:${m[1]}|${d.id}`;
-  try { cache_().putAll(map, cacheTtl_()); } catch (e) { removeCache_(key); }
+  const m = HEAD_RE.exec(RAW_[key] || '');
+  let drop = false;
+  if (m) {
+    let d = {};
+    if (m[2]) { try { d = JSON.parse(RAW_[dk]); } catch (e) { d = null; } }
+    if (m[2] && (!d || d.id !== m[2])) drop = true; // 변경분이 사라졌으면 목록을 버린다
+    else {
+      add(d);
+      d.id = Utilities.getUuid();
+      map[dk] = JSON.stringify(d);
+      map[key] = `CHUNKS:${m[1]}|${d.id}`;
+    }
+  }
+  try { cache_().putAll(map, cacheTtl_()); } catch (e) { drop = true; }
+  if (drop) removeCache_(key);
   forget_(key);
+  Object.keys(map).forEach(k => { if (k !== key && k !== dk) RAW_[k] = map[k]; });
+}
+
+/** 변경 사슬을 따라 화면의 버전(from)에서 지금 버전(to)까지 이어지면 그 사이 실린 것들(차례대로), 끊기면 null */
+function chainSince_(key, from, to) {
+  if (!from) return null;
+  let chain;
+  try { chain = JSON.parse(RAW_['c:' + key] || '[]'); } catch (e) { return null; }
+  const out = [];
+  for (let v = from, n = 0; v !== to; n++) {
+    const step = n < chain.length && chain.find(e => e[0] === v);
+    if (!step) return null;
+    out.push.apply(out, step[2]);
+    v = step[1];
+  }
+  return out;
 }
 
 function removeCache_(key) {
@@ -2748,8 +2824,9 @@ function canSee_(me, p) {
 }
 
 /** 범위가 제한된 사람이 볼 수 있는 사원번호(또는 행 id) 모음. 전체면 null */
+const seesAll_ = me => !!(me.isLeader || me.isAdmin || me.scope === SCOPE_ALL);
 function visibleEmpNos_(me) {
-  if (me.isLeader || me.isAdmin || me.scope === SCOPE_ALL) return null;
+  if (seesAll_(me)) return null;
   const people = cached_(CK.people, () => readPeople_(book_()));
   return new Set(people.filter(p => canSee_(me, p)).map(p => p.empNo || p.id));
 }
@@ -2789,7 +2866,7 @@ function stampOf_(year) {
 }
 
 function apiPoll(stamp) {
-  begin_();
+  begin_(y => POLL_PARTS_.map(p => `v:${p}:${y}`));
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   const want = partsFor_(me);
@@ -2797,15 +2874,46 @@ function apiPoll(stamp) {
   const out = { stamp: now, year: ctx.year };
   if (!stamp || stamp.year !== ctx.year) return out; // 다른 연도를 보고 있으면 화면이 알아서 다시 불러온다
   const parts = POLL_PARTS_.filter(part => want[part] && stamp[part] !== now[part]);
-  // 응대기록·첨부는 열람 범위를 거르느라 대상자 목록도 쓴다
-  warmCache_(parts.concat(parts.some(p => p === 'logs' || p === 'files') ? ['people'] : []).map(part => CK[part]));
-  parts.forEach(part => { out[part] = forMe_(part, cached_(CK[part], () => READERS[part](ctx.ss)), me); });
+  if (!parts.length) return out;
+  // 대상자·응대기록은 화면 버전에서 이어지는 변경 사슬이 있으면 바뀐 것만 보낸다 (목록 전체를 읽지도 보내지도 않는다)
+  // 바뀐 부분의 목록 머리와 변경분·사슬을 한 번에 읽는다
+  const P = CK.people, L = CK.logs, has = part => parts.indexOf(part) >= 0;
+  const first = parts.map(part => CK[part]).concat(has('people') ? ['d:' + P, 'c:' + P] : [], has('logs') ? ['c:' + L] : []);
+  fetchRaw_(first.filter(k => !(k in RAW_)));
+  const rest = parts.filter(part => !(part === 'people' ? pollPeople_(out, stamp.people, now.people, me) : part === 'logs' ? pollLogs_(out, stamp.logs, now.logs, me) : false));
+  // 나머지는 목록 전체 (응대기록·첨부는 열람 범위를 거르느라 범위가 정해진 사람은 대상자 목록도 쓴다)
+  if (rest.length) warmCache_(rest.map(part => CK[part]).concat(rest.some(p => p === 'logs' || p === 'files') && !seesAll_(me) ? [P] : []));
+  rest.forEach(part => { out[part] = forMe_(part, cached_(CK[part], () => READERS[part](ctx.ss)), me); });
   return out;
+}
+
+/** 자동 새로고침: 바뀐 대상자만 { up: 지금 값, rm: 지울 id }. 지금 값은 변경분에 있으면 목록을 읽지 않는다 */
+function pollPeople_(out, from, to, me) {
+  const ids = chainSince_(CK.people, from, to);
+  if (!ids) return false;
+  const uniq = ids.filter((id, i) => ids.indexOf(id) === i);
+  const key = CK.people, m = HEAD_RE.exec(RAW_[key] || '');
+  let d = null;
+  try { d = m && m[2] ? JSON.parse(RAW_['d:' + key]) : null; } catch (e) { d = null; }
+  const set = d && d.id === m[2] && d.set ? d.set : null;
+  const list = set && uniq.every(id => id in set) ? uniq.map(id => set[id]).filter(Boolean)
+    : cached_(key, () => readPeople_(book_())).filter(p => uniq.indexOf(p.id) >= 0);
+  const up = list.filter(p => canSee_(me, p));
+  out.peopleSet = { up: encodePeople_(up), rm: uniq.filter(id => !up.some(p => p.id === id)) };
+  return true;
+}
+
+/** 자동 새로고침: 새 응대기록만 (변경 사슬에 기록이 실려 있다) */
+function pollLogs_(out, from, to, me) {
+  const added = chainSince_(CK.logs, from, to);
+  if (!added) return false;
+  out.logsAdd = forMe_('logs', added, me);
+  return true;
 }
 
 /** 화면 전체 데이터. 권한 없는 메뉴의 데이터는 아예 보내지 않는다 */
 function apiBootstrap() {
-  begin_();
+  begin_(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => `${p}:${y}`).concat(POLL_PARTS_.map(p => `v:${p}:${y}`)));
   const ctx = getContext();
   // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
   warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));

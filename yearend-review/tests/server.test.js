@@ -10,7 +10,12 @@ function withDefaults(api) {
   ['apiBootstrap', 'apiImportPeople', 'apiAddPerson', 'apiDeletePerson', 'apiDeletePeople', 'apiSetYear', 'apiBulkUpdate', 'apiPoll'].forEach(name => {
     const fn = api[name];
     if (!fn) return;
-    api[name] = (...args) => { const r = fn(...args); if (r && r.people && !Array.isArray(r.people)) r.people = api.decodePeople_(r.people); return r; };
+    api[name] = (...args) => {
+      const r = fn(...args);
+      if (r && r.people && !Array.isArray(r.people)) r.people = api.decodePeople_(r.people);
+      if (r && r.peopleSet) r.peopleSet.up = api.decodePeople_(r.peopleSet.up);
+      return r;
+    };
   });
   return api;
 }
@@ -26,7 +31,7 @@ function withDefaults(api) {
     Y = String(ss.getSheetByName('설정').get(3, 2));
     ['설정', '담당자', '대상자_' + Y, '응대기록_' + Y, '일정_' + Y, '공지', '공지댓글', '기준', '기준개정이력', '첨부', '메뉴권한'].forEach(n => assert(ss.getSheetByName(n), n));
     assert(!ss.getSheetByName('대상자'));
-    const hdr = ss.getSheetByName('대상자_' + Y).getRange(1, 1, 1, 40).getValues()[0].filter(Boolean);
+    const hdr = ss.getSheetByName('대상자_' + Y).getRange('1:1').getValues()[0].filter(Boolean);
     assert.strictEqual(hdr.length, 31);
     assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[10], '퇴사여부'); assert.strictEqual(hdr[14], '시스템 등록'); assert.strictEqual(hdr[29], '최종수정');
     assert(!hdr.includes('수기서류 제출') && !hdr.includes('월세액') && hdr.includes('종전근무지 여부'));
@@ -385,6 +390,7 @@ function withDefaults(api) {
   const { api, ss, state } = makeEnv();
   withDefaults(api);
   const sh = ss.insertSheet('대상자');
+  sh.insertColumnsAfter(26, 20); // 기존에 쓰던 시트: 열이 이미 35개 넘게 있다
   const hdr = ['No.', '부서', '사원번호', '성명', '사원하위그룹명', '급여영역', '직급', '전화번호', '이메일주소', '휴직여부', '담당자', '2차검토 담당자', '2차 서류검토 여부', 'E-HR 등록', '서류 도착여부', '수기서류 제출', '서류확인 및 검증', '종전근무지', '종전근무지 개수', '주택임차차입금\n(신청여부)', '주택임차차입금', '장기주택\n저당차입금\n(신청여부)', '장기주택저당차입금', '장기주택\n국세청자료 여부', '24년도 장기주택 공제여부\n(차입일)', '주택마련저축\n(신청여부)', '주택마련저축', '주택마련저축\n국세청자료 여부', '월세액\n(신청여부)', '월세액', '특이사항', '수정사항', '특이사항(2차)', '수정사항(2차)', '미비서류'];
   sh.getRange(1, 1, 1, hdr.length).setValues([hdr]);
   const row = new Array(hdr.length).fill('');
@@ -525,13 +531,37 @@ function withDefaults(api) {
     api.apiSavePerson('30000', { note1: '방금 수정' }, { __name: '직원0', note1: note });
     as('u1@x.com');
     r = api.apiPoll(r.stamp);
-    assert(r.people, '대상자가 바뀌었으니 받음'); assert(r.logs === undefined, '응대기록은 그대로');
-    assert.strictEqual(r.people.find(p => p.id === '30000').note1, '방금 수정');
-    r = api.apiPoll(r.stamp);
-    assert(r.people === undefined);
+    assert(r.people === undefined && r.peopleSet, '대상자는 전체 목록 대신 바뀐 사람만'); assert(r.logs === undefined, '응대기록은 그대로');
+    assert.strictEqual(r.peopleSet.up.length, 1, '바뀐 1명만');
+    assert.strictEqual(r.peopleSet.up[0].id, '30000'); assert.strictEqual(r.peopleSet.up[0].note1, '방금 수정');
+    // 여러 번 저장해도 사슬을 따라 모두 받는다
+    as('u0@x.com');
+    const baseOf = id => { const p = api.peekCache_(key).find(x => x.id === id); return { __name: p.name, note1: p.note1 }; };
+    assert(!api.apiSavePerson('30005', { note1: '둘째' }, baseOf('30005')).conflicts);
+    assert(!api.apiSavePerson('30010', { note1: '셋째' }, baseOf('30010')).conflicts);
+    as('u1@x.com');
+    const r2 = api.apiPoll(r.stamp);
+    assert.deepStrictEqual(r2.peopleSet.up.map(p => p.id).sort().join(), '30005,30010');
+    // 사슬을 거치지 않은 변경(업로드)이 끼면 전체 목록
+    as('u7@x.com'); api.apiImportPeople([{ empNo: '30011', name: '직원11', note1: '업로드로 고침' }]);
+    as('u1@x.com');
+    const r3 = api.apiPoll(r2.stamp);
+    assert(r3.people && !r3.peopleSet, '업로드 뒤에는 전체');
+    r = api.apiPoll(r3.stamp);
+    assert(r.people === undefined && r.peopleSet === undefined);
     as('u2@x.com'); api.apiAddLog('30002', '전화', '통화함');
     as('u1@x.com'); r = api.apiPoll(r.stamp);
-    assert(r.logs && r.logs.some(l => l.body === '통화함')); assert(r.people === undefined);
+    assert((r.logs || r.logsAdd).some(l => l.body === '통화함')); assert(r.people === undefined);
+    // 응대기록도 사슬이 이어지면 새 기록만 (전체 목록 대신)
+    as('u2@x.com'); api.apiAddLog('30002', '방문', '둘째 기록'); api.apiAddLog('30007', '메일', '셋째 기록');
+    as('u1@x.com'); r = api.apiPoll(r.stamp);
+    assert(r.logs === undefined && r.logsAdd, '새 기록만');
+    assert.strictEqual(r.logsAdd.map(l => l.body).join(), '둘째 기록,셋째 기록');
+    assert(r.logsAdd.every(l => l.row > 1), '행 번호도 같이');
+    // 기록을 고치면(사슬 밖) 전체 목록
+    as('u2@x.com'); api.apiEditLog(r.logsAdd[0], '방문', '둘째 기록 고침');
+    as('u1@x.com'); r = api.apiPoll(r.stamp);
+    assert(r.logs && !r.logsAdd && r.logs.some(l => l.body === '둘째 기록 고침'));
     assert.strictEqual(api.apiPoll({ year: '1999' }).people, undefined, '다른 연도 기준이면 보내지 않음');
   });
 
@@ -762,7 +792,7 @@ function withDefaults(api) {
   state.user = 'lead@x.com';
   api.apiImportPeople([{ empNo: '1', name: '가', note1: '처음' }]);
   const sh = ss.getSheetByName('대상자_' + Y);
-  const col = sh.getRange(1, 1, 1, 40).getValues()[0].indexOf(api.COLS.find(c => c.k === 'note1').l) + 1;
+  const col = sh.getRange('1:1').getValues()[0].indexOf(api.COLS.find(c => c.k === 'note1').l) + 1;
   const note = () => { const b = api.apiBootstrap(); const k = b.people.k.indexOf('note1'); return b.people.r[0][k + 3]; };
   const edit = s => api.onEdit({ range: { getSheet: () => s } });
   ok('캐시는 오래 둔다 (시트를 직접 고쳐도 onEdit 전에는 캐시 값)', () => {
