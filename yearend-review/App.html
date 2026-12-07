@@ -1539,9 +1539,6 @@
     return !!(p.verified || p.review2 || String(p.note2 || '').trim() || String(p.fix2 || '').trim());
   }
 
-  function personFiles(p) {
-    return D.files.filter(f => f.area === 'person' && f.ref === (p.empNo || p.id));
-  }
 
   function openPerson(id, force) {
     const p = D.people.find(x => x.id === id);
@@ -1605,7 +1602,6 @@
     const wait2 = !show2 && !isLead() && D.me.role !== '응대담당';
     const groups = GROUP_ORDER.filter(g => D.cols.some(c => c.g === g) && !(g === '담당' && D.me.role === '응대담당' && !isLead()) && (g !== '2차 검토' || show2 || wait2));
     const logs = D.logs.filter(l => l.empNo === p.empNo);
-    const files = personFiles(p);
     const nav = personNav(p);
     $('#modal').classList.add('wide');
     openModal(`
@@ -1629,10 +1625,6 @@
         ${groupHtml(p, '기본 정보')}
         ${groups.map(g => g === '2차 검토' && !show2 ? '<div class="sec">2차 검토<span>1차 검증 후 열림</span></div>' : groupHtml(p, g)).join('')}
 
-        <div class="sec">증빙 첨부<span>${files.length}개</span></div>
-        <div id="pFiles">${filesView(files) || '<div class="hint">올린 파일이 없습니다.</div>'}</div>
-        ${!ro() && (editable || canTake || D.me.name) ? uploaderHtml('person', '파일 올리기 (올리는 즉시 저장됩니다)') : ''}
-
       </form>
       <div class="sec" style="margin-top:18px">응대기록<span>${logs.length}건 · 누구나 작성</span></div>
       <div class="logs" id="pLogs">${logs.map(l => logRow(l, true)).join('') || '<div class="hint" style="padding:6px 0">아직 응대기록이 없습니다.</div>'}</div>
@@ -1643,7 +1635,6 @@
       </form>` : ''}
       <details class="hist" ontoggle="loadHistory(this, '${esc(p.id)}')"><summary>변경 이력</summary><div id="pHist" class="hint">불러오는 중…</div></details>`, true);
 
-    if ($('#drop-person')) initUploader('person', 'person', [], { ref: p.empNo || p.id, refLabel: `${p.name}(${p.empNo})`, onDone: () => { $('#pFiles').innerHTML = filesView(personFiles(p)) || ''; } });
     $('#personForm').onsubmit = e => { e.preventDefault(); savePerson(); };
     // 휴직·퇴사는 둘 중 하나만
     [['pf_leave', 'pf_retired'], ['pf_retired', 'pf_leave']].forEach(([a, b]) => { const x = $('#' + a), y = $('#' + b); if (x && y) x.onchange = () => { if (x.checked && !y.disabled) y.checked = false; }; });
@@ -1684,7 +1675,6 @@
     });
     if (draftOwner && !p.owner) patch.owner = draftOwner;
     if (!Object.keys(patch).length) { if (next) return openPerson(next); closeModal(); toast('바뀐 내용이 없습니다.'); return; }
-    if (uploadsBusy('person')) { $('#pErr').textContent = BUSY_MSG; $('#pErr').hidden = false; return; }
     // 화면에 바로 반영
     const before = Object.assign({}, p);
     // 고치기 전에 보던 값: 그 사이 다른 사람이 같은 칸을 고쳤는지 서버가 확인한다
