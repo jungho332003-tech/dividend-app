@@ -788,6 +788,17 @@
   .dedit .dx { flex: none; width: 30px; height: 30px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
   .dedit .dx:hover { background: color-mix(in srgb, var(--warn-ink) 12%, transparent); color: var(--warn-ink); }
   .dcell.dragging { opacity: .55; }
+  .dcell.has-h { height: var(--h); }
+  .dcell.has-h > .panel, .dcell.has-h > .kpi { min-height: 0; overflow: auto; }
+  .drs.drs-b { top: auto; left: 0; right: 0; bottom: -9px; width: auto; height: 18px; cursor: ns-resize; }
+  .drs.drs-b i { width: 44px; height: 6px; }
+  .drs.drs-b:hover i, .dcell.resizing .drs.drs-b i { width: 64px; height: 6px; }
+  .dcell.resizing-h .drs.drs-b i { opacity: 1; }
+  .drs.drs-c { top: auto; left: auto; right: -9px; bottom: -9px; width: 22px; height: 22px; cursor: nwse-resize; z-index: 5; }
+  .drs-c::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 10px; height: 10px; border-right: 3px solid var(--accent); border-bottom: 3px solid var(--accent); border-radius: 0 0 3px 0; }
+  .dcell.resizing-h::after, .dcell.resizing-wh::after { content: attr(data-hl); position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+  body:has(.dcell.resizing-h) { cursor: ns-resize; }
+  body:has(.dcell.resizing-wh) { cursor: nwse-resize; }
   .drs { position: absolute; top: 0; bottom: 0; right: -9px; width: 18px; z-index: 4; cursor: ew-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
   .drs i { width: 6px; height: 44px; border-radius: 4px; background: var(--accent); opacity: .55; box-shadow: 0 0 0 2px var(--panel); }
   .drs:hover i, .dcell.resizing .drs i { opacity: 1; height: 64px; }
@@ -799,7 +810,9 @@
   @media (max-width: 760px) {
     .dgrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .dcell { grid-column: auto; }
-    .dsz, .drs { display: none; } /* 휴대폰은 한 줄에 하나 */
+    .dsz, .drs { display: none; } /* 휴대폰은 한 줄에 하나, 높이는 내용만큼 */
+    .dcell.has-h { height: auto; }
+    .dcell.has-h > .panel, .dcell.has-h > .kpi { overflow: visible; }
   }
   .theme-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .theme-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 14px; font: inherit; color: inherit; cursor: pointer; }
@@ -1680,7 +1693,8 @@
       const ed = !!dashEdit;
       const cells = shown.map(x => {
         const span = dashSpan(x[0], P);
-        return `<div class="dcell ${x[0].indexOf('k-') === 0 ? 'is-kpi' : ''}" data-id="${x[0]}" style="--span:${span}">${x[2]}${ed ? `
+        const hh = dashH(x[0], P);
+        return `<div class="dcell ${x[0].indexOf('k-') === 0 ? 'is-kpi' : ''} ${hh ? 'has-h' : ''}" data-id="${x[0]}" style="--span:${span}${hh ? `;--h:${hh}px` : ''}">${x[2]}${ed ? `
           <div class="dcover"></div>
           <div class="dedit">
             <button type="button" class="dh" title="끌어서 옮기기 (← → 키로도 옮김)" aria-label="${esc(x[1])} 옮기기">${ic('move', 'sm')}</button>
@@ -1688,12 +1702,14 @@
             <span class="dsz"><button type="button" onclick="dashSize('${x[0]}',-1)" ${span <= DASH_SIZES[0] ? 'disabled' : ''} aria-label="좁게">−</button><b class="dsz-l">${dashLabel(span)}</b><button type="button" onclick="dashSize('${x[0]}',1)" ${span >= 12 ? 'disabled' : ''} aria-label="넓게">+</button></span>
             <button type="button" class="dx" onclick="dashHide('${x[0]}')" title="숨기기" aria-label="${esc(x[1])} 숨기기">${ic('x', 'sm')}</button>
           </div>
-          <div class="drs" title="끌어서 너비 조절"><i></i></div>` : ''}</div>`;
+          <div class="drs" data-m="w" title="끌어서 너비 조절"><i></i></div>
+          <div class="drs drs-b" data-m="h" title="끌어서 높이 조절 · 두 번 누르면 자동 높이"><i></i></div>
+          <div class="drs drs-c" data-m="wh" title="끌어서 너비·높이 같이 조절"></div>` : ''}</div>`;
       }).join('');
 
       return `
         <div class="head">
-          <div><h1>대시보드</h1>${ed ? `<p>${isPhone() ? '칸을 끌어서 옮기고, × 로 숨기세요. (너비는 PC에서 바꿀 수 있습니다)' : '⠿ 를 끌어서 옮기고, 오른쪽 테두리를 끌거나 − + 로 너비를 바꾸고, × 로 숨기세요.'}</p>` : ''}</div>
+          <div><h1>대시보드</h1>${ed ? `<p>${isPhone() ? '칸을 끌어서 옮기고, × 로 숨기세요. (너비는 PC에서 바꿀 수 있습니다)' : '⠿ 를 끌어서 옮기고, 테두리(오른쪽·아래·모서리)를 끌어 크기를 바꾸고, × 로 숨기세요. 아래 테두리를 두 번 누르면 높이가 자동으로 돌아갑니다.'}</p>` : ''}</div>
           <div class="head-actions">
             ${ed ? `<button class="btn ghost" onclick="dashReset()">처음 상태로</button><button class="btn" onclick="dashCancel()">취소</button><button class="btn primary" onclick="dashSave()">${ic('check', 'sm')}저장</button>`
               : `${D.me.email ? `<button class="btn" onclick="dashStartEdit()" title="칸 위치·너비·보이기를 화면에서 바로">${ic('pencil', 'sm')}대시보드 설정</button>` : ''}
@@ -5088,6 +5104,8 @@
   const DASH_SIZES = [3, 4, 6, 8, 9, 12]; // 12칸 기준 너비
   const DASH_LABEL = { 3: '1/4', 4: '1/3', 6: '1/2', 8: '2/3', 9: '3/4', 12: '전체' };
   function dashPrefs() { return dashEdit || D.dash || {}; }
+  /** 높이(px). 없으면 자동 (내용만큼, 같은 줄 칸끼리 맞춤) */
+  function dashH(id, P) { const v = (P.h || {})[id]; return v >= 80 && v <= 1500 ? Math.round(v) : 0; }
   const dashLabel = n => DASH_LABEL[n] || `${n}/12`;
   const dashOkSpan = v => v === Math.round(v) && v >= 2 && v <= 12;
   /** 기본 너비: 요약 숫자 1/3, 칸 1/2 (예전 "한 칸씩" 설정이면 전체) */
@@ -5108,7 +5126,7 @@
     const ids = dashArrange(dashAll.map(x => [x.id]), P).map(x => x[0]);
     const size = {};
     dashAll.forEach(x => { size[x.id] = dashSpan(x.id, P); });
-    dashEdit = { order: ids.concat(dashAll.map(x => x.id).filter(id => ids.indexOf(id) < 0)), hide: (P.hide || []).slice(), size };
+    dashEdit = { order: ids.concat(dashAll.map(x => x.id).filter(id => ids.indexOf(id) < 0)), hide: (P.hide || []).slice(), size, h: Object.assign({}, P.h) };
     render();
   }
   function dashCancel() { dashEdit = null; render(); }
@@ -5136,7 +5154,10 @@
     const keepOrder = (before && before.order || []).filter(id => known.indexOf(id) < 0);
     const keepHide = (before && before.hide || []).filter(id => known.indexOf(id) < 0);
     const size = Object.assign({}, before && before.size, dashEdit.size);
-    const prefs = { order: dashEdit.order.concat(keepOrder), hide: dashEdit.hide.concat(keepHide), size };
+    const h = {}; // 높이: 지금 안 보이는 칸 것은 그대로, 보이는 칸은 편집한 대로
+    Object.keys(before && before.h || {}).forEach(k => { if (known.indexOf(k) < 0) h[k] = before.h[k]; });
+    Object.keys(dashEdit.h || {}).forEach(k => { if (dashEdit.h[k]) h[k] = dashEdit.h[k]; });
+    const prefs = { order: dashEdit.order.concat(keepOrder), hide: dashEdit.hide.concat(keepHide), size, h };
     D.dash = prefs; dashEdit = null; render();
     call('apiSaveDash', prefs).then(v => { D.dash = v; toast('대시보드를 저장했습니다.'); }).catch(e => { D.dash = before; render(); fail(e); });
   }
@@ -5176,31 +5197,49 @@
     };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
-  // 오른쪽 테두리를 끌어 너비 조절 (12칸 단위로 맞춰진다)
+  // 테두리를 끌어 크기 조절: 오른쪽 = 너비(12칸 단위), 아래 = 높이(10px 단위, 자유롭게), 모서리 = 둘 다
   document.addEventListener('pointerdown', e => {
     const h = e.target.closest && e.target.closest('#dgrid .drs');
     if (!h || !dashEdit) return;
     e.preventDefault();
+    const mode = h.dataset.m || 'w';
     const cell = h.closest('.dcell'), grid = cell.parentNode, id = cell.dataset.id;
     const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
     const colW = (grid.clientWidth + gap) / 12;
-    const startX = e.clientX, startW = cell.getBoundingClientRect().width;
-    let span = dashSpan(id, dashEdit);
-    cell.classList.add('resizing');
+    const r0 = cell.getBoundingClientRect();
+    const startX = e.clientX, startY = e.clientY;
+    let span = dashSpan(id, dashEdit), hh = dashH(id, dashEdit) || Math.round(r0.height);
+    const label = cell.querySelector('.dsz-l');
+    cell.classList.add('resizing', 'resizing-' + mode);
+    let moved = false;
     const move = ev => {
-      const n = Math.max(2, Math.min(12, Math.round((startW + (ev.clientX - startX) + gap) / colW)));
-      if (n === span) return;
-      span = n;
-      cell.style.setProperty('--span', n);
-      const l = cell.querySelector('.dsz-l'); if (l) l.textContent = dashLabel(n);
+      if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) > 3) moved = true;
+      if (!moved) return;
+      if (mode !== 'h') {
+        const n = Math.max(2, Math.min(12, Math.round((r0.width + (ev.clientX - startX) + gap) / colW)));
+        if (n !== span) { span = n; cell.style.setProperty('--span', n); if (label) label.textContent = dashLabel(n); }
+      }
+      if (mode !== 'w') {
+        hh = Math.max(80, Math.min(1500, Math.round((r0.height + (ev.clientY - startY)) / 10) * 10));
+        cell.classList.add('has-h'); cell.style.setProperty('--h', hh + 'px');
+        cell.dataset.hl = hh + 'px';
+      }
     };
     const up = () => {
       document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
-      cell.classList.remove('resizing');
-      dashEdit.size[id] = span; render();
+      cell.classList.remove('resizing', 'resizing-' + mode);
+      if (!moved) { // 끌지 않고 누르기만: 아래 테두리를 두 번 누르면 자동 높이
+        const t = Date.now();
+        if (mode === 'h' && dashTap.id === id && t - dashTap.at < 450) { delete dashEdit.h[id]; dashTap = {}; render(); } else dashTap = { id, at: t };
+        return;
+      }
+      if (mode !== 'h') dashEdit.size[id] = span;
+      if (mode !== 'w' && cell.classList.contains('has-h')) dashEdit.h[id] = hh;
+      render();
     };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
+  let dashTap = {};
   // 키보드로도 옮기기 (← ↑ 앞으로, → ↓ 뒤로)
   document.addEventListener('keydown', e => {
     const h = e.target.closest && e.target.closest('#dgrid .dh');

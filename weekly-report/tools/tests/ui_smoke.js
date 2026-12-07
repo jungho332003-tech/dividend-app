@@ -391,6 +391,18 @@ const { chromium } = require('playwright');
   await page.mouse.up();
   ok(await page.evaluate(id => dashEdit.size[id] === 12 && document.querySelector(`#dgrid .dcell[data-id="${id}"] .dsz-l`).textContent === '전체', rsId), '테두리를 끌어 너비 조절 (끝까지 → 전체)');
   await page.mouse.move(gb.x + 5, 5);
+  // 아래 테두리를 끌어 높이 조절
+  const bEl = await page.$(`#dgrid .dcell[data-id="${rsId}"] .drs-b`);
+  await bEl.scrollIntoViewIfNeeded();
+  const bb = await bEl.boundingBox();
+  const h0 = await page.evaluate(id => document.querySelector(`#dgrid .dcell[data-id="${id}"]`).getBoundingClientRect().height, rsId);
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2 + 120, { steps: 8 });
+  await page.mouse.up();
+  ok(await page.evaluate(([id, h0]) => { const v = dashEdit.h[id]; const c = document.querySelector(`#dgrid .dcell[data-id="${id}"]`); return v >= h0 + 100 && v % 10 === 0 && Math.abs(c.getBoundingClientRect().height - v) < 2; }, [rsId, h0]), '아래 테두리를 끌어 높이 조절');
+  await page.dblclick(`#dgrid .dcell[data-id="${rsId}"] .drs-b`);
+  ok(await page.evaluate(id => !dashEdit.h[id] && !document.querySelector(`#dgrid .dcell[data-id="${id}"]`).classList.contains('has-h'), rsId), '아래 테두리 두 번 → 자동 높이');
   await page.click('#dgrid .dcell[data-id="upcoming"] .dx');
   ok(await page.evaluate(() => !document.querySelector('#dgrid .dcell[data-id="upcoming"]') && /다가오는 일정/.test(document.querySelector('.dtray').textContent)), '× 로 숨기면 숨긴 칸 목록에');
   await page.click('button:has-text("저장")');

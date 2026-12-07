@@ -582,7 +582,7 @@ window.MockApi = (function () {
     apiDeleteMinutes(id) { const i = minutes.findIndex(y => y.id === id); if (i >= 0) minutes.splice(i, 1); return { minutes: JSON.parse(JSON.stringify(minutes)) }; },
     // 내 메모 (사람마다 따로)
     apiMemos() { return Object.assign({}, memoStore[me] || {}); },
-    apiSaveDash(p) { dashStore[me] = p ? { order: p.order || [], hide: p.hide || [], size: Object.assign({}, p.size) } : null; return dashStore[me]; },
+    apiSaveDash(p) { dashStore[me] = p ? { order: p.order || [], hide: p.hide || [], size: Object.assign({}, p.size), h: Object.assign({}, p.h) } : null; return dashStore[me]; },
     apiSaveMemo(day, text) { const m = memoStore[me] = memoStore[me] || {}; if (String(text).trim()) m[day] = text; else delete m[day]; return true; },
     apiSaveAccounts(data, force) {
       const rows = data.rows.filter(a => a.cost || a.name || a.budget);
