@@ -178,8 +178,8 @@ const memoOther = call('남의 메모', 'apiMemos', [], JUNHO);
 ok(!memoOther.memos['2026-12-01'], '메모는 본인 것만');
 
 /* ---------- 대시보드 꾸미기 ---------- */
-const dp = call('대시보드 저장', 'apiSaveDash', [{ order: ['memo', 'upcoming', 'BAD ID!'], hide: ['board'], cols: 1 }], MINJI);
-ok(dp.order.join() === 'memo,upcoming' && dp.hide[0] === 'board' && dp.cols === 1, '대시보드 꾸미기 저장 (이상한 값은 버림)');
+const dp = call('대시보드 저장', 'apiSaveDash', [{ order: ['memo', 'upcoming', 'BAD ID!'], hide: ['board'], size: { memo: 12, upcoming: 5, 'k-off': 3 } }], MINJI);
+ok(dp.order.join() === 'memo,upcoming' && dp.hide[0] === 'board' && dp.size.memo === 12 && !('upcoming' in dp.size) && dp.size['k-off'] === 3, '대시보드 설정 저장 (이상한 값은 버림)');
 ok(call('대시보드 다시 열기', 'apiBootstrap', [], MINJI).dash.order[0] === 'memo', '첫 화면에 내 대시보드 설정');
 ok(call('남의 대시보드', 'apiBootstrap', [], JUNHO).dash === null, '대시보드 설정은 사람마다');
 call('대시보드 처음으로', 'apiSaveDash', [null], MINJI);

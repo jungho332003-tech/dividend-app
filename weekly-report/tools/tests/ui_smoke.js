@@ -359,18 +359,35 @@ const { chromium } = require('playwright');
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.evaluate(() => go('dash'));
 
-  // 19) 대시보드 꾸미기: 숨기기·순서·한 칸씩, 처음 상태로
+  // 19) 대시보드 설정: 화면에서 바로 (끌어서 위치, − + 너비, × 숨기기)
   await page.evaluate(() => go('dash'));
   await idle();
-  const dashIds = () => page.evaluate(() => [...document.querySelectorAll('#main > .grid-2 > .panel h2, #main > .panel h2')].map(h => h.textContent.trim().slice(0, 6)));
+  const dashIds = () => page.evaluate(() => [...document.querySelectorAll('#dgrid > .dcell')].map(c => c.dataset.id + ':' + c.style.getPropertyValue('--span')));
   const dashBefore = await dashIds();
   await page.click('button:has-text("대시보드 설정")');
   await idle();
-  ok(await page.evaluate(() => document.querySelectorAll('#modal .de-row').length >= 4), '대시보드 설정 창: 칸 목록');
-  await page.evaluate(() => { const i = dashDraft.panels.findIndex(x => x.id === 'upcoming'); dashDraft.panels[i].on = false; const m = dashDraft.panels.findIndex(x => x.id === 'memo'); const t = dashDraft.panels.splice(m, 1)[0]; dashDraft.panels.unshift(t); dashDraft.cols = 1; saveDash(false); });
+  ok(await page.evaluate(() => !!dashEdit && document.querySelectorAll('#dgrid .dedit .dh').length === document.querySelectorAll('#dgrid .dcell').length && !document.querySelector('#scrim:not([hidden])')), '대시보드 설정: 창 없이 화면에서 편집');
+  // 메모 칸을 맨 앞(첫 요약 숫자 위)으로 끌기
+  const hMemo = await page.$('#dgrid .dcell[data-id="memo"] .dh');
+  const first = await page.$('#dgrid .dcell:first-child');
+  const hb = await hMemo.boundingBox(), fb = await first.boundingBox();
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(fb.x + 10, fb.y + fb.height / 2, { steps: 8 });
+  await page.mouse.up();
+  ok(await page.evaluate(() => document.querySelector('#dgrid .dcell').dataset.id === 'memo' && dashEdit.order[0] === 'memo'), '끌어서 메모 칸을 맨 앞으로');
+  await page.click('#dgrid .dcell[data-id="memo"] .dsz button:last-child');
+  await page.click('#dgrid .dcell[data-id="memo"] .dsz button:last-child');
+  ok(await page.evaluate(() => document.querySelector('#dgrid .dcell[data-id="memo"]').style.getPropertyValue('--span') === '9'), '+ 로 너비 넓히기 (1/2 → 3/4)');
+  await page.click('#dgrid .dcell[data-id="upcoming"] .dx');
+  ok(await page.evaluate(() => !document.querySelector('#dgrid .dcell[data-id="upcoming"]') && /다가오는 일정/.test(document.querySelector('.dtray').textContent)), '× 로 숨기면 숨긴 칸 목록에');
+  await page.click('button:has-text("저장")');
   await page.waitForTimeout(400);
-  ok(await page.evaluate(() => !document.querySelector('#upcoming') && !document.querySelector('#main .grid-2') && /메모/.test(document.querySelector('#main .panel h2').textContent)), '숨긴 칸 빠짐 · 메모가 맨 앞 · 한 칸씩');
-  await page.evaluate(() => { openDashEdit(); saveDash(true); });
+  ok(await page.evaluate(() => !dashEdit && !document.querySelector('#upcoming') && document.querySelector('#dgrid .dcell').dataset.id === 'memo' && D.dash.size.memo === 9), '저장 → 편집 끝, 설정 그대로');
+  await page.click('button:has-text("대시보드 설정")');
+  await page.click('.dtray button');
+  ok(await page.evaluate(() => !!document.querySelector('#dgrid .dcell[data-id="upcoming"]')), '숨긴 칸 다시 보이기');
+  await page.evaluate(() => dashReset());
   await page.waitForTimeout(400);
   ok(JSON.stringify(await dashIds()) === JSON.stringify(dashBefore), '처음 상태로 되돌림');
 

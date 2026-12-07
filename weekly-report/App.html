@@ -765,17 +765,31 @@
   .mm-table tr.m-done td { background: var(--panel-2); }
   .mm-table select.st-ing { color: var(--wk-next); font-weight: 700; }
   .mm-table select.st-done { color: var(--accent); font-weight: 700; }
-  .de-h { margin: 16px 0 6px; font-size: 13px; color: var(--ink-2); }
-  .de-h small { color: var(--muted); font-weight: 400; }
-  .de-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .de-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-top: 1px solid var(--line); background: var(--panel); }
-  .de-row:first-child { border-top: 0; }
-  .de-row.off .de-chk span { color: var(--muted); text-decoration: line-through; }
-  .de-chk { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 32px; }
-  .de-row .icon-btn { width: 32px; height: 32px; }
-  .de-cols { display: flex; gap: 4px; padding: 3px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
-  .de-cols button { flex: 1 1 0; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--muted); padding: 8px 0; border-radius: 7px; cursor: pointer; }
-  .de-cols button.on { background: var(--panel); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
+  .dgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+  .dcell { grid-column: span var(--span, 6); position: relative; min-width: 0; display: flex; flex-direction: column; }
+  .dcell > .panel, .dcell > .kpi { flex: 1 1 auto; margin: 0; }
+  .dgrid.editing .dcell { outline: 2px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 3px; border-radius: var(--radius); }
+  .dgrid.editing .dcell > .panel, .dgrid.editing .dcell > .kpi { padding-top: 56px; }
+  .dcover { position: absolute; inset: 0; z-index: 2; border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 35%, transparent); }
+  .dedit { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 5px 6px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow-sm); }
+  .dedit .dh { flex: none; width: 34px; height: 30px; border: 0; border-radius: 7px; background: var(--accent-soft); color: var(--accent); cursor: grab; touch-action: none; display: grid; place-items: center; }
+  .dedit .dh:active { cursor: grabbing; }
+  .dedit .dname { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dsz { flex: none; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .dsz button { width: 28px; height: 28px; border: 0; background: var(--panel-2); font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; }
+  .dsz button:disabled { color: var(--muted); opacity: .45; cursor: default; }
+  .dsz b { min-width: 38px; text-align: center; font-size: 12px; }
+  .dedit .dx { flex: none; width: 30px; height: 30px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+  .dedit .dx:hover { background: color-mix(in srgb, var(--warn-ink) 12%, transparent); color: var(--warn-ink); }
+  .dcell.dragging { opacity: .55; }
+  .dcell.dragging .dedit { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+  .dtray { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; background: var(--panel); border: 1px dashed var(--line-strong); border-radius: var(--radius); }
+  .dtray > b { font-size: 13px; color: var(--ink-2); margin-right: 4px; }
+  @media (max-width: 760px) {
+    .dgrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .dcell { grid-column: auto; }
+    .dsz { display: none; } /* 휴대폰은 한 줄에 하나 */
+  }
   .theme-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .theme-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 14px; font: inherit; color: inherit; cursor: pointer; }
   .theme-opt.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1310,6 +1324,7 @@
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/>',
+    move: '<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>',
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     userCheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>',
@@ -1646,24 +1661,36 @@
             <div class="list">${rulePreview}</div>
           </section>`],
       ].filter(x => x && x[2]);
-      dashAll = kpis.concat(panels).map(x => ({ id: x[0], name: x[1], kpi: x[0].indexOf('k-') === 0 }));
-      const kpiHtml = dashArrange(kpis).map(x => x[2]);
-      const shown = dashArrange(panels).map(x => x[2]);
-      // 두 칸씩 채우고, 하나 남으면 한 줄을 다 쓴다 (오른쪽이 비지 않게). 한 줄 보기면 하나씩
-      let rowsHtml = '';
-      const cols = (D.dash && D.dash.cols) || 2;
-      for (let i = 0; i < shown.length; i += cols) rowsHtml += cols === 2 && shown[i + 1] ? `<div class="grid-2">${shown[i]}${shown[i + 1]}</div>` : shown[i];
+      const all = kpis.concat(panels);
+      dashAll = all.map(x => ({ id: x[0], name: x[1], kpi: x[0].indexOf('k-') === 0 }));
+      const P = dashPrefs();
+      const shown = dashArrange(all, P);
+      const hidden = all.filter(x => (P.hide || []).indexOf(x[0]) >= 0);
+      const ed = !!dashEdit;
+      const cells = shown.map(x => {
+        const span = dashSpan(x[0], P);
+        return `<div class="dcell ${x[0].indexOf('k-') === 0 ? 'is-kpi' : ''}" data-id="${x[0]}" style="--span:${span}">${x[2]}${ed ? `
+          <div class="dcover"></div>
+          <div class="dedit">
+            <button type="button" class="dh" title="끌어서 옮기기 (← → 키로도 옮김)" aria-label="${esc(x[1])} 옮기기">${ic('move', 'sm')}</button>
+            <span class="dname">${esc(x[1])}</span>
+            <span class="dsz"><button type="button" onclick="dashSize('${x[0]}',-1)" ${span <= DASH_SIZES[0] ? 'disabled' : ''} aria-label="좁게">−</button><b>${DASH_LABEL[span] || ''}</b><button type="button" onclick="dashSize('${x[0]}',1)" ${span >= 12 ? 'disabled' : ''} aria-label="넓게">+</button></span>
+            <button type="button" class="dx" onclick="dashHide('${x[0]}')" title="숨기기" aria-label="${esc(x[1])} 숨기기">${ic('x', 'sm')}</button>
+          </div>` : ''}</div>`;
+      }).join('');
 
       return `
         <div class="head">
-          <div><h1>대시보드</h1></div>
+          <div><h1>대시보드</h1>${ed ? `<p>${isPhone() ? '칸을 끌어서 옮기고, × 로 숨기세요. (너비는 PC에서 바꿀 수 있습니다)' : '칸을 끌어서 옮기고, − + 로 너비를 바꾸고, × 로 숨기세요.'}</p>` : ''}</div>
           <div class="head-actions">
-            ${D.me.email ? `<button class="btn" onclick="openDashEdit()" title="보일 칸과 순서를 내 마음대로">${ic('pencil', 'sm')}대시보드 설정</button>` : ''}
-            ${W && (D.me.isLeader || D.me.isAdmin) && s.total - s.done ? `<button class="btn" onclick="remind()">${ic('bell', 'sm')}미작성자 알림</button>` : ''}
+            ${ed ? `<button class="btn ghost" onclick="dashReset()">처음 상태로</button><button class="btn" onclick="dashCancel()">취소</button><button class="btn primary" onclick="dashSave()">${ic('check', 'sm')}저장</button>`
+              : `${D.me.email ? `<button class="btn" onclick="dashStartEdit()" title="칸 위치·너비·보이기를 화면에서 바로">${ic('pencil', 'sm')}대시보드 설정</button>` : ''}
+            ${W && (D.me.isLeader || D.me.isAdmin) && s.total - s.done ? `<button class="btn" onclick="remind()">${ic('bell', 'sm')}미작성자 알림</button>` : ''}`}
           </div>
         </div>
-        ${kpiHtml.length ? `<section class="kpis" aria-label="이번 주 요약">${kpiHtml.join('')}</section>` : ''}
-        ${rowsHtml || (panels.length ? '<div class="notice">숨긴 칸만 있습니다. [대시보드 설정]에서 보일 칸을 고르세요.</div>' : '<div class="notice">대시보드에 표시할 메뉴 권한이 없습니다. 관리자에게 문의하세요.</div>')}`;
+        ${ed && hidden.length ? `<div class="dtray"><b>숨긴 칸</b>${hidden.map(x => `<button type="button" class="btn small" onclick="dashShow('${x[0]}')">${ic('plus', 'sm')}${esc(x[1])}</button>`).join('')}</div>` : ''}
+        ${cells ? `<div class="dgrid ${ed ? 'editing' : ''}" id="dgrid">${cells}</div>`
+          : (all.length ? '<div class="notice">숨긴 칸만 있습니다. [대시보드 설정]에서 보일 칸을 고르세요.</div>' : '<div class="notice">대시보드에 표시할 메뉴 권한이 없습니다. 관리자에게 문의하세요.</div>')}`;
     },
 
     weekly() {
@@ -5042,57 +5069,107 @@
       </section>`;
   }
 
-  /* ================= 대시보드 설정 (보일 칸·순서·한 줄/두 줄, 사람마다 저장) ================= */
-  let dashAll = [];  // 이번에 그린 대시보드 칸 목록 [{id, name, kpi}]
-  let dashDraft = null;
-  /** 저장한 순서대로 정렬하고 숨긴 칸은 뺀다 (처음 보는 칸은 원래 자리 순서로 뒤에) */
-  function dashArrange(list) {
-    const p = D.dash || {};
-    const order = p.order || [], hide = p.hide || [];
+  /* ================= 대시보드 설정: 화면에서 바로 (끌어서 위치, − + 너비, × 숨기기 · 사람마다 저장) ================= */
+  let dashAll = [];   // 이번에 그린 대시보드 칸 [{id, name, kpi}]
+  let dashEdit = null; // 편집 중인 설정 {order, hide, size}
+  const DASH_SIZES = [3, 4, 6, 8, 9, 12]; // 12칸 기준 너비
+  const DASH_LABEL = { 3: '1/4', 4: '1/3', 6: '1/2', 8: '2/3', 9: '3/4', 12: '전체' };
+  function dashPrefs() { return dashEdit || D.dash || {}; }
+  /** 기본 너비: 요약 숫자 1/3, 칸 1/2 (예전 "한 칸씩" 설정이면 전체) */
+  function dashSpan(id, P) {
+    const v = (P.size || {})[id];
+    if (DASH_SIZES.indexOf(v) >= 0) return v;
+    return id.indexOf('k-') === 0 ? 4 : P.cols === 1 ? 12 : 6;
+  }
+  /** 저장한 순서대로, 숨긴 칸은 빼고 (처음 보는 칸은 원래 자리 순서로 뒤에) */
+  function dashArrange(list, P) {
+    const order = P.order || [], hide = P.hide || [];
     const pos = id => { const i = order.indexOf(id); return i < 0 ? 1000 : i; };
     return list.map((x, i) => ({ x, i })).filter(o => hide.indexOf(o.x[0]) < 0)
       .sort((a, b) => pos(a.x[0]) - pos(b.x[0]) || a.i - b.i).map(o => o.x);
   }
-  function openDashEdit() {
-    const p = D.dash || {};
-    const order = p.order || [], hide = p.hide || [];
-    const pos = id => { const i = order.indexOf(id); return i < 0 ? 1000 : i; };
-    const sorted = list => list.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.id) - pos(b.x.id) || a.i - b.i).map(o => Object.assign({ on: hide.indexOf(o.x.id) < 0 }, o.x));
-    dashDraft = { kpis: sorted(dashAll.filter(x => x.kpi)), panels: sorted(dashAll.filter(x => !x.kpi)), cols: p.cols === 1 ? 1 : 2 };
-    drawDashEdit();
+  function dashStartEdit() {
+    const P = D.dash || {};
+    const ids = dashArrange(dashAll.map(x => [x.id]), P).map(x => x[0]);
+    const size = {};
+    dashAll.forEach(x => { size[x.id] = dashSpan(x.id, P); });
+    dashEdit = { order: ids.concat(dashAll.map(x => x.id).filter(id => ids.indexOf(id) < 0)), hide: (P.hide || []).slice(), size };
+    render();
   }
-  function drawDashEdit() {
-    const d = dashDraft;
-    const rows = (key) => d[key].map((x, i) => `<div class="de-row ${x.on ? '' : 'off'}">
-        <label class="de-chk"><input type="checkbox" class="check" ${x.on ? 'checked' : ''} onchange="dashDraft.${key}[${i}].on=this.checked;drawDashEdit()"><span>${esc(x.name)}</span></label>
-        <button type="button" class="icon-btn" onclick="dashMove('${key}',${i},-1)" ${i === 0 ? 'disabled' : ''} aria-label="위로">↑</button>
-        <button type="button" class="icon-btn" onclick="dashMove('${key}',${i},1)" ${i === d[key].length - 1 ? 'disabled' : ''} aria-label="아래로">↓</button></div>`).join('');
-    openModal(`<h3>대시보드 설정</h3>
-      <p class="sub">보일 칸을 고르고 ↑↓로 순서를 바꾸세요. 내 대시보드에만 적용되고, PC·휴대폰에 같이 저장됩니다.</p>
-      ${d.kpis.length ? `<h4 class="de-h">위쪽 요약 숫자</h4><div class="de-list">${rows('kpis')}</div>` : ''}
-      ${d.panels.length ? `<h4 class="de-h">아래 칸</h4><div class="de-list">${rows('panels')}</div>` : ''}
-      <h4 class="de-h">칸 배치 <small>(PC 화면)</small></h4>
-      <div class="seg de-cols"><button type="button" class="${d.cols === 2 ? 'on' : ''}" onclick="dashDraft.cols=2;drawDashEdit()">두 칸씩</button><button type="button" class="${d.cols === 1 ? 'on' : ''}" onclick="dashDraft.cols=1;drawDashEdit()">한 칸씩 넓게</button></div>
-      <div class="modal-actions"><button type="button" class="btn ghost mi-del" onclick="saveDash(true)">처음 상태로</button>
-        <button type="button" class="btn" onclick="closeModal()">취소</button><button type="button" class="btn primary" onclick="saveDash(false)">저장</button></div>`);
+  function dashCancel() { dashEdit = null; render(); }
+  function dashSize(id, dir) {
+    const cur = dashSpan(id, dashEdit), i = DASH_SIZES.indexOf(cur);
+    dashEdit.size[id] = DASH_SIZES[Math.max(0, Math.min(DASH_SIZES.length - 1, i + dir))];
+    render();
   }
-  function dashMove(key, i, dir) {
-    const a = dashDraft[key], j = i + dir;
-    if (!a[j]) return;
-    const t = a[i]; a[i] = a[j]; a[j] = t;
-    drawDashEdit();
+  function dashHide(id) { if (dashEdit.hide.indexOf(id) < 0) dashEdit.hide.push(id); render(); }
+  function dashShow(id) {
+    dashEdit.hide = dashEdit.hide.filter(x => x !== id);
+    dashEdit.order = dashEdit.order.filter(x => x !== id).concat(id); // 다시 보이면 맨 뒤에
+    render();
   }
-  function saveDash(reset) {
+  function dashReset() {
     const before = D.dash;
-    const all = dashDraft.kpis.concat(dashDraft.panels);
-    // 권한이 없어 지금 안 보이는 칸의 설정은 그대로 둔다
-    const keep = (before && before.order || []).filter(id => !all.some(x => x.id === id));
-    const prefs = reset ? null : { order: all.map(x => x.id).concat(keep), hide: all.filter(x => !x.on).map(x => x.id).concat((before && before.hide || []).filter(id => keep.indexOf(id) >= 0)), cols: dashDraft.cols };
-    D.dash = prefs;
-    closeModal(); render();
-    call('apiSaveDash', prefs).then(v => { D.dash = v; toast(reset ? '대시보드를 처음 상태로 되돌렸습니다.' : '대시보드를 저장했습니다.'); })
-      .catch(e => { D.dash = before; render(); fail(e); });
+    dashEdit = null; D.dash = null; render();
+    call('apiSaveDash', null).then(() => toast('대시보드를 처음 상태로 되돌렸습니다.')).catch(e => { D.dash = before; render(); fail(e); });
   }
+  function dashSave() {
+    const before = D.dash;
+    const known = dashAll.map(x => x.id);
+    // 권한이 없어 지금 안 보이는 칸의 설정은 그대로 둔다
+    const keepOrder = (before && before.order || []).filter(id => known.indexOf(id) < 0);
+    const keepHide = (before && before.hide || []).filter(id => known.indexOf(id) < 0);
+    const size = Object.assign({}, before && before.size, dashEdit.size);
+    const prefs = { order: dashEdit.order.concat(keepOrder), hide: dashEdit.hide.concat(keepHide), size };
+    D.dash = prefs; dashEdit = null; render();
+    call('apiSaveDash', prefs).then(v => { D.dash = v; toast('대시보드를 저장했습니다.'); }).catch(e => { D.dash = before; render(); fail(e); });
+  }
+  /** 화면에 보이는 순서 → 설정 순서 (숨긴 칸은 뒤에 그대로) */
+  function dashSyncOrder() {
+    const g = $('#dgrid'); if (!g || !dashEdit) return;
+    const vis = [...g.querySelectorAll(':scope > .dcell')].map(c => c.dataset.id);
+    dashEdit.order = vis.concat(dashEdit.order.filter(id => vis.indexOf(id) < 0));
+  }
+  // 끌어서 옮기기: 마우스·손가락 모두 (pointer 이벤트)
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('#dgrid .dh');
+    if (!h || !dashEdit) return;
+    e.preventDefault();
+    const cell = h.closest('.dcell'), grid = cell.parentNode;
+    cell.classList.add('dragging');
+    // 칸을 옮기면 DOM 이 바뀌어 포인터 잡기가 풀리므로 문서 전체에서 듣는다
+    try { h.releasePointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+    let scrollT = null;
+    const move = ev => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const over = el && el.closest && el.closest('.dcell');
+      if (over && over !== cell && over.parentNode === grid) {
+        const r = over.getBoundingClientRect();
+        const after = r.width > grid.clientWidth * 0.9 ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2;
+        if (after) { if (over.nextSibling !== cell) grid.insertBefore(cell, over.nextSibling); } else if (over.previousSibling !== cell) grid.insertBefore(cell, over);
+      }
+      clearInterval(scrollT); scrollT = null;
+      const edge = 70, dy = ev.clientY < edge ? -12 : ev.clientY > window.innerHeight - edge ? 12 : 0;
+      if (dy) scrollT = setInterval(() => window.scrollBy(0, dy), 16); // 화면 끝으로 끌면 저절로 넘어간다
+    };
+    const up = () => {
+      clearInterval(scrollT);
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      cell.classList.remove('dragging');
+      dashSyncOrder();
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
+  // 키보드로도 옮기기 (← ↑ 앞으로, → ↓ 뒤로)
+  document.addEventListener('keydown', e => {
+    const h = e.target.closest && e.target.closest('#dgrid .dh');
+    if (!h || !dashEdit) return;
+    const cell = h.closest('.dcell'), grid = cell.parentNode;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { if (cell.previousElementSibling) grid.insertBefore(cell, cell.previousElementSibling); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { if (cell.nextElementSibling) grid.insertBefore(cell.nextElementSibling, cell); }
+    else return;
+    e.preventDefault(); h.focus(); dashSyncOrder();
+  });
 
   /* ================= 대시보드: 내 할 일 (회의록) ================= */
   /** 가장 최근 회의록에서 담당이 나인 항목 중 완료가 아닌 것 (새 회의록은 지난 회의록의 남은 항목을 이어받는다) */
