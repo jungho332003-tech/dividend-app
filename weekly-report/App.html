@@ -4902,10 +4902,10 @@
           ${sub ? `<span class="wk-row-sub">${sub}</span>` : ''}${prev ? `<span class="wk-row-prev">${prev}</span>` : ''}</span>
         ${ic('chev', 'sm')}</button>`;
     const rows = [
-      row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>',
-        pre ? cnt(pre.thisWeek, pre.nextWeek) : '이번 주 차주 업무를 불러와 미리 써 둘 수 있습니다', pre ? first(pre.thisWeek) : ''),
       row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>',
         cnt(m.thisWeek, m.nextWeek) + ` · 마감 ${esc(D.week.deadlineText || '')}`.replace(/ · 마감 $/, ''), first(m.thisWeek)),
+      row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>',
+        pre ? cnt(pre.thisWeek, pre.nextWeek) : '이번 주 차주 업무를 불러와 미리 써 둘 수 있습니다', pre ? first(pre.thisWeek) : ''),
     ];
     const past = (D.pastWeeks || []).map((w, i) => {
       const r = pastData[w.key], me = r && r.members.find(x => x.name === D.me.name);

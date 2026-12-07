@@ -318,13 +318,13 @@ const { chromium } = require('playwright');
   // 17) 내 주간업무: 목록 화면 → 주차를 누르면 입력(보기) 화면
   await page.evaluate(() => { go('weekly'); setTab('weekly', 'my'); });
   await idle();
-  ok(await page.evaluate(() => { const l = [...document.querySelectorAll('.wk-rows .wk-row')]; return l.length === 2 + (D.pastWeeks || []).length && /다음 주/.test(l[0].textContent) && /이번 주/.test(l[1].textContent) && !document.querySelector('#main textarea') && ![...document.querySelectorAll('.subtabs button')].some(b => /미리 쓰기/.test(b.textContent)); }), '내 주간업무: 목록 화면 (입력칸 없음, 미리 쓰기 탭은 목록으로)');
-  await page.click('.wk-rows .wk-row >> nth=1');
+  ok(await page.evaluate(() => { const l = [...document.querySelectorAll('.wk-rows .wk-row')]; return l.length === 2 + (D.pastWeeks || []).length && /이번 주/.test(l[0].textContent) && /다음 주/.test(l[1].textContent) && !document.querySelector('#main textarea') && ![...document.querySelectorAll('.subtabs button')].some(b => /미리 쓰기/.test(b.textContent)); }), '내 주간업무: 목록 화면 (입력칸 없음, 미리 쓰기 탭은 목록으로)');
+  await page.click('.wk-rows .wk-row >> nth=0');
   await idle();
   ok(await page.evaluate(() => weeklyTab === 'mine' && !!document.querySelector('#saveMine') && !!document.querySelector('.wk-back')), '목록에서 이번 주 → 입력 화면');
   await page.click('.wk-back button');
   await idle();
-  await page.click('.wk-rows .wk-row >> nth=0');
+  await page.click('.wk-rows .wk-row >> nth=1');
   await idle();
   ok(await page.evaluate(() => weeklyTab === 'pre' && !!document.querySelector('#savePre')), '목록에서 다음 주 미리 쓰기');
   await page.evaluate(() => history.back()); await page.waitForTimeout(250);
