@@ -649,11 +649,15 @@
   .pnav > span { white-space: nowrap; }
   /* 대상자 창 머리(이름·단추): 창을 스크롤해도 위에 붙어 있다. 창 안쪽 여백만큼 바깥으로 넓혀 뒤 내용이 비치지 않게 */
   .phead { position: sticky; top: -20px; z-index: 5; margin: -20px -20px 12px; padding: 20px 20px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .phead p.sub { margin: 0 0 8px; }
+  .phead p.sub { margin: 0; }
+  /* 이름 옆에 단추 줄 (좁으면 아래로 내려간다) */
+  .phead-top { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+  .phead-title { flex: 1 1 220px; min-width: 0; }
+  .phead .modal-actions { flex-wrap: wrap; align-items: center; }
   .phead .msg { margin: 8px 0 0; }
   @media (max-width: 760px) {
     .phead { top: -18px; margin: -18px -16px 12px; padding: 18px 16px 10px; }
-    .phead .modal-actions { flex-wrap: wrap; } .phead .pnav { order: -1; width: 100%; justify-content: space-between; }
+    .phead .modal-actions { width: 100%; } .phead .pnav { order: -1; width: 100%; justify-content: space-between; }
   }
   details.hist, details.readers { margin-top: 14px; }
   details.hist > summary, details.readers > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; font-weight: 600; }
@@ -1606,14 +1610,16 @@
     $('#modal').classList.add('wide');
     openModal(`
       <div class="phead">
+        <div class="phead-top"><div class="phead-title">
         <h3>${esc(p.name)} <span style="font-weight:400;color:var(--muted);font-size:14px">${esc(p.empNo)}${p.rank ? ` · ${esc(p.rank)}` : ''}</span> ${empChip(p)} ${statusChip(p)}</h3>
         <p class="sub">최종 수정 ${esc(p.updated || '-')}${p.editor ? ` (${esc(p.editor)})` : ''}</p>
+        </div>
         <div class="modal-actions">
           ${isLead() && !ro() ? '<button type="button" class="btn danger" onclick="deletePerson()">대상자 삭제</button>' : ''}
           ${nav.total ? `<span class="pnav"><button type="button" class="btn small" onclick="goPerson(-1)" ${nav.i > 0 ? '' : 'disabled'} aria-label="이전 대상자">◀</button><span>${nav.i + 1} / ${nav.total}</span><button type="button" class="btn small" onclick="goPerson(1)" ${nav.i < nav.total - 1 ? '' : 'disabled'} title="${editable ? '바뀐 내용을 저장하고 다음 사람을 엽니다' : '다음 사람'}">${editable ? '저장하고 다음 ▶' : '다음 ▶'}</button></span>` : ''}
-          <button type="button" class="btn" style="margin-left:auto" onclick="closeModal()">닫기</button>
           ${editable || draftOwner ? '<button type="submit" form="personForm" class="btn primary" id="pOk">저장</button>' : ''}
-        </div>
+          <button type="button" class="btn" onclick="closeModal()">닫기</button>
+        </div></div>
         <div class="msg err" id="pErr" hidden></div>
       </div>
       <form class="form" id="personForm" novalidate>
