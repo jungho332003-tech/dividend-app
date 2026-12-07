@@ -23,9 +23,29 @@ function onEdit(e) {
     const m = /^(.+)_(\d{4})$/.exec(name);
     const part = m && { [SHEET.PEOPLE]: 'people', [SHEET.LOGS]: 'logs', [SHEET.EVENTS]: 'events' }[m[1]];
     if (part) return dropCache_(`${part}:${m[2]}`); // 버전도 바뀌어 열려 있는 화면도 자동 새로고침 때 받아 간다
-    if (m && m[1] === SHEET.HISTORY) return;          // 변경이력은 화면 캐시와 상관없다
-    clearAllData_();                                  // 담당자·설정·공지·기준·첨부 등 (드물다)
+    if (m) return;                                    // 변경이력 등: 화면 캐시와 상관없다
+    // 그 시트의 캐시만 지운다 (대상자 1만 명 넘는 목록까지 다시 읽지 않게)
+    const p = { [NOTICE.SHEET]: 'notices', [NOTICE.COMMENTS]: 'notices', [NOTICE.READS]: 'notices', [RULES.SHEET]: 'rules', [RULES.HISTORY]: 'rules', [FILES.SHEET]: 'files' }[name];
+    if (p) return dropParts_([p]);
+    // 설정·담당자·메뉴 권한: 설정 캐시만 지우고, 열려 있는 화면은 바뀐 열람 범위로 다시 받게 버전만 바꾼다
+    if ([SHEET.CONFIG, SHEET.MEMBERS, MENU_SHEET].indexOf(name) >= 0) dropSettings_();
   } catch (err) { /* 편집은 막지 않는다 */ }
+}
+
+/** 몇 부분의 캐시를 모든 연도에서 지우고 버전을 바꾼다 */
+function dropParts_(parts) {
+  const keys = [], vers = {};
+  yearsWith_(findYears_(), baseYear_()).forEach(y => parts.forEach(p => { keys.push(`${p}:${y}`); vers[`v:${p}:${y}`] = Utilities.getUuid(); }));
+  try { cache_().removeAll(keys); cache_().putAll(vers, 21600); } catch (e) { /* 캐시 없음 */ }
+}
+
+/** 설정·담당자·메뉴 권한 캐시만 지운다. 대상자 등 목록은 그대로 두고 버전만 바꿔 화면이 다시 받게 한다 */
+function dropSettings_() {
+  const years = yearsWith_(findYears_(), baseYear_());
+  try { cache_().removeAll([CK.ctx, 'menus', 'access']); } catch (e) { /* 캐시 없음 */ }
+  const vers = {};
+  years.forEach(y => POLL_PARTS_.forEach(p => { vers[`v:${p}:${y}`] = Utilities.getUuid(); }));
+  try { cache_().putAll(vers, 21600); } catch (e) { /* 캐시 없음 */ }
 }
 
 function refreshWebAppData() {
@@ -98,6 +118,13 @@ function initialize() {
   setupRuleSheets_(ss);
   setupFileSheet_(ss);
   setupMenuSheet_(ss);
+  // 예전에 만든 기록 시트(26열)도 쓰는 열만 남긴다: 스프레드시트 한 파일은 1,000만 칸까지라 해마다 쌓이는 시트를 가볍게
+  findYears_().forEach(y => {
+    trimCols_(yearSheet_(ss, SHEET.HISTORY, y), 7);
+    trimCols_(yearSheet_(ss, SHEET.LOGS, y), 7);
+    trimCols_(yearSheet_(ss, SHEET.EVENTS, y), ECOL.DELETED);
+  });
+  trimCols_(ss.getSheetByName(NOTICE.READS), 4);
   clearCaches_();
   // 따로 만든 프로젝트에서 새로 만든 시트면 비어 있는 첫 시트(시트1)를 지운다
   if (created) { const blank = ss.getSheets().find(x => x.getLastRow() === 0 && x.getName() !== SHEET.CONFIG); if (blank && ss.getSheets().length > 1) ss.deleteSheet(blank); }

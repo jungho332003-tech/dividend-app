@@ -125,6 +125,18 @@ function ensureSize_(sh, rows, cols) {
   if (cols) { const max = sh.getMaxColumns(); if (cols > max) sh.insertColumnsAfter(max, cols - max); }
 }
 
+/**
+ * 쓰지 않는 열 지우기: 새 시트는 26열이라 몇 열만 쓰는 기록 시트도 행마다 26칸을 차지한다.
+ * 스프레드시트 한 파일은 1,000만 칸까지이므로 변경이력처럼 계속 늘어나는 시트는 쓰는 열만 남긴다 (내용이 있는 열은 남긴다).
+ */
+function trimCols_(sh, width) {
+  if (!sh) return;
+  const max = sh.getMaxColumns();
+  if (max <= width) return;
+  const keep = Math.max(width, sh.getLastColumn());
+  if (max > keep) sh.deleteColumns(keep + 1, max - keep);
+}
+
 /** 시트 끝에 행 붙이기: 몇 줄이면 appendRow(시트가 알아서 늘어나고 크기 조회도 없음), 많으면 크기를 맞춘 뒤 한 번에 쓴다 */
 function appendRows_(sh, rows) {
   if (rows.length <= 3) return rows.forEach(r => sh.appendRow(r));

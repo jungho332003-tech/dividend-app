@@ -223,7 +223,7 @@ function patchCache_(key, fn) {
 
 /**
  * 큰 목록(대상자·응대기록)은 다시 쓰지 않고 변경분만 적는다. 문서 잠금 안에서 부른다.
- *  add(d): 변경분 객체를 고친다 (목록 캐시가 없으면 부르지 않는다)
+ *  add(d): 변경분 객체를 고친다 (목록 캐시가 없으면 부르지 않는다). null이면 목록을 버린다 (일괄 변경 등: 나중에 시트에서 새로 읽는다)
  *  ids: 자동 새로고침이 전체 목록 대신 받을 것 (변경 사슬): 대상자는 바뀐 id, 응대기록은 새 기록
  *  extra: 같이 쓸 다른 캐시 { 키: 값 }
  * 캐시는 한 번 읽고(머리·변경분·버전·사슬, 잠금 안에서 이미 읽었으면 다시 읽지 않음) 한 번에 쓴다.
@@ -251,7 +251,7 @@ function commitDelta_(key, add, ids, extra) {
   if (m) {
     let d = {};
     if (m[2]) { try { d = JSON.parse(RAW_[dk]); } catch (e) { d = null; } }
-    if (m[2] && (!d || d.id !== m[2])) drop = true; // 변경분이 사라졌으면 목록을 버린다
+    if (!add || (m[2] && (!d || d.id !== m[2]))) drop = true; // 목록을 버린다 (변경분이 사라졌거나 일괄 변경)
     else {
       add(d);
       d.id = Utilities.getUuid();
@@ -305,10 +305,18 @@ function clearCaches_() {
 
 const READERS = { people: readPeople_, logs: readLogs_, notices: readNotices_, rules: readRules_, files: readFiles_, events: readEvents_ };
 
-/** 저장 후 바뀐 부분만 새로 읽어 캐시에 넣고 화면에 돌려준다 */
-function refreshPart_(part) {
+/**
+ * 목록이 크게 바뀐 저장(일괄 지정·삭제·업로드 등)에서 잠금 안에서 부른다: 시트 쓰기를 내보내고 버전을 바꾸고 목록 캐시를 버린다.
+ * ids(바뀐 대상자, 2천 명까지)를 주면 변경 사슬에 남겨 다른 사람 화면은 그 사람들만 받는다. 목록은 잠금을 푼 뒤 refreshPart_(part, true)로 다시 만든다.
+ */
+function markChanged_(part, ids) {
+  commitDelta_(CK[part], null, ids && ids.length && ids.length <= 2000 ? ids : null);
+}
+
+/** 저장 후 바뀐 부분만 새로 읽어 캐시에 넣고 화면에 돌려준다 (bumped: markChanged_로 버전을 이미 바꿈) */
+function refreshPart_(part, bumped) {
   const key = CK[part];
-  bumpVer_(key);
+  if (!bumped) bumpVer_(key);
   const v0 = verOf_(key);
   const value = READERS[part](book_());
   putCache_(key, value);

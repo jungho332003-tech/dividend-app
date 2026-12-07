@@ -542,11 +542,16 @@ function withDefaults(api) {
     as('u1@x.com');
     const r2 = api.apiPoll(r.stamp);
     assert.deepStrictEqual(r2.peopleSet.up.map(p => p.id).sort().join(), '30005,30010');
-    // 사슬을 거치지 않은 변경(업로드)이 끼면 전체 목록
+    // 업로드·일괄 지정도 바뀐 사람만
     as('u7@x.com'); api.apiImportPeople([{ empNo: '30011', name: '직원11', note1: '업로드로 고침' }]);
     as('u1@x.com');
-    const r3 = api.apiPoll(r2.stamp);
-    assert(r3.people && !r3.peopleSet, '업로드 뒤에는 전체');
+    const r2b = api.apiPoll(r2.stamp);
+    assert(r2b.peopleSet && r2b.peopleSet.up.map(p => p.id).join() === '30011', '업로드한 사람만');
+    // 삭제(아래 행 번호가 밀림)는 전체 목록
+    as('u7@x.com'); api.apiDeletePerson(String(30000 + N - 2));
+    as('u1@x.com');
+    const r3 = api.apiPoll(r2b.stamp);
+    assert(r3.people && !r3.peopleSet, '삭제 뒤에는 전체');
     r = api.apiPoll(r3.stamp);
     assert(r.people === undefined && r.peopleSet === undefined);
     as('u2@x.com'); api.apiAddLog('30002', '전화', '통화함');
@@ -807,11 +812,30 @@ function withDefaults(api) {
     assert(r.people, '자동 새로고침이 대상자를 다시 받음');
     assert.strictEqual(note(), '직접 고침');
   });
-  ok('담당자 시트를 직접 고치면 전체 캐시를 지운다', () => {
+  ok('담당자 시트를 직접 고치면 설정 캐시만 지우고 대상자 목록 캐시는 남긴다', () => {
     mem.getRange(3, 2, 1, 1).setValues([['김도현2']]);
-    assert(api.apiBootstrap().staff.some(s => s.name === '김도현'));
+    const b0 = api.apiBootstrap();
+    assert(b0.staff.some(s => s.name === '김도현'));
     edit(mem);
-    assert(api.apiBootstrap().staff.some(s => s.name === '김도현2'));
+    assert(cacheStore['people:' + Y], '대상자 목록 캐시는 그대로');
+    const b1 = api.apiBootstrap();
+    assert(b1.staff.some(s => s.name === '김도현2'));
+    assert(b1.stamp.people !== b0.stamp.people, '열린 화면은 다시 받도록 버전은 바뀜');
+  });
+  ok('기록 시트는 쓰는 열만 남긴다 (한 파일 1,000만 칸 한도)', () => {
+    const lg = ss.getSheetByName('응대기록_' + Y), ev = ss.getSheetByName('일정_' + Y);
+    assert.strictEqual(lg.getMaxColumns(), 7); assert.strictEqual(ev.getMaxColumns(), 8);
+    state.user = 'lead@x.com';
+    api.apiSavePerson('1', { note1: '이력 만들기' }, { __name: '가', note1: note() });
+    assert.strictEqual(ss.getSheetByName('변경이력_' + Y).getMaxColumns(), 7);
+  });
+  ok('변경 이력: 이력 시트에서 그 사람 행만 찾아 읽는다', () => {
+    state.user = 'lead@x.com';
+    api.apiImportPeople([{ empNo: '2', name: '나' }]);
+    api.apiSavePerson('2', { note1: '나의 이력' }, { __name: '나', note1: '' });
+    const h = api.apiPersonHistory('1');
+    assert(h.length && h.every(x => x.to !== '나의 이력'), '다른 사람 이력은 빠짐');
+    assert(api.apiPersonHistory('2').some(x => x.to === '나의 이력'));
   });
   ok('변경이력 시트 편집은 캐시를 건드리지 않는다', () => {
     const n = Object.keys(cacheStore).length;
@@ -819,9 +843,11 @@ function withDefaults(api) {
     assert.strictEqual(Object.keys(cacheStore).length, n);
   });
   ok('메뉴 「웹앱 자료 새로 읽기」: 행을 지운 뒤에도 새로 읽는다', () => {
-    sh.deleteRows ? sh.deleteRows(2, 1) : sh.getRange(2, 1, 1, 40).clearContent();
+    const before = api.apiBootstrap().people.r.length;
+    sh.deleteRows(2, 1);
+    assert.strictEqual(api.apiBootstrap().people.r.length, before, '행 삭제는 onEdit가 모른다');
     api.refreshWebAppData();
-    assert.strictEqual(api.apiBootstrap().people.r.length, 0);
+    assert.strictEqual(api.apiBootstrap().people.r.length, before - 1);
   });
 }
 

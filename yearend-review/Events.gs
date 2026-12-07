@@ -19,6 +19,7 @@ function setupEventSheet_(ss, year) {
   sh.getRange('E2:E').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(EVENT_KINDS).build());
   [50, 100, 100, 260, 70, 320, 80, 60].forEach((w, i) => sh.setColumnWidth(i + 1, w));
   sh.setFrozenRows(1);
+  trimCols_(sh, ECOL.DELETED);
 }
 
 function readEvents_(ss) {

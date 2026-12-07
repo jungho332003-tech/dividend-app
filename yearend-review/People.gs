@@ -44,6 +44,7 @@ function setupPeopleSheets_(ss, year) {
     lg.getRange('F2:F').setWrap(true);
     [130, 90, 80, 80, 80, 480].forEach((w, i) => lg.setColumnWidth(i + 1, w));
     lg.setFrozenRows(1);
+    trimCols_(lg, 7); // 7번째 열은 「수정」 표시
   }
 }
 
@@ -146,8 +147,9 @@ function changeLog_(ref, fn) {
     const row = sh ? findLogRow_(sh, ref) : -1;
     if (row < 0) throw new Error('응대기록을 찾을 수 없습니다. 새로고침해 주세요.');
     fn(sh, row, me);
+    markChanged_('logs', null);
   });
-  return refreshPart_('logs');
+  return refreshPart_('logs', true);
 }
 
 function apiEditLog(ref, kind, body) {
@@ -249,6 +251,7 @@ function historySheet_(ss) {
     sh.getRange('B2:B').setNumberFormat('@');
     [130, 90, 80, 160, 220, 220, 80].forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.setFrozenRows(1);
+    trimCols_(sh, header.length); // 계속 늘어나는 시트라 쓰는 7열만 남긴다
     try { sh.protect().setDescription(`${sh.getName()} 보호`).setWarningOnly(true); } catch (e) { /* 보호는 권한 적용 때 다시 건다 */ }
   }
   return sh;
@@ -282,11 +285,19 @@ function apiPersonHistory(id) {
   id = String(id);
   const p = cached_(CK.people, () => readPeople_(ctx.ss)).find(x => x.id === id);
   if (!p || !canSee_(me, p)) throw new Error('열람 범위 밖의 대상자입니다.');
-  const key = p.empNo || p.id;
-  return dataRows_(yearSheet_(ctx.ss, SHEET.HISTORY), 7)
-    .filter(r => cellText_(r[1]) === key)
-    .map(r => ({ date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]), field: String(r[3]), from: String(r[4]), to: String(r[5]), who: String(r[6]) }))
-    .reverse().slice(0, 100);
+  const key = String(p.empNo || p.id);
+  const sh = yearSheet_(ctx.ss, SHEET.HISTORY);
+  if (!sh || sh.getLastRow() < 2) return [];
+  // 이력 시트는 해마다 수만 행이 되므로 전부 읽지 않는다: 사원번호 칸(B열)에서 그 사람 행만 찾아(최근 100건) 이어진 행끼리 읽는다
+  const rows = sh.getRange(2, 2, sh.getLastRow() - 1, 1).createTextFinder(key).matchEntireCell(true).findAll().map(c => c.getRow()).slice(-100);
+  const out = [];
+  for (let i = 0; i < rows.length;) {
+    let j = i;
+    while (j + 1 < rows.length && rows[j + 1] === rows[j] + 1) j++;
+    sh.getRange(rows[i], 1, j - i + 1, 7).getValues().forEach(r => { if (cellText_(r[1]) === key) out.push(r); });
+    i = j + 1;
+  }
+  return out.map(r => ({ date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]), field: String(r[3]), from: String(r[4]), to: String(r[5]), who: String(r[6]) })).reverse();
 }
 
 /* ---------- 수정 중 잠금 ----------
@@ -448,10 +459,11 @@ function apiDeletePerson(id) {
     writeHistory_(ctx.ss, [[new Date(), String(id), map.name ? cellText_(v[map.name - 1]) : '', '대상자 삭제', '', '삭제', me.name || me.email]]);
     keepOneRow_(sh, 1);
     sh.deleteRow(row);
+    markChanged_('people', null);
   } finally {
     lock.releaseLock();
   }
-  return refreshPart_('people');
+  return refreshPart_('people', true);
 }
 
 /**
@@ -502,10 +514,11 @@ function apiDeletePeople(ids) {
       k -= n;
     }
     count = rows.length;
+    markChanged_('people', null); // 아래쪽 행 번호가 밀리므로 화면은 전체를 다시 받는다
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { deleted: count });
+  return Object.assign(refreshPart_('people', true), { deleted: count });
 }
 
 /**
@@ -532,11 +545,13 @@ function apiImportPeople(rows) {
     const byEmp = {};
     data.forEach((r, i) => { const e = map.empNo ? cellText_(r[map.empNo - 1]) : ''; if (e) byEmp[e] = i; });
     const now = new Date();
-    const hist = [];
+    const hist = [], ids = [];
+    let noId = false;
 
     (rows || []).forEach(src => {
       if (!String(src.name || '').trim()) return;
       const emp = String(src.empNo || '').trim();
+      if (emp) ids.push(emp); else noId = true;
       let r;
       const isNew = !(emp && byEmp[emp] !== undefined);
       if (!isNew) { r = data[byEmp[emp]]; updated++; }
@@ -554,11 +569,11 @@ function apiImportPeople(rows) {
     });
     if (data.length) { ensureSize_(sh, data.length + 1, width); sh.getRange(2, 1, data.length, width).setValues(data); }
     writeHistory_(ctx.ss, hist);
-    SpreadsheetApp.flush();
+    markChanged_('people', noId ? null : ids);
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { added: added, updated: updated });
+  return Object.assign(refreshPart_('people', true), { added: added, updated: updated });
 }
 
 /**
@@ -597,11 +612,12 @@ function apiBulkUpdate(ids, patch) {
     const write = keys.concat(['updated', 'editor'].filter(k => map[k]));
     const cols = {};
     write.forEach(k => { cols[k] = rows.map(r => [r[map[k] - 1] == null ? '' : r[map[k] - 1]]); });
-    const now = new Date(), who = me.name || me.email, hist = [];
+    const now = new Date(), who = me.name || me.email, hist = [], changed = [];
     rows.forEach((r, i) => {
       const id = (map.empNo ? cellText_(r[map.empNo - 1]) : '') || 'r' + (i + 2);
       if (!want[id]) return;
       count++;
+      changed.push(id);
       const name = map.name ? cellText_(r[map.name - 1]) : '';
       keys.forEach(k => {
         const col = COLS.find(c => c.k === k), old = cols[k][i][0];
@@ -615,10 +631,11 @@ function apiBulkUpdate(ids, patch) {
     if (!count) throw new Error('대상자를 찾을 수 없습니다. 새로고침해 주세요.');
     write.forEach(k => sh.getRange(2, map[k], rows.length, 1).setValues(cols[k]));
     writeHistory_(ctx.ss, hist);
+    markChanged_('people', changed);
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { updatedCount: count });
+  return Object.assign(refreshPart_('people', true), { updatedCount: count });
 }
 
 /** 응대기록 추가: 누구든 응대한 사람이 남긴다 */

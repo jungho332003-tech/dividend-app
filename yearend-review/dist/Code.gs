@@ -134,6 +134,18 @@ function ensureSize_(sh, rows, cols) {
   if (cols) { const max = sh.getMaxColumns(); if (cols > max) sh.insertColumnsAfter(max, cols - max); }
 }
 
+/**
+ * 쓰지 않는 열 지우기: 새 시트는 26열이라 몇 열만 쓰는 기록 시트도 행마다 26칸을 차지한다.
+ * 스프레드시트 한 파일은 1,000만 칸까지이므로 변경이력처럼 계속 늘어나는 시트는 쓰는 열만 남긴다 (내용이 있는 열은 남긴다).
+ */
+function trimCols_(sh, width) {
+  if (!sh) return;
+  const max = sh.getMaxColumns();
+  if (max <= width) return;
+  const keep = Math.max(width, sh.getLastColumn());
+  if (max > keep) sh.deleteColumns(keep + 1, max - keep);
+}
+
 /** 시트 끝에 행 붙이기: 몇 줄이면 appendRow(시트가 알아서 늘어나고 크기 조회도 없음), 많으면 크기를 맞춘 뒤 한 번에 쓴다 */
 function appendRows_(sh, rows) {
   if (rows.length <= 3) return rows.forEach(r => sh.appendRow(r));
@@ -400,9 +412,29 @@ function onEdit(e) {
     const m = /^(.+)_(\d{4})$/.exec(name);
     const part = m && { [SHEET.PEOPLE]: 'people', [SHEET.LOGS]: 'logs', [SHEET.EVENTS]: 'events' }[m[1]];
     if (part) return dropCache_(`${part}:${m[2]}`); // 버전도 바뀌어 열려 있는 화면도 자동 새로고침 때 받아 간다
-    if (m && m[1] === SHEET.HISTORY) return;          // 변경이력은 화면 캐시와 상관없다
-    clearAllData_();                                  // 담당자·설정·공지·기준·첨부 등 (드물다)
+    if (m) return;                                    // 변경이력 등: 화면 캐시와 상관없다
+    // 그 시트의 캐시만 지운다 (대상자 1만 명 넘는 목록까지 다시 읽지 않게)
+    const p = { [NOTICE.SHEET]: 'notices', [NOTICE.COMMENTS]: 'notices', [NOTICE.READS]: 'notices', [RULES.SHEET]: 'rules', [RULES.HISTORY]: 'rules', [FILES.SHEET]: 'files' }[name];
+    if (p) return dropParts_([p]);
+    // 설정·담당자·메뉴 권한: 설정 캐시만 지우고, 열려 있는 화면은 바뀐 열람 범위로 다시 받게 버전만 바꾼다
+    if ([SHEET.CONFIG, SHEET.MEMBERS, MENU_SHEET].indexOf(name) >= 0) dropSettings_();
   } catch (err) { /* 편집은 막지 않는다 */ }
+}
+
+/** 몇 부분의 캐시를 모든 연도에서 지우고 버전을 바꾼다 */
+function dropParts_(parts) {
+  const keys = [], vers = {};
+  yearsWith_(findYears_(), baseYear_()).forEach(y => parts.forEach(p => { keys.push(`${p}:${y}`); vers[`v:${p}:${y}`] = Utilities.getUuid(); }));
+  try { cache_().removeAll(keys); cache_().putAll(vers, 21600); } catch (e) { /* 캐시 없음 */ }
+}
+
+/** 설정·담당자·메뉴 권한 캐시만 지운다. 대상자 등 목록은 그대로 두고 버전만 바꿔 화면이 다시 받게 한다 */
+function dropSettings_() {
+  const years = yearsWith_(findYears_(), baseYear_());
+  try { cache_().removeAll([CK.ctx, 'menus', 'access']); } catch (e) { /* 캐시 없음 */ }
+  const vers = {};
+  years.forEach(y => POLL_PARTS_.forEach(p => { vers[`v:${p}:${y}`] = Utilities.getUuid(); }));
+  try { cache_().putAll(vers, 21600); } catch (e) { /* 캐시 없음 */ }
 }
 
 function refreshWebAppData() {
@@ -475,6 +507,13 @@ function initialize() {
   setupRuleSheets_(ss);
   setupFileSheet_(ss);
   setupMenuSheet_(ss);
+  // 예전에 만든 기록 시트(26열)도 쓰는 열만 남긴다: 스프레드시트 한 파일은 1,000만 칸까지라 해마다 쌓이는 시트를 가볍게
+  findYears_().forEach(y => {
+    trimCols_(yearSheet_(ss, SHEET.HISTORY, y), 7);
+    trimCols_(yearSheet_(ss, SHEET.LOGS, y), 7);
+    trimCols_(yearSheet_(ss, SHEET.EVENTS, y), ECOL.DELETED);
+  });
+  trimCols_(ss.getSheetByName(NOTICE.READS), 4);
   clearCaches_();
   // 따로 만든 프로젝트에서 새로 만든 시트면 비어 있는 첫 시트(시트1)를 지운다
   if (created) { const blank = ss.getSheets().find(x => x.getLastRow() === 0 && x.getName() !== SHEET.CONFIG); if (blank && ss.getSheets().length > 1) ss.deleteSheet(blank); }
@@ -647,6 +686,7 @@ function setupPeopleSheets_(ss, year) {
     lg.getRange('F2:F').setWrap(true);
     [130, 90, 80, 80, 80, 480].forEach((w, i) => lg.setColumnWidth(i + 1, w));
     lg.setFrozenRows(1);
+    trimCols_(lg, 7); // 7번째 열은 「수정」 표시
   }
 }
 
@@ -749,8 +789,9 @@ function changeLog_(ref, fn) {
     const row = sh ? findLogRow_(sh, ref) : -1;
     if (row < 0) throw new Error('응대기록을 찾을 수 없습니다. 새로고침해 주세요.');
     fn(sh, row, me);
+    markChanged_('logs', null);
   });
-  return refreshPart_('logs');
+  return refreshPart_('logs', true);
 }
 
 function apiEditLog(ref, kind, body) {
@@ -852,6 +893,7 @@ function historySheet_(ss) {
     sh.getRange('B2:B').setNumberFormat('@');
     [130, 90, 80, 160, 220, 220, 80].forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.setFrozenRows(1);
+    trimCols_(sh, header.length); // 계속 늘어나는 시트라 쓰는 7열만 남긴다
     try { sh.protect().setDescription(`${sh.getName()} 보호`).setWarningOnly(true); } catch (e) { /* 보호는 권한 적용 때 다시 건다 */ }
   }
   return sh;
@@ -885,11 +927,19 @@ function apiPersonHistory(id) {
   id = String(id);
   const p = cached_(CK.people, () => readPeople_(ctx.ss)).find(x => x.id === id);
   if (!p || !canSee_(me, p)) throw new Error('열람 범위 밖의 대상자입니다.');
-  const key = p.empNo || p.id;
-  return dataRows_(yearSheet_(ctx.ss, SHEET.HISTORY), 7)
-    .filter(r => cellText_(r[1]) === key)
-    .map(r => ({ date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]), field: String(r[3]), from: String(r[4]), to: String(r[5]), who: String(r[6]) }))
-    .reverse().slice(0, 100);
+  const key = String(p.empNo || p.id);
+  const sh = yearSheet_(ctx.ss, SHEET.HISTORY);
+  if (!sh || sh.getLastRow() < 2) return [];
+  // 이력 시트는 해마다 수만 행이 되므로 전부 읽지 않는다: 사원번호 칸(B열)에서 그 사람 행만 찾아(최근 100건) 이어진 행끼리 읽는다
+  const rows = sh.getRange(2, 2, sh.getLastRow() - 1, 1).createTextFinder(key).matchEntireCell(true).findAll().map(c => c.getRow()).slice(-100);
+  const out = [];
+  for (let i = 0; i < rows.length;) {
+    let j = i;
+    while (j + 1 < rows.length && rows[j + 1] === rows[j] + 1) j++;
+    sh.getRange(rows[i], 1, j - i + 1, 7).getValues().forEach(r => { if (cellText_(r[1]) === key) out.push(r); });
+    i = j + 1;
+  }
+  return out.map(r => ({ date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]), field: String(r[3]), from: String(r[4]), to: String(r[5]), who: String(r[6]) })).reverse();
 }
 
 /* ---------- 수정 중 잠금 ----------
@@ -1051,10 +1101,11 @@ function apiDeletePerson(id) {
     writeHistory_(ctx.ss, [[new Date(), String(id), map.name ? cellText_(v[map.name - 1]) : '', '대상자 삭제', '', '삭제', me.name || me.email]]);
     keepOneRow_(sh, 1);
     sh.deleteRow(row);
+    markChanged_('people', null);
   } finally {
     lock.releaseLock();
   }
-  return refreshPart_('people');
+  return refreshPart_('people', true);
 }
 
 /**
@@ -1105,10 +1156,11 @@ function apiDeletePeople(ids) {
       k -= n;
     }
     count = rows.length;
+    markChanged_('people', null); // 아래쪽 행 번호가 밀리므로 화면은 전체를 다시 받는다
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { deleted: count });
+  return Object.assign(refreshPart_('people', true), { deleted: count });
 }
 
 /**
@@ -1135,11 +1187,13 @@ function apiImportPeople(rows) {
     const byEmp = {};
     data.forEach((r, i) => { const e = map.empNo ? cellText_(r[map.empNo - 1]) : ''; if (e) byEmp[e] = i; });
     const now = new Date();
-    const hist = [];
+    const hist = [], ids = [];
+    let noId = false;
 
     (rows || []).forEach(src => {
       if (!String(src.name || '').trim()) return;
       const emp = String(src.empNo || '').trim();
+      if (emp) ids.push(emp); else noId = true;
       let r;
       const isNew = !(emp && byEmp[emp] !== undefined);
       if (!isNew) { r = data[byEmp[emp]]; updated++; }
@@ -1157,11 +1211,11 @@ function apiImportPeople(rows) {
     });
     if (data.length) { ensureSize_(sh, data.length + 1, width); sh.getRange(2, 1, data.length, width).setValues(data); }
     writeHistory_(ctx.ss, hist);
-    SpreadsheetApp.flush();
+    markChanged_('people', noId ? null : ids);
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { added: added, updated: updated });
+  return Object.assign(refreshPart_('people', true), { added: added, updated: updated });
 }
 
 /**
@@ -1200,11 +1254,12 @@ function apiBulkUpdate(ids, patch) {
     const write = keys.concat(['updated', 'editor'].filter(k => map[k]));
     const cols = {};
     write.forEach(k => { cols[k] = rows.map(r => [r[map[k] - 1] == null ? '' : r[map[k] - 1]]); });
-    const now = new Date(), who = me.name || me.email, hist = [];
+    const now = new Date(), who = me.name || me.email, hist = [], changed = [];
     rows.forEach((r, i) => {
       const id = (map.empNo ? cellText_(r[map.empNo - 1]) : '') || 'r' + (i + 2);
       if (!want[id]) return;
       count++;
+      changed.push(id);
       const name = map.name ? cellText_(r[map.name - 1]) : '';
       keys.forEach(k => {
         const col = COLS.find(c => c.k === k), old = cols[k][i][0];
@@ -1218,10 +1273,11 @@ function apiBulkUpdate(ids, patch) {
     if (!count) throw new Error('대상자를 찾을 수 없습니다. 새로고침해 주세요.');
     write.forEach(k => sh.getRange(2, map[k], rows.length, 1).setValues(cols[k]));
     writeHistory_(ctx.ss, hist);
+    markChanged_('people', changed);
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people'), { updatedCount: count });
+  return Object.assign(refreshPart_('people', true), { updatedCount: count });
 }
 
 /** 응대기록 추가: 누구든 응대한 사람이 남긴다 */
@@ -1437,6 +1493,7 @@ function setupEventSheet_(ss, year) {
   sh.getRange('E2:E').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(EVENT_KINDS).build());
   [50, 100, 100, 260, 70, 320, 80, 60].forEach((w, i) => sh.setColumnWidth(i + 1, w));
   sh.setFrozenRows(1);
+  trimCols_(sh, ECOL.DELETED);
 }
 
 function readEvents_(ss) {
@@ -2150,9 +2207,8 @@ function adminData_(ctx, useCache) {
   const cfg = ctx.cfg;
   return {
     members: ctx.members.map(m => ({ order: m.order, name: m.name, email: m.email, role: m.role, admin: m.admin, scope: m.scope })),
-    // 열람 범위 화면용: 담당자 칸에 적힌 이름별 대상자 수와, 사람별 [1차, 2차] 담당 (이름만, 개인정보 없음)
+    // 열람 범위 화면용: 담당자 칸에 적힌 이름별 대상자 수 (이름만, 개인정보 없음)
     owners: ownerCounts_(ctx),
-    assign: readPeople_(ctx.ss).map(p => [p.owner, p.owner2]),
     menus: MENUS,
     roles: ROLES,
     menuAccess: getMenuAccess_(),
@@ -2170,9 +2226,10 @@ function adminData_(ctx, useCache) {
 
 function ownerCounts_(ctx) {
   const counts = {};
-  readPeople_(ctx.ss).forEach(p => { const k = p.owner || SCOPE_UNASSIGNED; counts[k] = (counts[k] || 0) + 1; });
+  cached_(CK.people, () => readPeople_(ctx.ss)).forEach(p => { const k = p.owner || SCOPE_UNASSIGNED; counts[k] = (counts[k] || 0) + 1; });
   return counts;
 }
+
 
 function freshStatus_(ctx) {
   const status = accessStatus_(ctx);
@@ -2698,7 +2755,7 @@ function patchCache_(key, fn) {
 
 /**
  * 큰 목록(대상자·응대기록)은 다시 쓰지 않고 변경분만 적는다. 문서 잠금 안에서 부른다.
- *  add(d): 변경분 객체를 고친다 (목록 캐시가 없으면 부르지 않는다)
+ *  add(d): 변경분 객체를 고친다 (목록 캐시가 없으면 부르지 않는다). null이면 목록을 버린다 (일괄 변경 등: 나중에 시트에서 새로 읽는다)
  *  ids: 자동 새로고침이 전체 목록 대신 받을 것 (변경 사슬): 대상자는 바뀐 id, 응대기록은 새 기록
  *  extra: 같이 쓸 다른 캐시 { 키: 값 }
  * 캐시는 한 번 읽고(머리·변경분·버전·사슬, 잠금 안에서 이미 읽었으면 다시 읽지 않음) 한 번에 쓴다.
@@ -2726,7 +2783,7 @@ function commitDelta_(key, add, ids, extra) {
   if (m) {
     let d = {};
     if (m[2]) { try { d = JSON.parse(RAW_[dk]); } catch (e) { d = null; } }
-    if (m[2] && (!d || d.id !== m[2])) drop = true; // 변경분이 사라졌으면 목록을 버린다
+    if (!add || (m[2] && (!d || d.id !== m[2]))) drop = true; // 목록을 버린다 (변경분이 사라졌거나 일괄 변경)
     else {
       add(d);
       d.id = Utilities.getUuid();
@@ -2780,10 +2837,18 @@ function clearCaches_() {
 
 const READERS = { people: readPeople_, logs: readLogs_, notices: readNotices_, rules: readRules_, files: readFiles_, events: readEvents_ };
 
-/** 저장 후 바뀐 부분만 새로 읽어 캐시에 넣고 화면에 돌려준다 */
-function refreshPart_(part) {
+/**
+ * 목록이 크게 바뀐 저장(일괄 지정·삭제·업로드 등)에서 잠금 안에서 부른다: 시트 쓰기를 내보내고 버전을 바꾸고 목록 캐시를 버린다.
+ * ids(바뀐 대상자, 2천 명까지)를 주면 변경 사슬에 남겨 다른 사람 화면은 그 사람들만 받는다. 목록은 잠금을 푼 뒤 refreshPart_(part, true)로 다시 만든다.
+ */
+function markChanged_(part, ids) {
+  commitDelta_(CK[part], null, ids && ids.length && ids.length <= 2000 ? ids : null);
+}
+
+/** 저장 후 바뀐 부분만 새로 읽어 캐시에 넣고 화면에 돌려준다 (bumped: markChanged_로 버전을 이미 바꿈) */
+function refreshPart_(part, bumped) {
   const key = CK[part];
-  bumpVer_(key);
+  if (!bumped) bumpVer_(key);
   const v0 = verOf_(key);
   const value = READERS[part](book_());
   putCache_(key, value);

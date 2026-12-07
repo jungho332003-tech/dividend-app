@@ -51,6 +51,9 @@ class Sheet {
 }
 ['setColumnWidth', 'setFrozenColumns', 'setRowHeight', 'hideColumns', 'hideSheet'].forEach(k => { Sheet.prototype[k] = function () { return this; }; });
 Sheet.prototype.clear = function () { this.d = []; return this; };
+Sheet.prototype.deleteColumns = function (c, n) { this.d.forEach(row => row.splice(c - 1, n)); this.maxCols -= n; return this; };
+// 다른 스프레드시트로 시트 복사 (값·크기)
+Sheet.prototype.copyTo = function (book) { const s = book.insertSheet('사본 ' + this.name); s.d = this.d.map(r => r.slice()); s.maxRows = this.maxRows; s.maxCols = this.maxCols; return s; };
 Sheet.prototype.setName = function (n) { this.name = n; return this; };
 // getDataRange는 실제 시트에서 크기 조회 없이 한 번에 읽으므로 크기 조회로 세지 않는다
 Sheet.prototype.getDataRange = function () { const m = OPS.meta; const r = this.getRange(1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1)); OPS.meta = m; return r; };
@@ -64,6 +67,23 @@ class Range {
   clearContent() { for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) this.sh.set(this.r + i, this.c + j, ''); return this; }
   getRow() { return this.r; }
   getColumn() { return this.c; }
+  // 범위 안에서 글자 찾기: 찾은 칸들을 돌려준다 (읽기 호출로 세지 않는다 — 실제로도 서버에서 찾아 칸 위치만 준다)
+  createTextFinder(text) {
+    let whole = false;
+    const f = {
+      matchEntireCell: on => { whole = on; return f; },
+      findAll: () => {
+        OPS.meta++;
+        const out = [];
+        for (let i = 0; i < this.nr; i++) for (let j = 0; j < this.nc; j++) {
+          const v = String(this.sh.get(this.r + i, this.c + j));
+          if (whole ? v === String(text) : v.indexOf(String(text)) >= 0) out.push(new Range(this.sh, this.r + i, this.c + j, 1, 1));
+        }
+        return out;
+      },
+    };
+    return f;
+  }
   protect() { return this.sh.protect(); }
 }
 ['clearDataValidations', 'setNumberFormat', 'setWrap', 'setBackground', 'setFontWeight', 'setHorizontalAlignment', 'setBorder', 'setNote', 'setDataValidation', 'setFontSize', 'setFontColor', 'merge', 'breakApart', 'clear', 'setVerticalAlignment', 'insertCheckboxes'].forEach(k => { Range.prototype[k] = function () { return this; }; });
@@ -75,6 +95,7 @@ function makeBook(name, id) {
     sheets, getSheets: () => sheets, getId: () => id, getUrl: () => 'https://docs/' + id, getName: () => name,
     getSheetByName: n => sheets.find(s => s.name === n) || null,
     insertSheet: n => { const s = new Sheet(n, sid++); sheets.push(s); return s; },
+    deleteSheet: sh => { const i = sheets.indexOf(sh); if (i >= 0) sheets.splice(i, 1); },
     setActiveSheet() {},
   };
 }

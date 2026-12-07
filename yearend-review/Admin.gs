@@ -90,9 +90,8 @@ function adminData_(ctx, useCache) {
   const cfg = ctx.cfg;
   return {
     members: ctx.members.map(m => ({ order: m.order, name: m.name, email: m.email, role: m.role, admin: m.admin, scope: m.scope })),
-    // 열람 범위 화면용: 담당자 칸에 적힌 이름별 대상자 수와, 사람별 [1차, 2차] 담당 (이름만, 개인정보 없음)
+    // 열람 범위 화면용: 담당자 칸에 적힌 이름별 대상자 수 (이름만, 개인정보 없음)
     owners: ownerCounts_(ctx),
-    assign: readPeople_(ctx.ss).map(p => [p.owner, p.owner2]),
     menus: MENUS,
     roles: ROLES,
     menuAccess: getMenuAccess_(),
@@ -110,9 +109,10 @@ function adminData_(ctx, useCache) {
 
 function ownerCounts_(ctx) {
   const counts = {};
-  readPeople_(ctx.ss).forEach(p => { const k = p.owner || SCOPE_UNASSIGNED; counts[k] = (counts[k] || 0) + 1; });
+  cached_(CK.people, () => readPeople_(ctx.ss)).forEach(p => { const k = p.owner || SCOPE_UNASSIGNED; counts[k] = (counts[k] || 0) + 1; });
   return counts;
 }
+
 
 function freshStatus_(ctx) {
   const status = accessStatus_(ctx);
