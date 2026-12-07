@@ -6,6 +6,7 @@
   dist/demo.html        예시 데이터로 바로 열어보는 화면 (App.html + demo/Mock.js)
   dist/install.html     설치 코드 복사 페이지 (Code.gs, App.html 2개)
 """
+import re
 import json, os, shutil, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +48,12 @@ build = (datetime.datetime.utcnow() + datetime.timedelta(hours=9)).strftime('%m%
 app = read('dist/App.html').replace('__BUILD__', build)
 write('App.html', app)
 assert '<!-- MOCK -->' in app
-write('demo.html', app.replace('<!-- MOCK -->', '<script>\n' + read('demo/Mock.js') + '</script>'))
+# 예시 화면(아티팩트)은 글꼴 파일을 구글 폰트에서만 받을 수 있어 Pretendard 대신 Noto Sans KR을 쓴다 (인사팀 주간보고 예시 화면과 같다)
+PRET = re.search(r'<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>\n(?:<!--.*-->\n)?<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard[^>]*>', app)
+assert PRET, 'Pretendard 글꼴 줄을 찾지 못했습니다'
+NOTO = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+        '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap">')
+write('demo.html', app.replace(PRET.group(0), NOTO).replace('<!-- MOCK -->', '<script>\n' + read('demo/Mock.js') + '</script>'))
 
 # appsscript.json은 붙여넣지 않아도 된다: 새 프로젝트 기본값(V8)으로 돌고, 시간대는 코드가 한국 시간으로 고정한다
 files = []
