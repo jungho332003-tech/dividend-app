@@ -4862,8 +4862,7 @@ function apiSaveDash(prefs) {
   const props = PropertiesService.getUserProperties();
   if (!prefs) { props.deleteProperty(DASH_KEY); return null; } // 기본으로
   const size = {};
-  const ok = [3, 4, 6, 8, 9, 12];
-  Object.keys(prefs.size || {}).slice(0, 30).forEach(k => { const v = Number(prefs.size[k]); if (/^[a-z0-9-]{1,20}$/.test(k) && ok.indexOf(v) >= 0) size[k] = v; });
+  Object.keys(prefs.size || {}).slice(0, 30).forEach(k => { const v = Number(prefs.size[k]); if (/^[a-z0-9-]{1,20}$/.test(k) && v === Math.round(v) && v >= 2 && v <= 12) size[k] = v; }); // 12칸 중 2~12
   const clean = { order: ids(prefs.order), hide: ids(prefs.hide), size: size };
   props.setProperty(DASH_KEY, JSON.stringify(clean));
   return clean;

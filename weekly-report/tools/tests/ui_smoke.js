@@ -379,6 +379,18 @@ const { chromium } = require('playwright');
   await page.click('#dgrid .dcell[data-id="memo"] .dsz button:last-child');
   await page.click('#dgrid .dcell[data-id="memo"] .dsz button:last-child');
   ok(await page.evaluate(() => document.querySelector('#dgrid .dcell[data-id="memo"]').style.getPropertyValue('--span') === '9'), '+ 로 너비 넓히기 (1/2 → 3/4)');
+  // 오른쪽 테두리 끌어 너비 조절: 줄 왼쪽에 있는 1/2 칸을 오른쪽 끝까지
+  const rsId = await page.evaluate(() => { const g = document.querySelector('#dgrid').getBoundingClientRect(); const c = [...document.querySelectorAll('#dgrid .dcell')].find(x => x.style.getPropertyValue('--span') === '6' && Math.abs(x.getBoundingClientRect().left - g.left) < 4); return c.dataset.id; });
+  const rsEl = await page.$(`#dgrid .dcell[data-id="${rsId}"] .drs`);
+  await rsEl.scrollIntoViewIfNeeded();
+  const rs = await rsEl.boundingBox();
+  const gb = await (await page.$('#dgrid')).boundingBox();
+  await page.mouse.move(rs.x + rs.width / 2, rs.y + rs.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(gb.x + gb.width + 40, rs.y + rs.height / 2, { steps: 10 });
+  await page.mouse.up();
+  ok(await page.evaluate(id => dashEdit.size[id] === 12 && document.querySelector(`#dgrid .dcell[data-id="${id}"] .dsz-l`).textContent === '전체', rsId), '테두리를 끌어 너비 조절 (끝까지 → 전체)');
+  await page.mouse.move(gb.x + 5, 5);
   await page.click('#dgrid .dcell[data-id="upcoming"] .dx');
   ok(await page.evaluate(() => !document.querySelector('#dgrid .dcell[data-id="upcoming"]') && /다가오는 일정/.test(document.querySelector('.dtray').textContent)), '× 로 숨기면 숨긴 칸 목록에');
   await page.click('button:has-text("저장")');

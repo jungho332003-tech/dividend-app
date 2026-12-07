@@ -788,13 +788,18 @@
   .dedit .dx { flex: none; width: 30px; height: 30px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
   .dedit .dx:hover { background: color-mix(in srgb, var(--warn-ink) 12%, transparent); color: var(--warn-ink); }
   .dcell.dragging { opacity: .55; }
+  .drs { position: absolute; top: 0; bottom: 0; right: -9px; width: 18px; z-index: 4; cursor: ew-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
+  .drs i { width: 6px; height: 44px; border-radius: 4px; background: var(--accent); opacity: .55; box-shadow: 0 0 0 2px var(--panel); }
+  .drs:hover i, .dcell.resizing .drs i { opacity: 1; height: 64px; }
+  .dcell.resizing { outline-color: var(--accent) !important; outline-style: solid !important; }
+  body:has(.dcell.resizing) { cursor: ew-resize; user-select: none; }
   .dcell.dragging .dedit { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
   .dtray { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; background: var(--panel); border: 1px dashed var(--line-strong); border-radius: var(--radius); }
   .dtray > b { font-size: 13px; color: var(--ink-2); margin-right: 4px; }
   @media (max-width: 760px) {
     .dgrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .dcell { grid-column: auto; }
-    .dsz { display: none; } /* 휴대폰은 한 줄에 하나 */
+    .dsz, .drs { display: none; } /* 휴대폰은 한 줄에 하나 */
   }
   .theme-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .theme-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 14px; font: inherit; color: inherit; cursor: pointer; }
@@ -1680,14 +1685,15 @@
           <div class="dedit">
             <button type="button" class="dh" title="끌어서 옮기기 (← → 키로도 옮김)" aria-label="${esc(x[1])} 옮기기">${ic('move', 'sm')}</button>
             <span class="dname">${esc(x[1])}</span>
-            <span class="dsz"><button type="button" onclick="dashSize('${x[0]}',-1)" ${span <= DASH_SIZES[0] ? 'disabled' : ''} aria-label="좁게">−</button><b>${DASH_LABEL[span] || ''}</b><button type="button" onclick="dashSize('${x[0]}',1)" ${span >= 12 ? 'disabled' : ''} aria-label="넓게">+</button></span>
+            <span class="dsz"><button type="button" onclick="dashSize('${x[0]}',-1)" ${span <= DASH_SIZES[0] ? 'disabled' : ''} aria-label="좁게">−</button><b class="dsz-l">${dashLabel(span)}</b><button type="button" onclick="dashSize('${x[0]}',1)" ${span >= 12 ? 'disabled' : ''} aria-label="넓게">+</button></span>
             <button type="button" class="dx" onclick="dashHide('${x[0]}')" title="숨기기" aria-label="${esc(x[1])} 숨기기">${ic('x', 'sm')}</button>
-          </div>` : ''}</div>`;
+          </div>
+          <div class="drs" title="끌어서 너비 조절"><i></i></div>` : ''}</div>`;
       }).join('');
 
       return `
         <div class="head">
-          <div><h1>대시보드</h1>${ed ? `<p>${isPhone() ? '칸을 끌어서 옮기고, × 로 숨기세요. (너비는 PC에서 바꿀 수 있습니다)' : '칸을 끌어서 옮기고, − + 로 너비를 바꾸고, × 로 숨기세요.'}</p>` : ''}</div>
+          <div><h1>대시보드</h1>${ed ? `<p>${isPhone() ? '칸을 끌어서 옮기고, × 로 숨기세요. (너비는 PC에서 바꿀 수 있습니다)' : '⠿ 를 끌어서 옮기고, 오른쪽 테두리를 끌거나 − + 로 너비를 바꾸고, × 로 숨기세요.'}</p>` : ''}</div>
           <div class="head-actions">
             ${ed ? `<button class="btn ghost" onclick="dashReset()">처음 상태로</button><button class="btn" onclick="dashCancel()">취소</button><button class="btn primary" onclick="dashSave()">${ic('check', 'sm')}저장</button>`
               : `${D.me.email ? `<button class="btn" onclick="dashStartEdit()" title="칸 위치·너비·보이기를 화면에서 바로">${ic('pencil', 'sm')}대시보드 설정</button>` : ''}
@@ -5082,10 +5088,12 @@
   const DASH_SIZES = [3, 4, 6, 8, 9, 12]; // 12칸 기준 너비
   const DASH_LABEL = { 3: '1/4', 4: '1/3', 6: '1/2', 8: '2/3', 9: '3/4', 12: '전체' };
   function dashPrefs() { return dashEdit || D.dash || {}; }
+  const dashLabel = n => DASH_LABEL[n] || `${n}/12`;
+  const dashOkSpan = v => v === Math.round(v) && v >= 2 && v <= 12;
   /** 기본 너비: 요약 숫자 1/3, 칸 1/2 (예전 "한 칸씩" 설정이면 전체) */
   function dashSpan(id, P) {
     const v = (P.size || {})[id];
-    if (DASH_SIZES.indexOf(v) >= 0) return v;
+    if (dashOkSpan(v)) return v;
     return id.indexOf('k-') === 0 ? 4 : P.cols === 1 ? 12 : 6;
   }
   /** 저장한 순서대로, 숨긴 칸은 빼고 (처음 보는 칸은 원래 자리 순서로 뒤에) */
@@ -5105,8 +5113,9 @@
   }
   function dashCancel() { dashEdit = null; render(); }
   function dashSize(id, dir) {
-    const cur = dashSpan(id, dashEdit), i = DASH_SIZES.indexOf(cur);
-    dashEdit.size[id] = DASH_SIZES[Math.max(0, Math.min(DASH_SIZES.length - 1, i + dir))];
+    const cur = dashSpan(id, dashEdit);
+    const next = dir > 0 ? DASH_SIZES.find(v => v > cur) : DASH_SIZES.slice().reverse().find(v => v < cur);
+    if (next) dashEdit.size[id] = next;
     render();
   }
   function dashHide(id) { if (dashEdit.hide.indexOf(id) < 0) dashEdit.hide.push(id); render(); }
@@ -5164,6 +5173,31 @@
       document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
       cell.classList.remove('dragging');
       dashSyncOrder();
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
+  // 오른쪽 테두리를 끌어 너비 조절 (12칸 단위로 맞춰진다)
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('#dgrid .drs');
+    if (!h || !dashEdit) return;
+    e.preventDefault();
+    const cell = h.closest('.dcell'), grid = cell.parentNode, id = cell.dataset.id;
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+    const colW = (grid.clientWidth + gap) / 12;
+    const startX = e.clientX, startW = cell.getBoundingClientRect().width;
+    let span = dashSpan(id, dashEdit);
+    cell.classList.add('resizing');
+    const move = ev => {
+      const n = Math.max(2, Math.min(12, Math.round((startW + (ev.clientX - startX) + gap) / colW)));
+      if (n === span) return;
+      span = n;
+      cell.style.setProperty('--span', n);
+      const l = cell.querySelector('.dsz-l'); if (l) l.textContent = dashLabel(n);
+    };
+    const up = () => {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      cell.classList.remove('resizing');
+      dashEdit.size[id] = span; render();
     };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
