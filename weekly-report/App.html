@@ -402,6 +402,12 @@
   .meet-swipe::-webkit-scrollbar { display: none; }
   .meet-pane { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; overflow-y: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 18px; }
   .meet-pane > * { flex-shrink: 0; }
+  /* 세 칸 밀어 넘기기(휴대폰·폴드·태블릿): 옆에 띄우기·표로 고치기 없이, 회의록·인사현황은 카드로 */
+  .meet.swipe-mode .meet-split-btn, .meet.swipe-mode .mm-grid-btn, .meet.swipe-mode .mp.hr { display: none !important; }
+  .meet-pane .mm-cards, .meet-pane .mcards { display: flex; }
+  .meet-pane .min-tbl, .meet-pane .desk { display: none !important; }
+  .meet-pane .mcards { flex-direction: column; gap: 10px; }
+  .meet.swipe-mode .meet-cols { flex: none; align-content: start; }
   /* 휴대폰 회의록 카드 */
   .mm-cards { display: none; flex-direction: column; gap: 14px; }
   .mc-group { display: flex; flex-direction: column; gap: 8px; }
@@ -425,7 +431,7 @@
     .mm-cards { display: flex; }
     .min-tbl { display: none !important; }
     .min-side .mm-cards { font-size: 14px; }
-    .meet-split-btn, .mm-grid-btn, .meet-close span, .mp.hr { display: none !important; }
+    .meet-close span { display: none !important; }
     .meet-close { padding: 0 10px; }
     .meet-title b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
     .meet-who h2 { font-size: 1.6em; }
@@ -4736,6 +4742,7 @@
         <span>${onMin ? '회의록' : onHr ? '인사현황' : `${meetIdx + 1} / ${total}`} · ← → 이동</span>
         <button class="btn primary" onclick="meetGo(${meetIdx + 1})" ${onMin || (swipe && meetIdx >= total - 1) ? 'disabled' : ''}>다음${ic('chev', 'sm')}</button>
       </div>`;
+    $('#meet').classList.toggle('swipe-mode', swipe);
     if (swipe) meetSwipeInit();
     fitAreas();
   }
@@ -4768,7 +4775,7 @@
   let meetMin = null, meetMinTimer = null, meetMinBusy = false, meetMinAgain = false;
   let meetSplit = true; // 회의 모드: 주간업무 옆에 회의록을 같이 띄운다
   try { meetSplit = localStorage.getItem('meetSplit') !== '0'; } catch (e) { /* 저장소 없음 */ }
-  const meetNarrowMq = window.matchMedia ? window.matchMedia('(max-width: 760px)') : null;
+  const meetNarrowMq = window.matchMedia ? window.matchMedia('(max-width: 1100px)') : null; // 휴대폰·폴드 펼친 화면·태블릿 세로: 세 칸 밀어 넘기기
   const meetNarrow = () => !!(meetNarrowMq && meetNarrowMq.matches);
   if (meetNarrowMq) { const f = () => { if (!$('#meet').hidden) drawMeeting(); }; if (meetNarrowMq.addEventListener) meetNarrowMq.addEventListener('change', f); else if (meetNarrowMq.addListener) meetNarrowMq.addListener(f); }
   function meetToggleSplit() { meetMinFlush(); meetSplit = !meetSplit; try { localStorage.setItem('meetSplit', meetSplit ? '1' : '0'); } catch (e) { /* 저장소 없음 */ } drawMeeting(); }
