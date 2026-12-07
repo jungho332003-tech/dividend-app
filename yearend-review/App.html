@@ -647,7 +647,14 @@
   /* 입력 화면: 앞뒤 대상자, 변경 이력 / 응대기록 고치기 / 공지 확인 현황 */
   .pnav { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
   .pnav > span { white-space: nowrap; }
-  @media (max-width: 760px) { #personForm .modal-actions { flex-wrap: wrap; } #personForm .pnav { order: -1; width: 100%; justify-content: space-between; } }
+  /* 대상자 창 머리(이름·단추): 창을 스크롤해도 위에 붙어 있다. 창 안쪽 여백만큼 바깥으로 넓혀 뒤 내용이 비치지 않게 */
+  .phead { position: sticky; top: -20px; z-index: 5; margin: -20px -20px 12px; padding: 20px 20px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .phead p.sub { margin: 0 0 8px; }
+  .phead .msg { margin: 8px 0 0; }
+  @media (max-width: 760px) {
+    .phead { top: -18px; margin: -18px -16px 12px; padding: 18px 16px 10px; }
+    .phead .modal-actions { flex-wrap: wrap; } .phead .pnav { order: -1; width: 100%; justify-content: space-between; }
+  }
   details.hist, details.readers { margin-top: 14px; }
   details.hist > summary, details.readers > summary { cursor: pointer; color: var(--ink-2); font-size: 13px; font-weight: 600; }
   details.hist .table-wrap { margin-top: 8px; max-height: 320px; overflow: auto; }
@@ -1598,8 +1605,17 @@
     const nav = personNav(p);
     $('#modal').classList.add('wide');
     openModal(`
-      <h3>${esc(p.name)} <span style="font-weight:400;color:var(--muted);font-size:14px">${esc(p.empNo)} · ${esc(p.dept)} ${esc(p.rank)}</span> ${empChip(p)} ${statusChip(p)}</h3>
-      <p class="sub">최종 수정 ${esc(p.updated || '-')}${p.editor ? ` (${esc(p.editor)})` : ''}</p>
+      <div class="phead">
+        <h3>${esc(p.name)} <span style="font-weight:400;color:var(--muted);font-size:14px">${esc(p.empNo)}${p.rank ? ` · ${esc(p.rank)}` : ''}</span> ${empChip(p)} ${statusChip(p)}</h3>
+        <p class="sub">최종 수정 ${esc(p.updated || '-')}${p.editor ? ` (${esc(p.editor)})` : ''}</p>
+        <div class="modal-actions">
+          ${isLead() && !ro() ? '<button type="button" class="btn danger" onclick="deletePerson()">대상자 삭제</button>' : ''}
+          ${nav.total ? `<span class="pnav"><button type="button" class="btn small" onclick="goPerson(-1)" ${nav.i > 0 ? '' : 'disabled'} aria-label="이전 대상자">◀</button><span>${nav.i + 1} / ${nav.total}</span><button type="button" class="btn small" onclick="goPerson(1)" ${nav.i < nav.total - 1 ? '' : 'disabled'} title="${editable ? '바뀐 내용을 저장하고 다음 사람을 엽니다' : '다음 사람'}">${editable ? '저장하고 다음 ▶' : '다음 ▶'}</button></span>` : ''}
+          <button type="button" class="btn" style="margin-left:auto" onclick="closeModal()">닫기</button>
+          ${editable || draftOwner ? '<button type="submit" form="personForm" class="btn primary" id="pOk">저장</button>' : ''}
+        </div>
+        <div class="msg err" id="pErr" hidden></div>
+      </div>
       <form class="form" id="personForm" novalidate>
         ${canTake ? `<div class="notice take"><span>아직 1차 담당자가 없습니다. 맡으면 검토 내용을 입력할 수 있습니다.</span><button type="button" class="btn small primary" onclick="draftOwner=D.me.name;drawPerson()">내가 담당하기</button></div>` : ''}
         ${ro() ? `<div class="notice">🔒 ${esc(D.year)}년 귀속은 마감되어 조회만 할 수 있습니다.</div>` : ''}
@@ -1611,13 +1627,6 @@
         <div id="pFiles">${filesView(files) || '<div class="hint">올린 파일이 없습니다.</div>'}</div>
         ${!ro() && (editable || canTake || D.me.name) ? uploaderHtml('person', '파일 올리기 (올리는 즉시 저장됩니다)') : ''}
 
-        <div class="msg err" id="pErr" hidden></div>
-        <div class="modal-actions">
-          ${isLead() && !ro() ? '<button type="button" class="btn danger" onclick="deletePerson()">대상자 삭제</button>' : ''}
-          ${nav.total ? `<span class="pnav"><button type="button" class="btn small" onclick="goPerson(-1)" ${nav.i > 0 ? '' : 'disabled'} aria-label="이전 대상자">◀</button><span>${nav.i + 1} / ${nav.total}</span><button type="button" class="btn small" onclick="goPerson(1)" ${nav.i < nav.total - 1 ? '' : 'disabled'} title="${editable ? '바뀐 내용을 저장하고 다음 사람을 엽니다' : '다음 사람'}">${editable ? '저장하고 다음 ▶' : '다음 ▶'}</button></span>` : ''}
-          <button type="button" class="btn" style="margin-left:auto" onclick="closeModal()">닫기</button>
-          ${editable || draftOwner ? '<button type="submit" class="btn primary" id="pOk">저장</button>' : ''}
-        </div>
       </form>
       <div class="sec" style="margin-top:18px">응대기록<span>${logs.length}건 · 누구나 작성</span></div>
       <div class="logs" id="pLogs">${logs.map(l => logRow(l, true)).join('') || '<div class="hint" style="padding:6px 0">아직 응대기록이 없습니다.</div>'}</div>
