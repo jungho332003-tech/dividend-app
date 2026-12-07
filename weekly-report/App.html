@@ -4945,12 +4945,12 @@
       row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>',
         cnt(m.thisWeek, m.nextWeek) + ` · 마감 ${esc(D.week.deadlineText || '')}`.replace(/ · 마감 $/, ''), first(m.thisWeek)),
       row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>',
-        pre ? cnt(pre.thisWeek, pre.nextWeek) : '이번 주 차주 업무를 불러와 미리 써 둘 수 있습니다', pre ? first(pre.thisWeek) : ''),
+        pre ? cnt(pre.thisWeek, pre.nextWeek) : '', pre ? first(pre.thisWeek) : ''),
     ];
     const past = (D.pastWeeks || []).map((w, i) => {
       const r = pastData[w.key], me = r && r.members.find(x => x.name === D.me.name);
       return row(`myPastPick('${esc(w.key)}')`, i === 0 ? '지난주' : '지난 주', w.label, me ? (me.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>') : '',
-        me ? cnt(me.thisWeek, me.nextWeek) : '보관본 · 눌러서 보기', me ? first(me.thisWeek) : '');
+        me ? cnt(me.thisWeek, me.nextWeek) : '', me ? first(me.thisWeek) : '');
     });
     return `<div class="head"><div><h1>내 주간업무</h1><p>주차를 누르면 입력 화면이 열립니다.</p></div></div>
       <section class="panel wk-rows">${rows.join('')}</section>
