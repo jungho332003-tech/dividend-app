@@ -1658,13 +1658,12 @@
         <div class="head">
           <div><h1>대시보드</h1></div>
           <div class="head-actions">
-            ${D.me.email ? `<button class="btn" onclick="openDashEdit()" title="보일 칸과 순서를 내 마음대로">${ic('pencil', 'sm')}꾸미기</button>` : ''}
+            ${D.me.email ? `<button class="btn" onclick="openDashEdit()" title="보일 칸과 순서를 내 마음대로">${ic('pencil', 'sm')}대시보드 설정</button>` : ''}
             ${W && (D.me.isLeader || D.me.isAdmin) && s.total - s.done ? `<button class="btn" onclick="remind()">${ic('bell', 'sm')}미작성자 알림</button>` : ''}
-            ${B ? `<button class="btn primary" onclick="openBudgetForm()">${ic('plus', 'sm')}예산전용 신청</button>` : ''}
           </div>
         </div>
         ${kpiHtml.length ? `<section class="kpis" aria-label="이번 주 요약">${kpiHtml.join('')}</section>` : ''}
-        ${rowsHtml || (panels.length ? '<div class="notice">숨긴 칸만 있습니다. [꾸미기]에서 보일 칸을 고르세요.</div>' : '<div class="notice">대시보드에 표시할 메뉴 권한이 없습니다. 관리자에게 문의하세요.</div>')}`;
+        ${rowsHtml || (panels.length ? '<div class="notice">숨긴 칸만 있습니다. [대시보드 설정]에서 보일 칸을 고르세요.</div>' : '<div class="notice">대시보드에 표시할 메뉴 권한이 없습니다. 관리자에게 문의하세요.</div>')}`;
     },
 
     weekly() {
@@ -5043,7 +5042,7 @@
       </section>`;
   }
 
-  /* ================= 대시보드 꾸미기 (보일 칸·순서·한 줄/두 줄, 사람마다 저장) ================= */
+  /* ================= 대시보드 설정 (보일 칸·순서·한 줄/두 줄, 사람마다 저장) ================= */
   let dashAll = [];  // 이번에 그린 대시보드 칸 목록 [{id, name, kpi}]
   let dashDraft = null;
   /** 저장한 순서대로 정렬하고 숨긴 칸은 뺀다 (처음 보는 칸은 원래 자리 순서로 뒤에) */
@@ -5068,7 +5067,7 @@
         <label class="de-chk"><input type="checkbox" class="check" ${x.on ? 'checked' : ''} onchange="dashDraft.${key}[${i}].on=this.checked;drawDashEdit()"><span>${esc(x.name)}</span></label>
         <button type="button" class="icon-btn" onclick="dashMove('${key}',${i},-1)" ${i === 0 ? 'disabled' : ''} aria-label="위로">↑</button>
         <button type="button" class="icon-btn" onclick="dashMove('${key}',${i},1)" ${i === d[key].length - 1 ? 'disabled' : ''} aria-label="아래로">↓</button></div>`).join('');
-    openModal(`<h3>대시보드 꾸미기</h3>
+    openModal(`<h3>대시보드 설정</h3>
       <p class="sub">보일 칸을 고르고 ↑↓로 순서를 바꾸세요. 내 대시보드에만 적용되고, PC·휴대폰에 같이 저장됩니다.</p>
       ${d.kpis.length ? `<h4 class="de-h">위쪽 요약 숫자</h4><div class="de-list">${rows('kpis')}</div>` : ''}
       ${d.panels.length ? `<h4 class="de-h">아래 칸</h4><div class="de-list">${rows('panels')}</div>` : ''}
