@@ -789,7 +789,7 @@
   .dedit .dx:hover { background: color-mix(in srgb, var(--warn-ink) 12%, transparent); color: var(--warn-ink); }
   .dcell.dragging { opacity: .55; }
   .dcell.has-h { height: var(--h); }
-  .dcell.has-h > .panel, .dcell.has-h > .kpi { min-height: 0; overflow: auto; }
+  .dcell.has-h > .panel, .dcell.has-h > .kpi { min-height: 0; overflow: hidden; }
   .drs.drs-b { top: auto; left: 0; right: 0; bottom: -9px; width: auto; height: 18px; cursor: ns-resize; }
   .drs.drs-b i { width: 44px; height: 6px; }
   .drs.drs-b:hover i, .dcell.resizing .drs.drs-b i { width: 64px; height: 6px; }
@@ -1514,6 +1514,7 @@
     if (page === 'calendar') loadMonth();
     renderDemoBar();
     fitAreas();
+    if (page === 'dash') dashFit();
     navPush();
   }
   /* ---------- 휴대폰 뒤로가기: 앱이 꺼지지 않고 이전 메뉴로 ----------
@@ -3174,11 +3175,11 @@
   function loadUpcoming() {
     const today = new Date(now().getFullYear(), now().getMonth(), now().getDate());
     const st = tidyEvents(calStored('up'));
-    if (st) { upcoming = st; const el = $('#upcoming'); if (el) el.innerHTML = upcomingHtml(); }
+    if (st) { upcoming = st; const el = $('#upcoming'); if (el) { el.innerHTML = upcomingHtml(); dashFit(); } }
     call('apiCalendar', today.toISOString(), addD(today, 7).toISOString())
       .then(r => { upcoming = tidyEvents(r); calStore('up', r); })
       .catch(e => { if (!st) upcoming = { error: e.message || String(e) }; })
-      .then(() => { const el = $('#upcoming'); if (el) el.innerHTML = upcomingHtml(); });
+      .then(() => { const el = $('#upcoming'); if (el) { el.innerHTML = upcomingHtml(); dashFit(); } });
   }
 
   function monthRange(m) {
@@ -5217,12 +5218,13 @@
       if (!moved) return;
       if (mode !== 'h') {
         const n = Math.max(2, Math.min(12, Math.round((r0.width + (ev.clientX - startX) + gap) / colW)));
-        if (n !== span) { span = n; cell.style.setProperty('--span', n); if (label) label.textContent = dashLabel(n); }
+        if (n !== span) { span = n; cell.style.setProperty('--span', n); if (label) label.textContent = dashLabel(n); if (cell.classList.contains('has-h')) dashFitCell(cell); }
       }
       if (mode !== 'w') {
         hh = Math.max(80, Math.min(1500, Math.round((r0.height + (ev.clientY - startY)) / 10) * 10));
         cell.classList.add('has-h'); cell.style.setProperty('--h', hh + 'px');
         cell.dataset.hl = hh + 'px';
+        dashFitCell(cell); // 줄이는 대로 내용도 같이 줄어든다
       }
     };
     const up = () => {
@@ -5240,6 +5242,26 @@
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
   });
   let dashTap = {};
+  /** 높이를 정한 칸: 내용이 넘치면 칸에 맞게 통째로 줄여 보여 준다 (글자·표 모두, 최소 40%) */
+  function dashFitCell(cell) {
+    const el = cell.querySelector(':scope > .panel, :scope > .kpi');
+    if (!el) return;
+    el.style.zoom = ''; el.style.height = ''; el.style.flex = '';
+    if (!cell.classList.contains('has-h') || isPhone()) return;
+    const target = cell.clientHeight;
+    el.style.height = 'auto'; el.style.flex = 'none';
+    const fits = z => { el.style.zoom = z; return el.getBoundingClientRect().height <= target + 1; };
+    let z = 1;
+    if (!fits(1)) {
+      let lo = 0.4, hi = 1;
+      for (let i = 0; i < 8; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+      z = Math.floor(lo * 100) / 100;
+    }
+    el.style.height = ''; el.style.flex = '';
+    el.style.zoom = z < 1 ? String(z) : '';
+  }
+  function dashFit() { document.querySelectorAll('#dgrid > .dcell').forEach(dashFitCell); }
+  window.addEventListener('resize', () => { clearTimeout(dashFit.t); dashFit.t = setTimeout(() => { if (page === 'dash') dashFit(); }, 150); });
   // 키보드로도 옮기기 (← ↑ 앞으로, → ↓ 뒤로)
   document.addEventListener('keydown', e => {
     const h = e.target.closest && e.target.closest('#dgrid .dh');

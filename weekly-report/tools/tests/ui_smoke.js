@@ -401,6 +401,9 @@ const { chromium } = require('playwright');
   await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2 + 120, { steps: 8 });
   await page.mouse.up();
   ok(await page.evaluate(([id, h0]) => { const v = dashEdit.h[id]; const c = document.querySelector(`#dgrid .dcell[data-id="${id}"]`); return v >= h0 + 100 && v % 10 === 0 && Math.abs(c.getBoundingClientRect().height - v) < 2; }, [rsId, h0]), '아래 테두리를 끌어 높이 조절');
+  // 높이를 확 줄이면 내용도 같이 줄어든다 (넘쳐서 잘리지 않음)
+  await page.evaluate(id => { dashEdit.h[id] = 120; render(); }, rsId);
+  ok(await page.evaluate(id => { const c = document.querySelector(`#dgrid .dcell[data-id="${id}"]`); const el = c.firstElementChild; const z = Number(el.style.zoom || 1); return z < 1 && z >= 0.4 && el.getBoundingClientRect().height <= c.clientHeight + 2; }, rsId), '높이를 줄이면 내용도 칸에 맞게 줄어듦');
   await page.dblclick(`#dgrid .dcell[data-id="${rsId}"] .drs-b`);
   ok(await page.evaluate(id => !dashEdit.h[id] && !document.querySelector(`#dgrid .dcell[data-id="${id}"]`).classList.contains('has-h'), rsId), '아래 테두리 두 번 → 자동 높이');
   await page.click('#dgrid .dcell[data-id="upcoming"] .dx');
