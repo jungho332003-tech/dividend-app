@@ -205,6 +205,7 @@ call('매시간 (밤 3시)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11,
 call('월 7시 (화요일 회의 전이라 그대로)', 'weeklyStart', [], ADMIN, { now: new Date(2026, 11, 7, 7, 0) });
 const monView = call('월요일 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 7, 9, 0) });
 ok(monView.week.key === '2026-11-30', '화요일 회의까지는 지난주 주간보고가 그대로');
+ok(monView.hr && Array.isArray(monView.hr.thisWeek) && monView.hr.thisWeek.every(x => !x.start || x.start < '2026-12-07'), '인사현황도 같은 주차 기준 (월·화는 11/30 주가 금주)');
 call('화 23시 (아직 그대로)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 8, 23, 0) });
 ok(call('화요일 밤 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 8, 23, 30) }).week.key === '2026-11-30', '화요일 밤까지 지난주');
 call('수 6시 (회의 다음 날 주차 넘기기)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 9, 6, 0) });

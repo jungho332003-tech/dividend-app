@@ -1495,12 +1495,6 @@
   /* 관리자: 다른 팀원의 주간업무를 대신 작성 (weeklyAs = 그 사람 이름, '' = 본인) */
   let weeklyAs = '';
   let weeklyLeaderInit = false;
-  /** 주간보고 회의 전(월·화): 달력으로는 새 주인데 아직 주차를 넘기지 않은 때. 이때는 "지난주"도 고칠 수 있다 */
-  function weekGap() {
-    const t = now(); const d = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    return dkey(d) > D.week.key;
-  }
   const weekWriter = () => weeklyAs || D.me.name;
   const weekMember = () => D.members.find(m => m.name === weekWriter());
   const canWriteWeek = () => (weeklyAs ? !!D.me.isAdmin : !!D.me.writer);
@@ -1816,7 +1810,7 @@
       draft = draftMine;
       return `
         <div class="head">
-          <div><h1>${weekGap() ? '지난주 주간업무' : '이번 주 주간업무'}</h1><p>${esc(D.week.thisLabel)} · ${esc(D.week.deadlineText || '')}까지</p></div>
+          <div><h1>이번 주 주간업무</h1><p>${esc(D.week.thisLabel)} · ${esc(D.week.deadlineText || '')}까지</p></div>
         </div>
         <div class="edit-cols">
           <section class="panel">
@@ -1854,7 +1848,7 @@
       draft = draftPre;
       return `
         <div class="head">
-          <div><h1>${weekGap() ? '이번 주 주간업무' : '다음 주 미리 쓰기'} ${p.exists ? `<span class="chip ok">✓ ${weekGap() ? '작성함' : '미리 써둠'}</span>` : ''}</h1><p>${esc(D.week.nextLabel)}</p></div>
+          <div><h1>다음 주 미리 쓰기 ${p.exists ? '<span class="chip ok">✓ 미리 써둠</span>' : ''}</h1><p>${esc(D.week.nextLabel)}</p></div>
         </div>
         ${p.exists ? '' : '<div class="notice">이번 주 차주 업무를 불러왔습니다. 고쳐서 저장하세요.</div>'}
         <div class="edit-cols">
@@ -1902,7 +1896,7 @@
       });
       return `
         <div class="head">
-          <div><h1>팀 주간보고${D.me.isLeader && s.total - s.done ? `<button class="btn small" onclick="remind()" title="작성완료를 안 한 팀원에게 알림 메일">${ic('bell', 'sm')}미작성자 알림</button>` : ''}</h1><p>${weekGap() ? `<b>지난주 보고 (회의용)</b> ${esc(D.week.thisLabel)} · ` : ''}작성완료 ${s.done}/${s.total}명 · <span class="dot-inline"></span> 미작성</p></div>
+          <div><h1>팀 주간보고${D.me.isLeader && s.total - s.done ? `<button class="btn small" onclick="remind()" title="작성완료를 안 한 팀원에게 알림 메일">${ic('bell', 'sm')}미작성자 알림</button>` : ''}</h1><p>작성완료 ${s.done}/${s.total}명 · <span class="dot-inline"></span> 미작성</p></div>
           <div class="head-actions">
             ${weekPickHtml()}
             <button class="btn primary" onclick="openMeeting()">${ic('users', 'sm')}회의 모드</button>
@@ -5008,11 +5002,8 @@
         <span class="wk-row-main"><span class="wk-row-top"><b>${tag}</b><span class="wk-row-lbl">${esc(label)}</span>${chip}</span></span>
         ${ic('chev', 'sm')}</button>`;
     const doneChip = m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>';
-    // 회의 전(월·화): 이번 주(= 아직 넘기기 전의 다음 주 칸) · 지난주(회의 때까지 고칠 수 있음)
-    const rows = weekGap() ? [
-      row("setTab('weekly','pre')", '이번 주', D.week.nextLabel, pre ? '<span class="chip ok">작성함</span>' : '<span class="chip no">작성 전</span>'),
-      row("setTab('weekly','mine')", '지난주', D.week.thisLabel, doneChip),
-    ] : [
+    // 이번 주 = 주간보고 회의 다음 날(수)부터 그다음 회의 날(화)까지 보는 주차
+    const rows = [
       row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, doneChip),
       row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>'),
     ];
@@ -5107,7 +5098,7 @@
     const weeks = D.pastWeeks || [];
     if (!weeks.length) return '';
     return `<select class="field-in week-pick" onchange="pickWeek(this.value)" aria-label="주차 고르기 (지난 주간보고)">
-      <option value="" ${pastKey ? '' : 'selected'}>${weekGap() ? '지난주 (회의용)' : '이번 주'} · ${esc(D.week.thisLabel)}</option>
+      <option value="" ${pastKey ? '' : 'selected'}>이번 주 · ${esc(D.week.thisLabel)}</option>
       ${weeks.map(w => `<option value="${esc(w.key)}" ${pastKey === w.key ? 'selected' : ''}>${esc(w.label)}</option>`).join('')}
     </select>`;
   }
@@ -5131,7 +5122,7 @@
         <div><h1>${ic('history', 'sm')}지난 주간보고</h1><p>${esc(pastLabel(pastKey))}${r && r.updated ? ` · 마지막 갱신 ${esc(r.updated)}` : ''}</p></div>
         <div class="head-actions">
           ${weekPickHtml()}
-          <button class="btn" onclick="pickWeek('')">${weekGap() ? '회의용 지난주로' : '이번 주로'}</button>
+          <button class="btn" onclick="pickWeek('')">이번 주로</button>
         </div>
       </div>
       <div class="past-banner">${ic('history', 'sm')}주차를 넘길 때 보관한 주간보고입니다. 고칠 수 없고 보기만 합니다.</div>`;
