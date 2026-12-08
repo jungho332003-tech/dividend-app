@@ -47,15 +47,15 @@ const COLS = [
   // 기본 정보는 총괄·관리자만 고친다. 퇴사자는 명단에서 흐리게 보이고 대시보드 진행률에서 빠진다
   { k: 'leave', l: '휴직여부', t: 'bool', g: '기본 정보', who: 'lead' },
   { k: 'retired', l: '퇴사여부', t: 'bool', re: '^(퇴사|퇴직)(여부)?$', g: '기본 정보', who: 'lead' },
+  // 예전 시트의 "종전근무지"(회사명) 열도 읽는다: 회사명이 적혀 있으면 있음(체크)으로 본다. 기본 정보 칸에 보이지만 1차 담당자도 체크한다
+  { k: 'prevWork', l: '종전근무지 여부', t: 'bool', loose: true, re: '^종전근무지(여부)?$', g: '기본 정보', who: 'first' },
   { k: 'owner', l: '담당자', g: '담당', who: 'assign' },
   { k: 'owner2', l: '2차검토 담당자', g: '담당', who: 'assign' },
   { k: 'review2', l: '2차 서류검토 여부', t: 'bool', g: '2차 검토', who: 'second' },
   // 예전 시트의 "E-HR 등록" 열도 같은 칸으로 읽는다
   { k: 'ehr', l: '시스템 등록', t: 'bool', re: '^(시스템등록|e-?hr등록)$', g: '진행', who: 'first' },
-  { k: 'arrived', l: '서류 도착여부', t: 'bool', g: '진행', who: 'first' },
-  { k: 'verified', l: '서류확인 및 검증', t: 'bool', g: '진행', who: 'first' },
-  // 예전 시트의 "종전근무지"(회사명) 열도 읽는다: 회사명이 적혀 있으면 있음(체크)으로 본다
-  { k: 'prevWork', l: '종전근무지 여부', t: 'bool', loose: true, re: '^종전근무지(여부)?$', g: '진행', who: 'first' },
+  // 예전 시트의 "서류확인 및 검증" 열도 같은 칸으로 읽는다 ("서류 도착여부" 열은 더 쓰지 않는다: 시트에 있어도 그대로 둔다)
+  { k: 'verified', l: '확인 및 검증', t: 'bool', re: '^(서류)?확인및검증$', g: '진행', who: 'first' },
   { k: 'rentLoanApply', l: '주택임차차입금(신청여부)', t: 'bool', g: '주택자금 · 월세', who: 'first' },
   { k: 'mortApply', l: '장기주택저당차입금(신청여부)', t: 'bool', g: '주택자금 · 월세', who: 'first' },
   { k: 'mortNts', l: '장기주택 국세청자료 여부', t: 'bool', g: '주택자금 · 월세', who: 'first' },

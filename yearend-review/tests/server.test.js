@@ -32,12 +32,13 @@ function withDefaults(api) {
     ['설정', '담당자', '대상자_' + Y, '응대기록_' + Y, '일정_' + Y, '공지', '공지댓글', '기준', '기준개정이력', '첨부', '메뉴권한'].forEach(n => assert(ss.getSheetByName(n), n));
     assert(!ss.getSheetByName('대상자'));
     const hdr = ss.getSheetByName('대상자_' + Y).getRange('1:1').getValues()[0].filter(Boolean);
-    assert.strictEqual(hdr.length, 31);
-    assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[10], '퇴사여부'); assert.strictEqual(hdr[14], '시스템 등록'); assert.strictEqual(hdr[29], '최종수정');
+    assert.strictEqual(hdr.length, 30);
+    assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[10], '퇴사여부'); assert.strictEqual(hdr[11], '종전근무지 여부'); assert.strictEqual(hdr[15], '시스템 등록'); assert.strictEqual(hdr[16], '확인 및 검증'); assert.strictEqual(hdr[28], '최종수정');
+    assert(!hdr.includes('서류 도착여부'));
     assert(!hdr.includes('수기서류 제출') && !hdr.includes('월세액') && hdr.includes('종전근무지 여부'));
     assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7);
   });
-  ok('initialize twice is safe', () => { api.initialize(); assert.strictEqual(ss.getSheetByName('대상자_' + Y).getLastColumn(), 31); assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7); });
+  ok('initialize twice is safe', () => { api.initialize(); assert.strictEqual(ss.getSheetByName('대상자_' + Y).getLastColumn(), 30); assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7); });
 
   // 담당자 등록 (소유자 owner@x.com = 관리자)
   const mem = ss.getSheetByName('담당자');
@@ -63,16 +64,16 @@ function withDefaults(api) {
   ok('총괄 imports (bool O, multiline)', () => {
     as('lead@x.com');
     const r = api.apiImportPeople([
-      { no: '1', empNo: '1001', name: '오민재', dept: '인사팀', owner: '김도현', owner2: '최유나', ehr: 'O', arrived: '○', mortPrev: '2019-03-15', note1: '줄1\n줄2' },
-      { no: '2', empNo: '1002', name: '서지안', dept: '재무팀', owner: '이수민', owner2: '최유나', arrived: 'Y' },
+      { no: '1', empNo: '1001', name: '오민재', dept: '인사팀', owner: '김도현', owner2: '최유나', ehr: 'O', prevWork: '○', mortPrev: '2019-03-15', note1: '줄1\n줄2' },
+      { no: '2', empNo: '1002', name: '서지안', dept: '재무팀', owner: '이수민', owner2: '최유나', prevWork: 'Y' },
       { no: '3', empNo: '1003', name: '전시우', dept: '품질팀' },
     ]);
     assert.strictEqual(r.added, 3); assert.strictEqual(r.people.length, 3);
     const p = r.people[0];
-    assert.strictEqual(p.ehr, true); assert.strictEqual(p.arrived, true); assert.strictEqual(p.verified, false);
+    assert.strictEqual(p.ehr, true); assert.strictEqual(p.prevWork, true); assert.strictEqual(p.verified, false);
     assert.strictEqual(p.note1, '줄1\n줄2'); assert.strictEqual(p.editor, '정해린');
     const sh = ss.getSheetByName('대상자_' + Y);
-    assert.strictEqual(sh.get(2, 15), 'O'); // 시스템 등록 열(15번째)
+    assert.strictEqual(sh.get(2, 16), 'O'); // 시스템 등록 열(16번째)
   });
   ok('re-import updates by 사원번호', () => { const r = api.apiImportPeople([{ empNo: '1002', name: '서지안', dept: '재무2팀' }]); assert.strictEqual(r.updated, 1); assert.strictEqual(r.people.length, 3); assert.strictEqual(r.people[1].dept, '재무2팀'); assert.strictEqual(r.people[1].owner, '이수민'); });
 
@@ -253,7 +254,7 @@ function withDefaults(api) {
     assert(/\/export\?format=xlsx$/.test(r1.url)); assert.strictEqual(r1.count, 0);
     const book = books[Object.keys(books)[0]];
     const sh = book.getSheetByName('대상자');
-    assert.strictEqual(sh.get(1, 1), 'No.'); assert.strictEqual(sh.get(1, 4), '성명'); assert.strictEqual(sh.getLastColumn(), 29);
+    assert.strictEqual(sh.get(1, 1), 'No.'); assert.strictEqual(sh.get(1, 4), '성명'); assert.strictEqual(sh.getLastColumn(), 28);
     assert(book.getSheetByName('작성 안내'));
     const r2 = api.apiTemplateLink(true);
     assert.strictEqual(Object.keys(books).length, 1, 'reuses the same template');
@@ -409,15 +410,17 @@ function withDefaults(api) {
   ok('existing sheet: read with header matching (줄바꿈 제목, 24년도, 숫자 사번, 날짜)', () => {
     state.user = 'kim@x.com';
     const p = api.apiBootstrap().people[0];
-    assert.strictEqual(p.id, '7001'); assert.strictEqual(p.ehr, true); assert.strictEqual(p.arrived, false);
+    assert.strictEqual(p.id, '7001'); assert.strictEqual(p.ehr, true); assert.strictEqual(p.verified, false);
     assert.strictEqual(p.prevWork, true, '회사명이 적힌 종전근무지 = 있음'); assert.strictEqual(p.note1, '기존 특이');
     assert.strictEqual(p.mortPrev, undefined); assert.strictEqual(p.manual, undefined);
   });
   ok('existing sheet: checkbox cells stay boolean on save', () => {
-    const r = api.apiSavePerson('7001', { arrived: true, verified: true });
-    assert.strictEqual(sh.get(2, 15), true); // 체크박스 칸 → true
-    assert.strictEqual(sh.get(2, 17), 'O');  // 빈 칸이었던 곳 → O
-    assert.strictEqual(r.personPatch.arrived, true);
+    const r = api.apiSavePerson('7001', { rentApply: true, verified: true });
+    assert.strictEqual(sh.get(2, 17), 'O');  // 빈 칸이었던 곳(예전 이름 「서류확인 및 검증」 열) → O
+    assert.strictEqual(sh.get(2, 15), false, '「서류 도착여부」 열은 더 쓰지 않고 그대로 둔다');
+    api.apiSavePerson('7001', { ehr: false });
+    assert.strictEqual(sh.get(2, 14), false); // 체크박스 칸 → false (빈 글자가 아니라)
+    assert.strictEqual(r.personPatch.rentApply, true);
     api.apiSavePerson('7001', { prevWork: true, note1: '저장' });
     assert.strictEqual(sh.get(2, 18), '가나상사', '체크 유지 시 회사명 그대로');
     api.apiSavePerson('7001', { prevWork: false });
@@ -493,9 +496,9 @@ function withDefaults(api) {
     const r = api.apiSavePerson(id, { verified: true, note1: '1차 수정' }, { __name: '직원5', verified: false, note1: note });
     assert(!r.conflicts); assert.strictEqual(r.personPatch.note2, '2차 확인'); assert.strictEqual(r.personPatch.verified, true);
     as('u7@x.com');
-    assert(!api.apiSavePerson(id, { arrived: true }, { __name: '직원5', arrived: false }).conflicts);
+    assert(!api.apiSavePerson(id, { rentApply: true }, { __name: '직원5', rentApply: false }).conflicts);
     as('u0@x.com');
-    assert(!api.apiSavePerson(id, { arrived: true }, { __name: '직원5', arrived: false }).conflicts, '이미 같은 값');
+    assert(!api.apiSavePerson(id, { rentApply: true }, { __name: '직원5', rentApply: false }).conflicts, '이미 같은 값');
   });
 
   ok('둘이 동시에 「내가 담당하기」: 먼저 누른 사람만 맡는다', () => {
@@ -503,9 +506,9 @@ function withDefaults(api) {
     as('u1@x.com');
     assert.strictEqual(api.apiSavePerson(id, { owner: '이수민', ehr: true }, { __name: '직원' + (N - 1), owner: '', ehr: false }).personPatch.owner, '이수민');
     as('u2@x.com');
-    const r = api.apiSavePerson(id, { owner: '박지호', arrived: true }, { __name: '직원' + (N - 1), owner: '', arrived: false });
+    const r = api.apiSavePerson(id, { owner: '박지호', rentApply: true }, { __name: '직원' + (N - 1), owner: '', rentApply: false });
     assert.strictEqual(r.conflicts[0].k, 'owner'); assert.strictEqual(r.conflicts[0].now, '이수민');
-    assert.strictEqual(api.peekCache_(key).find(p => p.id === id).arrived, false, '아무것도 쓰지 않음');
+    assert.strictEqual(api.peekCache_(key).find(p => p.id === id).rentApply, false, '아무것도 쓰지 않음');
   });
 
   ok('행이 밀려 다른 사람을 가리키면 저장하지 않는다', () => {
@@ -685,11 +688,11 @@ function withDefaults(api) {
 
   ok('변경 이력: 저장·일괄·업로드·삭제를 남기고, 열람 범위 안에서만 본다', () => {
     as('kim@x.com');
-    api.apiSavePerson('8001', { note1: '첫 메모', arrived: true }, { __name: '이력시험', note1: '', arrived: false });
+    api.apiSavePerson('8001', { note1: '첫 메모', rentApply: true }, { __name: '이력시험', note1: '', rentApply: false });
     api.apiSavePerson('8001', { note1: '고친 메모' }, { __name: '이력시험', note1: '첫 메모' });
     let h = api.apiPersonHistory('8001');
     assert.strictEqual(h[0].field, '특이사항'); assert.strictEqual(h[0].from, '첫 메모'); assert.strictEqual(h[0].to, '고친 메모'); assert.strictEqual(h[0].who, '김도현');
-    assert(h.some(x => x.field === '서류 도착여부' && x.to === '체크'));
+    assert(h.some(x => x.field === '월세액(신청여부)' && x.to === '체크'));
     assert(h.some(x => x.field === '업로드' && x.to === '추가'), '처음 업로드도 남음');
     as('lead@x.com');
     api.apiBulkUpdate(['8001', '8002'], { owner2: '이수민', verified: true });
@@ -697,7 +700,7 @@ function withDefaults(api) {
     as('kim@x.com');
     h = api.apiPersonHistory('8001');
     assert(h.some(x => x.field === '2차검토 담당자' && x.to === '이수민' && x.who === '정해린'));
-    assert(h.some(x => x.field === '서류확인 및 검증' && x.to === '체크'));
+    assert(h.some(x => x.field === '확인 및 검증' && x.to === '체크'));
     assert(h.some(x => x.field === '업로드' && x.to === '1칸 갱신'));
     as('lee@x.com'); // 이수민: 8002 담당. 8001은 남의 담당이지만 2차검토 담당이 되었으므로 보임
     assert(api.apiPersonHistory('8001').length > 0);
@@ -710,11 +713,11 @@ function withDefaults(api) {
   ok('일괄 체크: 체크 칸을 한 번에 켜고 끄며, 체크박스 칸은 체크박스로', () => {
     as('kim@x.com'); throwsMsg(() => api.apiBulkUpdate(['8001'], { ehr: true }), /총괄 또는 관리자/);
     as('lead@x.com');
-    let r = api.apiBulkUpdate(['8001', '8002'], { ehr: true, arrived: true });
+    let r = api.apiBulkUpdate(['8001', '8002'], { ehr: true, rentApply: true });
     assert.strictEqual(r.updatedCount, 2);
-    assert(r.people.filter(p => p.ehr && p.arrived).length === 2);
-    r = api.apiBulkUpdate(['8002'], { arrived: false });
-    assert.strictEqual(r.people.find(p => p.empNo === '8002').arrived, false);
+    assert(r.people.filter(p => p.ehr && p.rentApply).length === 2);
+    r = api.apiBulkUpdate(['8002'], { rentApply: false });
+    assert.strictEqual(r.people.find(p => p.empNo === '8002').rentApply, false);
     throwsMsg(() => api.apiBulkUpdate(['8001'], { note1: 'x' }), /골라 주세요/); // 글 칸은 일괄로 못 바꿈
   });
 

@@ -325,7 +325,8 @@ table.cards td.c-wide{grid-column:1/-1}
 .bools,.form .three{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px}
 .form .fld{gap:2px}
 .form .fld label{font-size:12px;color:var(--ink-2)}
-.bools label,.form .field-in{padding:4px 8px;font-size:13.5px;border-radius:6px}
+.bools label,.form .field-in{border-radius:6px;padding:4px 8px}
+.form .field-in{min-height:0;font-size:13.5px}
 .form textarea.field-in{min-height:56px!important}
 .form .bools .check{width:15px;height:15px;flex:none}
 .bools{gap:6px}
@@ -539,11 +540,10 @@ window.MockApi = (function () {
   const COLS = [
     ['no', 'No.', '', '기본 정보', 'lead'], ['dept', '부서', '', '기본 정보', 'lead'], ['empNo', '사원번호', '', '기본 정보', 'lead'], ['name', '성명', '', '기본 정보', 'lead'],
     ['subgroup', '사원하위그룹명', '', '기본 정보', 'lead'], ['payArea', '급여영역', '', '기본 정보', 'lead'], ['rank', '직급', '', '기본 정보', 'lead'],
-    ['phone', '전화번호', '', '기본 정보', 'lead'], ['email', '이메일주소', '', '기본 정보', 'lead'], ['leave', '휴직여부', 'bool', '기본 정보', 'lead'], ['retired', '퇴사여부', 'bool', '기본 정보', 'lead', '^(퇴사|퇴직)(여부)?$'],
+    ['phone', '전화번호', '', '기본 정보', 'lead'], ['email', '이메일주소', '', '기본 정보', 'lead'], ['leave', '휴직여부', 'bool', '기본 정보', 'lead'], ['retired', '퇴사여부', 'bool', '기본 정보', 'lead', '^(퇴사|퇴직)(여부)?$'], ['prevWork', '종전근무지 여부', 'bool', '기본 정보', 'first', '^종전근무지(여부)?$', true],
     ['owner', '담당자', '', '담당', 'assign'], ['owner2', '2차검토 담당자', '', '담당', 'assign'],
     ['review2', '2차 서류검토 여부', 'bool', '2차 검토', 'second'], ['ehr', '시스템 등록', 'bool', '진행', 'first', '^(시스템등록|e-?hr등록)$'],
-    ['arrived', '서류 도착여부', 'bool', '진행', 'first'], ['verified', '서류확인 및 검증', 'bool', '진행', 'first'],
-    ['prevWork', '종전근무지 여부', 'bool', '진행', 'first', '^종전근무지(여부)?$', true],
+    ['verified', '확인 및 검증', 'bool', '진행', 'first', '^(서류)?확인및검증$'],
     ['rentLoanApply', '주택임차차입금(신청여부)', 'bool', '주택자금 · 월세', 'first'], ['mortApply', '장기주택저당차입금(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['mortNts', '장기주택 국세청자료 여부', 'bool', '주택자금 · 월세', 'first'], ['savingApply', '주택마련저축(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['savingNts', '주택마련저축 국세청자료 여부', 'bool', '주택자금 · 월세', 'first'], ['rentApply', '월세액(신청여부)', 'bool', '주택자금 · 월세', 'first'],
@@ -554,9 +554,9 @@ window.MockApi = (function () {
   const blank = () => { const p = {}; COLS.forEach(c => { p[c.k] = c.t === 'bool' ? false : ''; }); return p; };
   // 예전 열(수기서류 제출, 종전근무지 회사명·개수, 금액)로 적힌 예시 데이터를 지금 열로 맞춘다
   const person = (o) => {
-    if (o.manual) o.arrived = true;
     o.prevWork = !!(o.prevWork || o.prevCount);
-    ['manual', 'prevCount', 'rentLoan', 'mort', 'mortPrev', 'saving', 'rent'].forEach(k => delete o[k]);
+    o.ehr = !!(o.ehr || o.arrived || o.manual); // 서류 도착여부 칸은 없어졌다
+    ['manual', 'arrived', 'prevCount', 'rentLoan', 'mort', 'mortPrev', 'saving', 'rent'].forEach(k => delete o[k]);
     const p = Object.assign(blank(), o); p.id = p.empNo; p.updated = p.updated || '2027-02-03 17:20'; p.editor = p.editor || p.owner || ''; return p; };
   let people = [
     person({ no: '1', dept: '인사팀', empNo: '20110321', name: '오민재', subgroup: '정규직', payArea: '본사', rank: '차장', phone: '010-2201-1101', email: 'minjae.oh@example.com', owner: '김도현', owner2: '최유나', ehr: true, arrived: true, verified: true, review2: true, rentApply: true, rent: '7,200,000', note1: '월세 계약서 주소와 주민등록 주소 일치 확인함', editor: '최유나', updated: '2027-02-03 15:02' }),
@@ -997,7 +997,7 @@ window.MockApi = (function () {
   }, 20000);
 </script>
 <script>function call(e,...t){return new Promise((n,a)=>{if(window.google&&google.script&&google.script.run){const s=e+"#"+ ++call.n,l=window.__calls=window.__calls||{};l[s]=Date.now();const i=e=>t=>{delete l[s],e(t)};google.script.run.withSuccessHandler(i(n)).withFailureHandler(i(a))[e](...t)}else window.MockApi?setTimeout(()=>{try{n(JSON.parse(JSON.stringify(window.MockApi[e](...t))))}catch(e){a(e)}
-},MockApi.delay&&MockApi.delay[e]||120):a(new Error("서버에 연결할 수 없습니다."))})}call.n=0;const BUILD="1208-0911";let D=null,page="dash",reviewTab="mine",reviewStatus="all";const KEEP="\0keep"
+},MockApi.delay&&MockApi.delay[e]||120):a(new Error("서버에 연결할 수 없습니다."))})}call.n=0;const BUILD="1208-1841";let D=null,page="dash",reviewTab="mine",reviewStatus="all";const KEEP="\0keep"
 ;let reviewOwner="",reviewEmp="",picked=new Set,bulkOwner=KEEP,bulkOwner2=KEEP,bulkField="",bulkOn="1",reviewQuery="",logQuery="",noticeFilter="all",showOld=!1,openNotice=null,ruleCat="all",ruleQuery="",openRule=null,fileArea="all",fileQuery="";const $=e=>document.querySelector(e),esc=e=>String(null==e?"":e).replace(/[&<>"']/g,e=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
 }[e])),now=()=>window.MockApi&&MockApi.now?MockApi.now():new Date,pad2=e=>String(e).padStart(2,"0"),todayKey=()=>{const e=now();return`${e.getFullYear()}-${pad2(e.getMonth()+1)}-${pad2(e.getDate())}`};function toast(e){const t=$("#toast");t.textContent=e,t.hidden=!1,clearTimeout(toast.t),toast.t=setTimeout(()=>{t.hidden=!0},3200)}function fail(e){toast(e&&e.message?e.message:String(e))}
 function applyData(e){if(e){if(e.personPatch){const t=e.oldId||e.personPatch.id;let n=D.people.findIndex(e=>e.id===t);n<0&&(n=D.people.findIndex(t=>t.id===e.personPatch.id)),n>=0?D.people[n]=e.personPatch:D.people.push(e.personPatch)}if(e.logAdded){const t=D.logs.findIndex(t=>t._tmp&&t.empNo===e.logAdded.empNo&&t.body===e.logAdded.body);t>=0?D.logs[t]=e.logAdded:D.logs.unshift(e.logAdded)}
@@ -1017,7 +1017,7 @@ function prefetchAdmin(){A||adminLoading||!can("admin")||setTimeout(()=>{!A&&!ad
 clearTimeout(pollTimer),pollTimer=setTimeout(poll,e)}function uiBusy(){if(pending||!$("#scrim").hidden)return!0;const e=document.activeElement;return!(!e||!/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)||"checkbox"===e.type)}function poll(){if(!D||!D.stamp||polling)return;if(document.hidden)return;if(uiBusy())return schedulePoll(15e3);polling=!0;const e=D.year;call("apiPoll",D.stamp).then(t=>{
 if(polling=!1,lastPoll=Date.now(),!D||D.year!==e||t.year!==e)return schedulePoll(POLL_MS);if(uiBusy())return schedulePoll(15e3);const n=POLL_PARTS.filter(e=>void 0!==t[e]);if(D.stamp=t.stamp,n.length){const e={};if(n.forEach(n=>{e[n]=t[n]}),applyData(e),"admin"!==page&&"none"!==page){const e=window.scrollY;render(),window.scrollTo(0,e)}}schedulePoll(POLL_MS)}).catch(()=>{polling=!1,
 schedulePoll(POLL_MS)})}document.addEventListener("visibilitychange",()=>{!document.hidden&&D&&D.stamp&&schedulePoll(Date.now()-lastPoll>3e4?300:POLL_MS)});const STATUS={none:["서류 미도착","plain"],review:["1차 검토중","info"],supp:["미비서류","no"],wait2:["2차 검토 대기","pend"],done:["검토완료","ok"]};function pStatus(e){
-return String(e.missing||"").trim()?"supp":e.arrived||e.ehr?e.verified?e.review2?"done":"wait2":"review":"none"}const statusChip=e=>{const[t,n]=STATUS[pStatus(e)];return`<span class="chip ${n}">${t}</span>`
+return String(e.missing||"").trim()?"supp":e.ehr?e.verified?e.review2?"done":"wait2":"review":"none"}const statusChip=e=>{const[t,n]=STATUS[pStatus(e)];return`<span class="chip ${n}">${t}</span>`
 },isMine=e=>!!D.me.name&&(e.owner===D.me.name||e.owner2===D.me.name),myTodo=e=>e.owner===D.me.name&&["none","review","supp"].includes(pStatus(e))||e.owner2===D.me.name&&"wait2"===pStatus(e),col=e=>D.cols.find(t=>t.k===e),isLead=()=>D.me.isLeader||D.me.isAdmin,ro=()=>!(!D.closed||isLead()),isClosedYear=e=>(D.closedYears||[]).indexOf(e)>=0;function canEdit(e,t,n){if(ro())return!1
 ;if("lead"===t.who)return isLead();if(isLead())return!0;if(!D.me.name)return!1;const a=!e.owner&&n===D.me.name;return"assign"===t.who?"owner"===t.k&&!e.owner:"second"===t.who?e.owner2===D.me.name:e.owner===D.me.name||a}const activeNotice=e=>{const t=todayKey();return(!e.start||e.start<=t)&&(!e.end||e.end>=t)},isRead=e=>D.reads.indexOf(e.id)>=0;function can(e){
 return!!(D&&D.me.menus&&D.me.menus.indexOf(e)>=0)}function render(){document.title=D.team,$("#brandTeam").textContent=D.team

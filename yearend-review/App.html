@@ -516,7 +516,7 @@
   .form .three { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; }
   .form .fld { gap: 2px; }
   .form .fld label { font-size: 12px; color: var(--ink-2); }
-  .form .field-in { padding: 4px 8px; font-size: 13.5px; border-radius: 6px; }
+  .form .field-in { min-height: 0; padding: 4px 8px; font-size: 13.5px; border-radius: 6px; }
   .form textarea.field-in { min-height: 56px !important; }
   .form .bools .check { width: 15px; height: 15px; flex: none; }
   .bools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -1031,7 +1031,7 @@
   /** 상태는 시트 체크 항목으로 자동 판정 (시트에 상태 열을 따로 두지 않는다) */
   function pStatus(p) {
     if (String(p.missing || '').trim()) return 'supp';
-    if (!(p.arrived || p.ehr)) return 'none';
+    if (!p.ehr) return 'none';
     if (!p.verified) return 'review';
     if (!p.review2) return 'wait2';
     return 'done';

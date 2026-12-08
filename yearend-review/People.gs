@@ -727,7 +727,7 @@ function apiTemplateLink(withPeople) {
     ['· [대상자] 시트 2행부터 한 사람씩 적고, 웹앱 서류 검토 > 대상자 업로드에 이 파일을 올리세요.'],
     ['· 성명은 꼭 적어야 합니다. 사원번호가 이미 있으면 그 사람 정보를 갱신하고, 없으면 새로 추가합니다.'],
     ['· 빈 칸은 기존 값을 그대로 둡니다. 필요 없는 열은 비워 두거나 지워도 됩니다.'],
-    ['· 체크 항목(휴직여부, 퇴사여부, 시스템 등록, 서류 도착여부, 종전근무지 여부 등)은 O로 적습니다. 이미 체크된 것을 풀려면 X로 적습니다.'],
+    ['· 체크 항목(휴직여부, 퇴사여부, 종전근무지 여부, 시스템 등록 등)은 O로 적습니다. 이미 체크된 것을 풀려면 X로 적습니다.'],
     [`· 담당자·2차검토 담당자는 [담당자] 목록의 이름과 똑같이 적어야 내 담당으로 연결됩니다: ${staff.join(', ') || '(담당자 없음)'}`],
     ['· 열 순서는 바꿔도 됩니다. 1행 제목(열 이름)으로 맞춥니다.'],
     [''],
@@ -736,7 +736,7 @@ function apiTemplateLink(withPeople) {
   guide.getRange(1, 1, lines.length, 1).setValues(lines);
   guide.getRange('A1').setFontSize(13).setFontWeight('bold');
   guide.getRange(lines.length + 1, 1, 2, 8).setValues([
-    ['No.', '부서', '사원번호', '성명', '직급', '담당자', '2차검토 담당자', '서류 도착여부'],
+    ['No.', '부서', '사원번호', '성명', '직급', '담당자', '2차검토 담당자', '시스템 등록'],
     ['1', '인사팀', '20110321', '홍길동', '과장', staff[0] || '김담당', staff[1] || '이검토', 'O'],
   ]);
   guide.getRange(lines.length + 1, 1, 1, 8).setBackground('#efefef').setFontWeight('bold');
@@ -758,7 +758,7 @@ function apiTemplateLink(withPeople) {
 /** 화면의 검토 상태와 같은 규칙 */
 function statusOf_(p) {
   if (String(p.missing || '').trim()) return '미비서류';
-  if (!(p.arrived || p.ehr)) return '서류 미도착';
+  if (!p.ehr) return '서류 미도착';
   if (!p.verified) return '1차 검토중';
   if (!p.review2) return '2차 검토 대기';
   return '검토완료';

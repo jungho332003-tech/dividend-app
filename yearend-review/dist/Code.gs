@@ -56,15 +56,15 @@ const COLS = [
   // 기본 정보는 총괄·관리자만 고친다. 퇴사자는 명단에서 흐리게 보이고 대시보드 진행률에서 빠진다
   { k: 'leave', l: '휴직여부', t: 'bool', g: '기본 정보', who: 'lead' },
   { k: 'retired', l: '퇴사여부', t: 'bool', re: '^(퇴사|퇴직)(여부)?$', g: '기본 정보', who: 'lead' },
+  // 예전 시트의 "종전근무지"(회사명) 열도 읽는다: 회사명이 적혀 있으면 있음(체크)으로 본다. 기본 정보 칸에 보이지만 1차 담당자도 체크한다
+  { k: 'prevWork', l: '종전근무지 여부', t: 'bool', loose: true, re: '^종전근무지(여부)?$', g: '기본 정보', who: 'first' },
   { k: 'owner', l: '담당자', g: '담당', who: 'assign' },
   { k: 'owner2', l: '2차검토 담당자', g: '담당', who: 'assign' },
   { k: 'review2', l: '2차 서류검토 여부', t: 'bool', g: '2차 검토', who: 'second' },
   // 예전 시트의 "E-HR 등록" 열도 같은 칸으로 읽는다
   { k: 'ehr', l: '시스템 등록', t: 'bool', re: '^(시스템등록|e-?hr등록)$', g: '진행', who: 'first' },
-  { k: 'arrived', l: '서류 도착여부', t: 'bool', g: '진행', who: 'first' },
-  { k: 'verified', l: '서류확인 및 검증', t: 'bool', g: '진행', who: 'first' },
-  // 예전 시트의 "종전근무지"(회사명) 열도 읽는다: 회사명이 적혀 있으면 있음(체크)으로 본다
-  { k: 'prevWork', l: '종전근무지 여부', t: 'bool', loose: true, re: '^종전근무지(여부)?$', g: '진행', who: 'first' },
+  // 예전 시트의 "서류확인 및 검증" 열도 같은 칸으로 읽는다 ("서류 도착여부" 열은 더 쓰지 않는다: 시트에 있어도 그대로 둔다)
+  { k: 'verified', l: '확인 및 검증', t: 'bool', re: '^(서류)?확인및검증$', g: '진행', who: 'first' },
   { k: 'rentLoanApply', l: '주택임차차입금(신청여부)', t: 'bool', g: '주택자금 · 월세', who: 'first' },
   { k: 'mortApply', l: '장기주택저당차입금(신청여부)', t: 'bool', g: '주택자금 · 월세', who: 'first' },
   { k: 'mortNts', l: '장기주택 국세청자료 여부', t: 'bool', g: '주택자금 · 월세', who: 'first' },
@@ -1370,7 +1370,7 @@ function apiTemplateLink(withPeople) {
     ['· [대상자] 시트 2행부터 한 사람씩 적고, 웹앱 서류 검토 > 대상자 업로드에 이 파일을 올리세요.'],
     ['· 성명은 꼭 적어야 합니다. 사원번호가 이미 있으면 그 사람 정보를 갱신하고, 없으면 새로 추가합니다.'],
     ['· 빈 칸은 기존 값을 그대로 둡니다. 필요 없는 열은 비워 두거나 지워도 됩니다.'],
-    ['· 체크 항목(휴직여부, 퇴사여부, 시스템 등록, 서류 도착여부, 종전근무지 여부 등)은 O로 적습니다. 이미 체크된 것을 풀려면 X로 적습니다.'],
+    ['· 체크 항목(휴직여부, 퇴사여부, 종전근무지 여부, 시스템 등록 등)은 O로 적습니다. 이미 체크된 것을 풀려면 X로 적습니다.'],
     [`· 담당자·2차검토 담당자는 [담당자] 목록의 이름과 똑같이 적어야 내 담당으로 연결됩니다: ${staff.join(', ') || '(담당자 없음)'}`],
     ['· 열 순서는 바꿔도 됩니다. 1행 제목(열 이름)으로 맞춥니다.'],
     [''],
@@ -1379,7 +1379,7 @@ function apiTemplateLink(withPeople) {
   guide.getRange(1, 1, lines.length, 1).setValues(lines);
   guide.getRange('A1').setFontSize(13).setFontWeight('bold');
   guide.getRange(lines.length + 1, 1, 2, 8).setValues([
-    ['No.', '부서', '사원번호', '성명', '직급', '담당자', '2차검토 담당자', '서류 도착여부'],
+    ['No.', '부서', '사원번호', '성명', '직급', '담당자', '2차검토 담당자', '시스템 등록'],
     ['1', '인사팀', '20110321', '홍길동', '과장', staff[0] || '김담당', staff[1] || '이검토', 'O'],
   ]);
   guide.getRange(lines.length + 1, 1, 1, 8).setBackground('#efefef').setFontWeight('bold');
@@ -1401,7 +1401,7 @@ function apiTemplateLink(withPeople) {
 /** 화면의 검토 상태와 같은 규칙 */
 function statusOf_(p) {
   if (String(p.missing || '').trim()) return '미비서류';
-  if (!(p.arrived || p.ehr)) return '서류 미도착';
+  if (!p.ehr) return '서류 미도착';
   if (!p.verified) return '1차 검토중';
   if (!p.review2) return '2차 검토 대기';
   return '검토완료';

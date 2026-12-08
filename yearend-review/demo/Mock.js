@@ -37,11 +37,10 @@ window.MockApi = (function () {
   const COLS = [
     ['no', 'No.', '', '기본 정보', 'lead'], ['dept', '부서', '', '기본 정보', 'lead'], ['empNo', '사원번호', '', '기본 정보', 'lead'], ['name', '성명', '', '기본 정보', 'lead'],
     ['subgroup', '사원하위그룹명', '', '기본 정보', 'lead'], ['payArea', '급여영역', '', '기본 정보', 'lead'], ['rank', '직급', '', '기본 정보', 'lead'],
-    ['phone', '전화번호', '', '기본 정보', 'lead'], ['email', '이메일주소', '', '기본 정보', 'lead'], ['leave', '휴직여부', 'bool', '기본 정보', 'lead'], ['retired', '퇴사여부', 'bool', '기본 정보', 'lead', '^(퇴사|퇴직)(여부)?$'],
+    ['phone', '전화번호', '', '기본 정보', 'lead'], ['email', '이메일주소', '', '기본 정보', 'lead'], ['leave', '휴직여부', 'bool', '기본 정보', 'lead'], ['retired', '퇴사여부', 'bool', '기본 정보', 'lead', '^(퇴사|퇴직)(여부)?$'], ['prevWork', '종전근무지 여부', 'bool', '기본 정보', 'first', '^종전근무지(여부)?$', true],
     ['owner', '담당자', '', '담당', 'assign'], ['owner2', '2차검토 담당자', '', '담당', 'assign'],
     ['review2', '2차 서류검토 여부', 'bool', '2차 검토', 'second'], ['ehr', '시스템 등록', 'bool', '진행', 'first', '^(시스템등록|e-?hr등록)$'],
-    ['arrived', '서류 도착여부', 'bool', '진행', 'first'], ['verified', '서류확인 및 검증', 'bool', '진행', 'first'],
-    ['prevWork', '종전근무지 여부', 'bool', '진행', 'first', '^종전근무지(여부)?$', true],
+    ['verified', '확인 및 검증', 'bool', '진행', 'first', '^(서류)?확인및검증$'],
     ['rentLoanApply', '주택임차차입금(신청여부)', 'bool', '주택자금 · 월세', 'first'], ['mortApply', '장기주택저당차입금(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['mortNts', '장기주택 국세청자료 여부', 'bool', '주택자금 · 월세', 'first'], ['savingApply', '주택마련저축(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['savingNts', '주택마련저축 국세청자료 여부', 'bool', '주택자금 · 월세', 'first'], ['rentApply', '월세액(신청여부)', 'bool', '주택자금 · 월세', 'first'],
@@ -52,9 +51,9 @@ window.MockApi = (function () {
   const blank = () => { const p = {}; COLS.forEach(c => { p[c.k] = c.t === 'bool' ? false : ''; }); return p; };
   // 예전 열(수기서류 제출, 종전근무지 회사명·개수, 금액)로 적힌 예시 데이터를 지금 열로 맞춘다
   const person = (o) => {
-    if (o.manual) o.arrived = true;
     o.prevWork = !!(o.prevWork || o.prevCount);
-    ['manual', 'prevCount', 'rentLoan', 'mort', 'mortPrev', 'saving', 'rent'].forEach(k => delete o[k]);
+    o.ehr = !!(o.ehr || o.arrived || o.manual); // 서류 도착여부 칸은 없어졌다
+    ['manual', 'arrived', 'prevCount', 'rentLoan', 'mort', 'mortPrev', 'saving', 'rent'].forEach(k => delete o[k]);
     const p = Object.assign(blank(), o); p.id = p.empNo; p.updated = p.updated || '2027-02-03 17:20'; p.editor = p.editor || p.owner || ''; return p; };
   let people = [
     person({ no: '1', dept: '인사팀', empNo: '20110321', name: '오민재', subgroup: '정규직', payArea: '본사', rank: '차장', phone: '010-2201-1101', email: 'minjae.oh@example.com', owner: '김도현', owner2: '최유나', ehr: true, arrived: true, verified: true, review2: true, rentApply: true, rent: '7,200,000', note1: '월세 계약서 주소와 주민등록 주소 일치 확인함', editor: '최유나', updated: '2027-02-03 15:02' }),
