@@ -698,6 +698,9 @@
   .m-st.hold { color: var(--warn-ink); }
   .m-grid { display: grid; grid-template-columns: 180px 160px minmax(0, 1fr); gap: 12px; }
   .m-edit td { padding: 5px 6px; vertical-align: middle; }
+  .m-edit .m-chk { text-align: center; padding-left: 4px; padding-right: 4px; }
+  .m-edit tr.m-picked td { background: color-mix(in srgb, var(--warn-ink) 7%, transparent); }
+  .m-bulk { display: flex; justify-content: flex-start; margin-bottom: 10px; }
   .m-edit .m-in { width: 100%; min-width: 0; padding: 6px 8px; }
   .m-edit textarea.m-in, .m-edit textarea.mm-in { resize: none; overflow: hidden; min-height: 34px !important; line-height: 1.5; }
   .m-edit .mm-in { width: 100%; min-width: 0; padding: 6px 8px; }
@@ -1814,7 +1817,7 @@
       draft = draftMine;
       return `
         <div class="head">
-          <div><h1>이번 주 주간업무</h1><p>${esc(D.week.thisLabel)} · ${esc(D.week.deadlineText || '')}까지</p></div>
+          <div><h1>이번 주 주간업무</h1></div>
           <div class="head-actions save-top">
             <label><input type="checkbox" class="check" id="doneIn" ${draft.done ? 'checked' : ''}> 작성완료</label>
             <button class="btn primary" id="saveMine">${ic('check', 'sm')}저장</button>
@@ -2452,7 +2455,9 @@
   function minEditorHtml() {
     const d = minDraft;
     const inp = (i, f, v, ph, w) => `<input class="field-in m-in" data-i="${i}" data-f="${f}" value="${esc(v)}" placeholder="${ph}" ${w ? `style="${w}"` : ''} aria-label="${ph}">`;
-    const rows = d.items.map((x, i) => `<tr>
+    const nSel = d.items.filter(x => x._chk).length;
+    const rows = d.items.map((x, i) => `<tr class="${x._chk ? 'm-picked' : ''}">
+        <td class="m-chk"><input type="checkbox" class="check m-sel" data-i="${i}" ${x._chk ? 'checked' : ''} aria-label="${i + 1}번째 항목 선택"></td>
         <td>${inp(i, 'cat', x.cat, '구분')}</td><td>${inp(i, 'sub', x.sub, '세부')}</td>
         <td><textarea class="field-in m-in" data-i="${i}" data-f="content" rows="1" placeholder="내용" aria-label="내용">${esc(x.content)}</textarea></td>
         <td>${minOwnerCell('d', i, x)}</td><td>${minDueCell('d', i, x)}</td>
@@ -2463,10 +2468,10 @@
       <div class="head">
         <div><h1>회의록 ${d.id ? '수정' : '작성'}</h1><p>같은 구분·세부를 연달아 쓰면 표에서 칸이 합쳐집니다. 엑셀에서 여러 칸을 복사해 표 칸에 붙여넣으면 그 자리에 항목으로 들어갑니다.</p></div>
         <div class="head-actions">
-          ${d.id ? '<button class="btn danger" onclick="minDelete()">삭제</button>' : ''}
           <button class="btn" onclick="openMinPaste(true)" title="복사한 표·글을 항목으로 더하기">${ic('paste', 'sm')}붙여넣기</button>
-          <button class="btn" onclick="minDraft=null;render()">취소</button>
+          ${d.id ? '<button class="btn danger" onclick="minDelete()">삭제</button>' : ''}
           <button class="btn primary" id="minSave" onclick="minSave()">저장</button>
+          <button class="btn" onclick="minDraft=null;render()">취소</button>
         </div>
       </div>
       <section class="panel">
@@ -2481,10 +2486,11 @@
         </div>
       </section>
       <section class="panel">
+        <div class="m-bulk"><button class="btn small danger" id="mBulkDel" onclick="minBulkDel()" ${nSel ? '' : 'disabled'}>${ic('x', 'sm')}선택 항목 삭제<span id="mBulkN">${nSel ? ` (${nSel})` : ''}</span></button></div>
         <div class="table-wrap">
           <table class="t m-edit">
-            <colgroup><col style="width:150px"><col style="width:120px"><col><col style="width:130px"><col style="width:150px"><col style="width:125px"><col style="width:110px"></colgroup>
-            <thead><tr><th>구분</th><th>세부</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th><th></th></tr></thead>
+            <colgroup><col style="width:40px"><col style="width:150px"><col style="width:120px"><col><col style="width:130px"><col style="width:150px"><col style="width:125px"><col style="width:110px"></colgroup>
+            <thead><tr><th class="m-chk"><input type="checkbox" class="check" id="mSelAll" ${d.items.length && nSel === d.items.length ? 'checked' : ''} aria-label="모두 선택"></th><th>구분</th><th>세부</th><th>내용</th><th>담당</th><th>기한</th><th>진행상태</th><th></th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
         </div>
@@ -2511,6 +2517,30 @@
     const ins = document.querySelectorAll(`textarea.m-in[data-i="${minDraft.items.length - 1}"]`);
     if (ins[0]) ins[0].focus();
   }
+  /* 회의록 수정: 체크한 항목을 한 번에 지우기 */
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (!minDraft || !el.classList) return;
+    if (el.classList.contains('m-sel')) {
+      const it = minDraft.items[Number(el.dataset.i)]; if (it) it._chk = el.checked;
+      el.closest('tr').classList.toggle('m-picked', el.checked);
+      const n = minDraft.items.filter(x => x._chk).length;
+      const b = $('#mBulkDel'); if (b) b.disabled = !n;
+      const t = $('#mBulkN'); if (t) t.textContent = n ? ` (${n})` : '';
+      const all = $('#mSelAll'); if (all) all.checked = n === minDraft.items.length;
+    } else if (el.id === 'mSelAll') {
+      minDraft.items.forEach(x => { x._chk = el.checked; });
+      render();
+    }
+  });
+  function minBulkDel() {
+    if (!minDraft) return;
+    const n = minDraft.items.filter(x => x._chk).length;
+    if (!n) return;
+    minDraft.items = minDraft.items.filter(x => !x._chk);
+    render();
+    toast(`${n}개 항목을 지웠습니다. [저장]을 눌러야 반영됩니다.`);
+  }
   function minRow(i, dir) {
     const it = minDraft.items;
     if (dir === 0) it.splice(i, 1);
@@ -2521,6 +2551,7 @@
     const d = minDraft;
     if (!d.date) return toast('회의 일자를 골라 주세요.');
     // 서버를 기다리지 않고 바로 반영한다 (실패하면 편집 화면으로 되돌린다)
+    d.items.forEach(x => { delete x._chk; });
     const before = JSON.stringify(D.minutes || []), draft = JSON.parse(JSON.stringify(d));
     const local = Object.assign({}, d, { id: d.id || 'tmp-' + Date.now(), editor: D.me.name, updated: `${dkey(now())} ${pad2(now().getHours())}:${pad2(now().getMinutes())}`,
       items: d.items.filter(x => x.cat || x.sub || x.content) });

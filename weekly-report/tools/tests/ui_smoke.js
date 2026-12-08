@@ -463,6 +463,23 @@ const { chromium } = require('playwright');
   await asUser(minji.email);
   await page.evaluate(() => go('dash'));
 
+  // 24) 회의록 수정: 체크박스로 한 번에 지우기, 버튼 순서(붙여넣기·삭제·저장·취소)
+  await page.evaluate(() => { minSel = '1'; go('weekly'); setTab('weekly', 'min'); minEdit(false); });
+  await idle();
+  ok(await page.evaluate(() => [...document.querySelectorAll('#main .head-actions button')].map(b => b.textContent.trim()).join('/') === '붙여넣기/삭제/저장/취소'), '회의록 수정 버튼 순서: 붙여넣기·삭제·저장·취소');
+  const n0 = await page.evaluate(() => minDraft.items.length);
+  await page.click('#main .m-sel[data-i="0"]');
+  await page.click('#main .m-sel[data-i="1"]');
+  ok(await page.evaluate(() => !document.querySelector('#mBulkDel').disabled && /\(2\)/.test(document.querySelector('#mBulkDel').textContent)), '체크하면 [선택 항목 삭제 (2)]');
+  await page.click('#mBulkDel');
+  ok(await page.evaluate(n => minDraft.items.length === n - 2 && !minDraft.items.some(x => x._chk), n0), '선택 항목 한 번에 삭제');
+  await page.click('#mSelAll');
+  ok(await page.evaluate(() => minDraft.items.every(x => x._chk)), '머리줄 체크: 모두 선택');
+  await page.evaluate(() => { minDraft = null; setTab('weekly', 'mine'); });
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('#main .head p')), '이번 주 주간업무: 주차·마감 문구 없음');
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });
