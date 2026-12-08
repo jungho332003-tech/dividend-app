@@ -1902,7 +1902,7 @@
       });
       return `
         <div class="head">
-          <div><h1>팀 주간보고${D.me.isLeader && s.total - s.done ? `<button class="btn small" onclick="remind()" title="작성완료를 안 한 팀원에게 알림 메일">${ic('bell', 'sm')}미작성자 알림</button>` : ''}</h1><p>작성완료 ${s.done}/${s.total}명 · <span class="dot-inline"></span> 미작성</p></div>
+          <div><h1>팀 주간보고${D.me.isLeader && s.total - s.done ? `<button class="btn small" onclick="remind()" title="작성완료를 안 한 팀원에게 알림 메일">${ic('bell', 'sm')}미작성자 알림</button>` : ''}</h1><p>${weekGap() ? `<b>지난주 보고 (회의용)</b> ${esc(D.week.thisLabel)} · ` : ''}작성완료 ${s.done}/${s.total}명 · <span class="dot-inline"></span> 미작성</p></div>
           <div class="head-actions">
             ${weekPickHtml()}
             <button class="btn primary" onclick="openMeeting()">${ic('users', 'sm')}회의 모드</button>
@@ -5107,7 +5107,7 @@
     const weeks = D.pastWeeks || [];
     if (!weeks.length) return '';
     return `<select class="field-in week-pick" onchange="pickWeek(this.value)" aria-label="주차 고르기 (지난 주간보고)">
-      <option value="" ${pastKey ? '' : 'selected'}>이번 주 · ${esc(D.week.thisLabel)}</option>
+      <option value="" ${pastKey ? '' : 'selected'}>${weekGap() ? '지난주 (회의용)' : '이번 주'} · ${esc(D.week.thisLabel)}</option>
       ${weeks.map(w => `<option value="${esc(w.key)}" ${pastKey === w.key ? 'selected' : ''}>${esc(w.label)}</option>`).join('')}
     </select>`;
   }
@@ -5131,7 +5131,7 @@
         <div><h1>${ic('history', 'sm')}지난 주간보고</h1><p>${esc(pastLabel(pastKey))}${r && r.updated ? ` · 마지막 갱신 ${esc(r.updated)}` : ''}</p></div>
         <div class="head-actions">
           ${weekPickHtml()}
-          <button class="btn" onclick="pickWeek('')">이번 주로</button>
+          <button class="btn" onclick="pickWeek('')">${weekGap() ? '회의용 지난주로' : '이번 주로'}</button>
         </div>
       </div>
       <div class="past-banner">${ic('history', 'sm')}주차를 넘길 때 보관한 주간보고입니다. 고칠 수 없고 보기만 합니다.</div>`;
