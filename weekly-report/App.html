@@ -4673,10 +4673,7 @@
   function dueHtml(it, isThis) {
     if (!it || !it.task) return '';
     if (it.due === '지속') return '<span class="due-cont">지속</span>';
-    if (!it.dueIso) return esc(it.due || '');
-    const days = Math.round((parseD(it.dueIso) - parseD(dkey(now()))) / 864e5);
-    const cls = isThis && days < 0 ? 'due-late' : '';
-    return `<span class="${cls}" ${cls === 'due-late' ? 'title="기한 지남"' : ''}>${esc(it.due)}</span>`;
+    return esc(it.due || ''); // 기한이 지나도 다른 날짜와 같은 색으로 (빨간색 표시 안 함)
   }
 
   /* ----- 팀장 강조(굵게) ----- */
