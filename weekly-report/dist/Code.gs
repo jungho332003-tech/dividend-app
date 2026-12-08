@@ -5083,9 +5083,7 @@ function readBudget_(ss) {
  */
 function apiSaveMyWeek(payload) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'weekly');
-  if (!me.writer) throw new Error('작성 대상 팀원으로 등록되어 있지 않습니다. 관리자에게 [팀원] 시트 등록을 요청하세요.');
+  const me = writerFor_(ctx, payload && payload.as);
 
   const sh = ctx.ss.getSheetByName(SHEET.INPUT_PREFIX + me.name) || createMyInputSheet_(ctx, me);
 
@@ -5101,6 +5099,24 @@ function apiSaveMyWeek(payload) {
   sh.getRange(INPUT.FIRST_ROW, 1, INPUT.ROWS, 6).setValues(thisRows.map((r, i) => r.concat(nextRows[i])));
   sh.getRange(`${INPUT.DONE_CELL}:${INPUT.NOTE_CELL}`).setValues([[!!payload.done], [String(payload.note || '').trim()]]);
   return memberPatch_(ctx, me.name, true);
+}
+
+/**
+ * 누구의 주간업무를 저장하나: 보통은 본인, 관리자는 다른 팀원 것을 대신 쓸 수 있다 (as = 팀원 이름).
+ * 입력시트는 본인 + 관리자만 편집할 수 있게 잠겨 있으므로 대신 쓰기도 관리자만.
+ */
+function writerFor_(ctx, as) {
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'weekly');
+  const name = String(as || '').trim();
+  if (name && name !== me.name) {
+    if (!me.isAdmin) throw new Error('다른 사람의 주간업무는 관리자만 대신 작성할 수 있습니다.');
+    const m = ctx.members.find(x => x.name === name);
+    if (!m || !m.write) throw new Error(`${name}님은 작성 대상 팀원이 아닙니다.`);
+    return { email: m.email || '', name: m.name, writer: true, isAdmin: false, proxy: me.name };
+  }
+  if (!me.writer) throw new Error('작성 대상 팀원으로 등록되어 있지 않습니다. 관리자에게 [팀원] 시트 등록을 요청하세요.');
+  return me;
 }
 
 /**
@@ -5135,9 +5151,7 @@ function createMyInputSheet_(ctx, me) {
  */
 function apiSavePreWeek(payload) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'weekly');
-  if (!me.writer) throw new Error('작성 대상 팀원으로 등록되어 있지 않습니다. 관리자에게 [팀원] 시트 등록을 요청하세요.');
+  const me = writerFor_(ctx, payload && payload.as);
   const sh = ctx.ss.getSheetByName(SHEET.INPUT_PREFIX + me.name) || createMyInputSheet_(ctx, me);
   ensurePreArea_(sh, ctx);
 

@@ -459,8 +459,10 @@ window.MockApi = (function () {
     },
     apiSaveMyWeek(payload) {
       const m = meInfo();
-      if (!m.writer) throw new Error('작성 대상 팀원이 아닙니다.');
-      const x = inputs[m.name];
+      const who = payload.as && payload.as !== m.name ? payload.as : m.name;
+      if (who !== m.name && !m.isAdmin) throw new Error('다른 사람의 주간업무는 관리자만 대신 작성할 수 있습니다.');
+      if (who === m.name && !m.writer) throw new Error('작성 대상 팀원이 아닙니다.');
+      const x = inputs[who];
       x.thisWeek = payload.thisWeek.map(i => [i.task, i.due, !!i.imp]);
       x.nextWeek = payload.nextWeek.map(i => [i.task, i.due, !!i.imp]);
       x.note = payload.note;
@@ -468,7 +470,9 @@ window.MockApi = (function () {
       return api.apiBootstrap();
     },
     apiSavePreWeek(payload) {
-      const x = inputs[meInfo().name];
+      const m = meInfo(), who = payload.as && payload.as !== m.name ? payload.as : m.name;
+      if (who !== m.name && !m.isAdmin) throw new Error('다른 사람의 주간업무는 관리자만 대신 작성할 수 있습니다.');
+      const x = inputs[who];
       x.pre = payload.clear ? null : { exists: true, note: payload.note, thisWeek: payload.thisWeek.map(i => [i.task, i.due, !!i.imp]), nextWeek: payload.nextWeek.map(i => [i.task, i.due, !!i.imp]) };
       return api.apiBootstrap();
     },

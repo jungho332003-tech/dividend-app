@@ -721,7 +721,11 @@
   .wk-row-top b { font-size: 15px; }
   .wk-row-lbl { color: var(--ink-2); font-size: 13.5px; }
   .wk-rows-h { display: flex; align-items: center; gap: 6px; margin: 22px 0 8px; font-size: 14px; color: var(--ink-2); }
-  .wk-back { margin-bottom: 4px; }
+  .wk-back { margin-bottom: 4px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .as-banner { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent-2); background: var(--accent-soft); border-radius: 99px; padding: 4px 12px; }
+  .as-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .as-pick select { width: auto; min-width: 120px; }
+  .as-row { justify-content: flex-end; margin-bottom: 10px; }
   .wk-back .btn { padding-left: 4px; }
   .past-mine { display: flex; flex-direction: column; gap: 12px; }
   .past-mine .msec ul { list-style: none; margin: 0; padding: 0; }
@@ -1488,6 +1492,28 @@
   }
 
   function mineMember() { return D.members.find(m => m.name === D.me.name); }
+  /* 관리자: 다른 팀원의 주간업무를 대신 작성 (weeklyAs = 그 사람 이름, '' = 본인) */
+  let weeklyAs = '';
+  let weeklyLeaderInit = false;
+  const weekWriter = () => weeklyAs || D.me.name;
+  const weekMember = () => D.members.find(m => m.name === weekWriter());
+  const canWriteWeek = () => (weeklyAs ? !!D.me.isAdmin : !!D.me.writer);
+  function setWeeklyAs(name) {
+    weeklyAs = name && name !== D.me.name ? name : '';
+    draft = draftMine = draftPre = null; myPastKey = null;
+    if (/^(mine|pre|past)$/.test(weeklyTab)) weeklyTab = 'my';
+    render();
+  }
+  /** 관리자에게만: 누구 주간업무를 쓸지 고르기 */
+  function weekAsPick() {
+    if (!D.me.isAdmin) return '';
+    const list = D.members.filter(m => m.name);
+    return `<label class="as-pick">${ic('users', 'sm')}작성자
+      <select class="field-in" onchange="setWeeklyAs(this.value)" aria-label="누구의 주간업무를 쓸지">
+        ${D.me.writer ? `<option value="" ${weeklyAs ? '' : 'selected'}>${esc(D.me.name)} (본인)</option>` : ''}
+        ${list.filter(m => m.name !== D.me.name).map(m => `<option value="${esc(m.name)}" ${weeklyAs === m.name ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+      </select></label>`;
+  }
   /** 휴무계획/특이사항 = 캘린더·휴가 등록에서 온 휴무 + 직접 쓴 내용 */
   function noteOf(m) {
     const n = String(m.note || '').trim();
@@ -1737,14 +1763,16 @@
 
     weekly() {
       const s = stats();
-      const mine = mineMember();
-      // 팀장: 내 주간업무·미리 쓰기 탭 없이 팀 주간보고부터
-      const boss = !!D.me.isLeader;
+      if (D.me.isAdmin && !D.me.writer && !weeklyAs && D.members[0]) weeklyAs = D.members[0].name; // 작성 대상이 아닌 관리자는 첫 팀원부터
+      const mine = weekMember();
+      // 팀장: 내 주간업무·미리 쓰기 탭 없이 팀 주간보고부터 (관리자인 팀장은 대신 쓰기를 위해 탭을 보인다)
+      const boss = !!D.me.isLeader && !D.me.isAdmin;
+      if (D.me.isLeader && !weeklyLeaderInit) { weeklyLeaderInit = true; if (/^(my|mine|pre|past)$/.test(weeklyTab)) weeklyTab = 'team'; } // 팀장은 처음엔 팀 주간보고부터
       const myTab = /^(my|mine|pre|past)$/.test(weeklyTab);
       if (boss && myTab) weeklyTab = 'team';
       if (weeklyTab === 'past' && !myPastKey) weeklyTab = 'my';
       const tabs = `<div class="subtabs" role="tablist">
-        ${boss ? '' : `<button role="tab" aria-selected="${myTab && !boss}" onclick="setTab('weekly','my')">내 주간업무 ${mine ? (mine.done ? '<span class="chip ok">완료</span>' : '<span class="chip no">작성 전</span>') : ''}</button>`}
+        ${boss ? '' : `<button role="tab" aria-selected="${myTab && !boss}" onclick="setTab('weekly','my')">${weeklyAs ? `${esc(weeklyAs)} 주간업무` : '내 주간업무'} ${mine ? (mine.done ? '<span class="chip ok">완료</span>' : '<span class="chip no">작성 전</span>') : ''}</button>`}
         <button role="tab" aria-selected="${weeklyTab === 'team'}" onclick="setTab('weekly','team')">팀 주간보고 <span class="chip plain">${s.done}/${s.total}</span></button>
         <button role="tab" aria-selected="${weeklyTab === 'hr'}" onclick="setTab('weekly','hr')">인사현황 ${hrCount() ? `<span class="chip plain">${hrCount()}</span>` : ''}</button>
         <button role="tab" aria-selected="${weeklyTab === 'min'}" onclick="setTab('weekly','min')">회의록 ${minList().length ? `<span class="chip plain">${minList().length}</span>` : ''}</button>
@@ -1769,8 +1797,8 @@
 
   Object.assign(VIEWS, {
     mine() {
-      const m = mineMember();
-      if (!D.me.writer || !m) {
+      const m = weekMember();
+      if (!canWriteWeek() || !m) {
         return `<div class="head"><div><h1>내 주간업무</h1></div></div>
           <div class="notice">${D.me.isLeader ? '팀장님은 작성 대상이 아닙니다. [팀 주간보고]에서 코멘트를 남길 수 있습니다.' : '작성 대상 팀원으로 등록되어 있지 않습니다. 관리자에게 [팀원] 시트 등록을 요청하세요.'}</div>`;
       }
@@ -1807,8 +1835,8 @@
     },
 
     pre() {
-      const m = mineMember();
-      if (!D.me.writer || !m) return VIEWS.mine();
+      const m = weekMember();
+      if (!canWriteWeek() || !m) return VIEWS.mine();
       const p = m.pre || { exists: false, thisWeek: [], nextWeek: [], note: '' };
       if (!draftPre || draftPre.name !== m.name || draftPre.week !== D.week.key) {
         // 처음이면 이번 주에 적어둔 "차주 주요업무"를 다음 주의 금주로 불러온다
@@ -4593,8 +4621,8 @@
   /** 누르자마자 화면에 반영하고, 서버 저장은 뒤에서 한다. 실패하면 되돌리고 작성 내용을 살려둔다. */
   function saveMine() {
     const out = draftOut;
-    const payload = { thisWeek: out(draft.thisWeek), nextWeek: out(draft.nextWeek), note: draft.note.trim(), done: draft.done };
-    const i = D.members.findIndex(m => m.name === D.me.name);
+    const payload = { thisWeek: out(draft.thisWeek), nextWeek: out(draft.nextWeek), note: draft.note.trim(), done: draft.done, as: weeklyAs || undefined };
+    const i = D.members.findIndex(m => m.name === weekWriter());
     const before = D.members[i];
     const keepDraft = draft;
     D.members[i] = Object.assign({}, before, { done: payload.done, note: payload.note, thisWeek: payload.thisWeek.map(toItem), nextWeek: payload.nextWeek.map(toItem) });
@@ -4615,7 +4643,8 @@
   /** 다음 주 미리 쓰기 저장(clear=true면 지우기). 화면은 바로 바꾸고 저장은 뒤에서 한다. */
   function savePre(clear) {
     const payload = clear ? { clear: true } : { thisWeek: draftOut(draft.thisWeek), nextWeek: draftOut(draft.nextWeek), note: draft.note.trim() };
-    const i = D.members.findIndex(m => m.name === D.me.name);
+    payload.as = weeklyAs || undefined;
+    const i = D.members.findIndex(m => m.name === weekWriter());
     const before = D.members[i];
     const keepDraft = draft;
     D.members[i] = Object.assign({}, before, {
@@ -4964,8 +4993,8 @@
   let myPastKey = null; // 내 주간업무에서 보고 있는 지난 주
   /** 내 주간업무 목록: 다음 주 미리 쓰기 · 이번 주 · 지난 주 → 누르면 입력(보기) 화면 */
   function myWeekList() {
-    const m = mineMember();
-    if (!D.me.writer || !m) return VIEWS.mine();
+    const m = weekMember();
+    if (!canWriteWeek() || !m) return (D.me.isAdmin ? `<div class="head-actions as-row">${weekAsPick()}</div>` : '') + VIEWS.mine();
     const pre = m.pre && m.pre.exists ? m.pre : null;
     const row = (onclick, tag, label, chip) => `<button type="button" class="wk-row" onclick="${onclick}">
         <span class="wk-row-main"><span class="wk-row-top"><b>${tag}</b><span class="wk-row-lbl">${esc(label)}</span>${chip}</span></span>
@@ -4975,18 +5004,18 @@
       row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>'),
     ];
     const past = (D.pastWeeks || []).map((w, i) => {
-      const r = pastData[w.key], me = r && r.members.find(x => x.name === D.me.name);
+      const r = pastData[w.key], me = r && r.members.find(x => x.name === weekWriter());
       return row(`myPastPick('${esc(w.key)}')`, i === 0 ? '지난주' : '지난 주', w.label, me ? (me.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>') : '');
     });
-    return `<div class="head"><div><h1>내 주간업무</h1><p>주차를 누르면 입력 화면이 열립니다.</p></div></div>
+    return `<div class="head"><div><h1>${weeklyAs ? `${esc(weeklyAs)}님 주간업무` : '내 주간업무'}</h1><p>주차를 누르면 입력 화면이 열립니다.</p></div><div class="head-actions">${weekAsPick()}</div></div>
       <section class="panel wk-rows">${rows.join('')}</section>
       ${past.length ? `<h3 class="wk-rows-h">${ic('history', 'sm')}지난 주간업무</h3><section class="panel wk-rows">${past.join('')}</section>` : ''}`;
   }
   /** 입력(보기) 화면 위에 [목록] 단추 */
   function myWeekDetail(content) {
-    const m = mineMember();
-    if (!D.me.writer || !m) return content;
-    return `<div class="wk-back"><button type="button" class="btn small ghost" onclick="setTab('weekly','my')">${ic('chevL', 'sm')}목록</button></div>${content}`;
+    const m = weekMember();
+    if (!canWriteWeek() || !m) return content;
+    return `<div class="wk-back"><button type="button" class="btn small ghost" onclick="setTab('weekly','my')">${ic('chevL', 'sm')}목록</button>${weeklyAs ? `<span class="as-banner">${ic('users', 'sm')}<b>${esc(weeklyAs)}</b>님 주간업무를 대신 작성하는 중</span>` : ''}</div>${content}`;
   }
   function myPastPick(k, quiet) {
     myPastKey = k; weeklyTab = 'past';
@@ -5003,8 +5032,8 @@
     const r = pastData[myPastKey];
     const head = `<div class="head"><div><h1>${ic('history', 'sm')}지난 주간업무</h1><p>${esc(pastLabel(myPastKey))}</p></div></div>`;
     if (!r) return head + '<section class="panel"><div class="loading">불러오는 중…</div></section>';
-    const me = r.members.find(x => x.name === D.me.name);
-    if (!me) return head + '<div class="notice">이 주에는 내 주간업무가 없습니다.</div>';
+    const me = r.members.find(x => x.name === weekWriter());
+    if (!me) return head + '<div class="notice">이 주에는 주간업무가 없습니다.</div>';
     const list = items => items.length
       ? `<ul>${items.map(it => `<li class="${it.bold ? 'mk' : ''}"><span>${esc(it.task)}</span><em>${esc(it.due)}</em></li>`).join('')}</ul>`
       : '<p class="none">작성한 업무가 없습니다.</p>';
@@ -6216,7 +6245,7 @@
     bar.hidden = false;
     bar.innerHTML = `<b>예시 화면</b><span>모든 이름·금액은 예시 데이터입니다.</span>
       <label>보는 사람 <select id="demoUser">${MockApi.users().map(u => `<option value="${esc(u.email)}" ${u.email === D.me.email ? 'selected' : ''}>${esc(u.name)} (${esc(u.role)})</option>`).join('')}</select></label>`;
-    $('#demoUser').onchange = e => { MockApi.setUser(e.target.value); draft = draftMine = draftPre = null; upcoming = null; calCache = {}; A = null; pastKey = null; myPastKey = null; lvData = null; load(); };
+    $('#demoUser').onchange = e => { MockApi.setUser(e.target.value); draft = draftMine = draftPre = null; upcoming = null; calCache = {}; A = null; pastKey = null; myPastKey = null; weeklyAs = ''; weeklyLeaderInit = false; weeklyTab = 'my'; lvData = null; load(); };
   }
 
   load();

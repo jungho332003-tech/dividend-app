@@ -71,6 +71,9 @@ ok(after.members.find(m => m.name === '김민지').thisWeek[0].task === '연말�
 const pre = call('다음 주 미리 쓰기', 'apiSavePreWeek', [{ thisWeek: [{ task: '1월 업무', due: '' }], nextWeek: [], note: '' }], MINJI);
 ok(pre.memberPatch.pre.exists && pre.memberPatch.pre.thisWeek.length === 1, '미리 쓰기 저장');
 expectError('apiSaveMyWeek', [week], LEADER, /작성 대상/, '팀장은 주간업무 작성 대상 아님');
+const px = call('관리자 대신 작성', 'apiSaveMyWeek', [Object.assign({}, week, { as: '이준호', done: false, thisWeek: [{ task: '관리자가 대신 쓴 업무', due: '지속' }] })], ADMIN);
+ok(px.memberPatch && px.memberPatch.name === '이준호' && px.memberPatch.thisWeek[0].task === '관리자가 대신 쓴 업무', '관리자: 다른 팀원 주간업무 대신 작성');
+expectError('apiSaveMyWeek', [Object.assign({}, week, { as: '이준호' })], MINJI, /관리자만 대신/, '팀원은 남의 주간업무 대신 작성 못 함');
 
 /* ---------- 자동 갱신 ---------- */
 const r1 = call('자동 갱신 (주간업무만 바뀜)', 'apiRefresh', [boot2.ver || {}], JUNHO, { measure: true });

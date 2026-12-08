@@ -424,6 +424,24 @@ const { chromium } = require('playwright');
   ok(await page.evaluate(() => [...document.querySelectorAll('#main .rule button')].some(b => b.textContent.trim() === '수정') && ![...document.querySelectorAll('#main .rule button')].some(b => b.textContent.trim() === '삭제')), '팀원: 수정은 되고 삭제 단추는 없음');
   await page.evaluate(() => go('dash'));
 
+  // 21) 관리자: 다른 팀원 주간업무 대신 작성
+  await asUser('sejin.oh@example.com');
+  await page.evaluate(() => { go('weekly'); setTab('weekly', 'my'); });
+  await idle();
+  ok(await page.evaluate(() => !!document.querySelector('.as-pick select') && !!weeklyAs), '관리자: 작성자 고르기 (작성 대상이 아니면 첫 팀원부터)');
+  const proxyName = await page.evaluate(() => D.members[1].name);
+  await page.selectOption('.as-pick select', proxyName);
+  await idle();
+  await page.click('.wk-rows .wk-row >> nth=0');
+  await idle();
+  ok(await page.evaluate(n => !!document.querySelector('.as-banner') && document.querySelector('.as-banner').textContent.includes(n) && !!document.querySelector('#saveMine'), proxyName), '대신 작성 화면 (안내 띠)');
+  await page.evaluate(() => { const t = document.querySelector('#list-thisWeek textarea.task-in'); t.value = '대신 쓴 업무 (예시)'; t.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.click('#saveMine');
+  await page.waitForTimeout(1500);
+  ok(await page.evaluate(n => D.members.find(m => m.name === n).thisWeek[0].task === '대신 쓴 업무 (예시)', proxyName), '대신 작성 저장 → 그 팀원 주간업무에 반영');
+  await asUser(minji.email);
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });
