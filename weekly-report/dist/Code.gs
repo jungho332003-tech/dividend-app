@@ -4862,9 +4862,9 @@ function apiSaveDash(prefs) {
   const props = PropertiesService.getUserProperties();
   if (!prefs) { props.deleteProperty(DASH_KEY); return null; } // 기본으로
   const size = {};
-  Object.keys(prefs.size || {}).slice(0, 30).forEach(k => { const v = Number(prefs.size[k]); if (/^[a-z0-9-]{1,20}$/.test(k) && v === Math.round(v) && v >= 2 && v <= 12) size[k] = v; }); // 12칸 중 2~12
+  Object.keys(prefs.size || {}).slice(0, 30).forEach(k => { const v = Number(prefs.size[k]); if (/^[a-z0-9-]{1,20}$/.test(k) && [4, 6, 8, 12].indexOf(v) >= 0) size[k] = v; }); // 1/3 · 1/2 · 2/3 · 전체
   const h = {};
-  Object.keys(prefs.h || {}).slice(0, 30).forEach(k => { const v = Number(prefs.h[k]); if (/^[a-z0-9-]{1,20}$/.test(k) && v === Math.round(v) && v >= 1 && v <= 12) h[k] = v; }); // 높이(칸 1~12)
+  Object.keys(prefs.h || {}).slice(0, 30).forEach(k => { const v = Number(prefs.h[k]); if (/^[a-z0-9-]{1,20}$/.test(k) && v === Math.round(v) && v >= 2 && v <= 5) h[k] = v; }); // 높이(칸 2~5)
   const clean = { order: ids(prefs.order), hide: ids(prefs.hide), size: size, h: h };
   props.setProperty(DASH_KEY, JSON.stringify(clean));
   return clean;

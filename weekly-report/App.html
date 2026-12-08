@@ -795,14 +795,11 @@
   .dcell > .panel > :not(.panel-head) { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-width: thin; }
   .dcell > .panel.memo-box #memoIn { min-height: 0; height: 100%; resize: none; }
   .dcell > .kpi { min-height: 0; overflow: hidden; justify-content: center; }
-  .dcell.k-mini > .kpi { flex-direction: row; align-items: center; gap: 10px; padding: 10px 16px; }
-  .dcell.k-mini > .kpi .kpi-ico, .dcell.k-mini > .kpi .sub, .dcell.k-mini > .kpi .meter { display: none; }
-  .dcell.k-mini > .kpi .label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dcell.k-mini > .kpi .value { font-size: 22px; }
   .dcell.k-big > .kpi .value { font-size: 40px; }
-  .dcell.k-narrow > .kpi .kpi-ico { display: none; }
-  .dcell.k-narrow > .kpi .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dcell.compact > .panel { padding-top: 14px; padding-bottom: 10px; }
+  .dcell.tiny > .panel { padding-top: 10px; padding-bottom: 6px; }
+  .dcell.tiny .panel-head { margin-bottom: 4px; }
+  .dcell.tiny .panel-head h2 small, .dcell.tiny .panel-head .memo-st { display: none; }
   .dcell.compact .ag .ds, .dcell.compact .todo-row .t small, .dcell.compact .key-sub, .dcell.compact .ag-day { display: none; }
   .dcell.compact .ag, .dcell.compact .todo-row, .dcell.compact .due-row, .dcell.compact .list-row { padding: 6px 0; }
   .dcell.narrow .key-row { grid-template-columns: 44px minmax(0, 1fr); }
@@ -5125,13 +5122,13 @@
   /* ================= 대시보드 설정: 화면에서 바로 (끌어서 위치, − + 너비, × 숨기기 · 사람마다 저장) ================= */
   let dashAll = [];   // 이번에 그린 대시보드 칸 [{id, name, kpi}]
   let dashEdit = null; // 편집 중인 설정 {order, hide, size}
-  const DASH_SIZES = [3, 4, 6, 8, 9, 12]; // 12칸 기준 너비
-  const DASH_LABEL = { 3: '1/4', 4: '1/3', 6: '1/2', 8: '2/3', 9: '3/4', 12: '전체' };
+  const DASH_SIZES = [4, 6, 8, 12]; // 12칸 기준 너비: 1/3 · (1/2: 기본) · 2/3 · 전체
+  const DASH_LABEL = { 4: '1/3', 6: '1/2', 8: '2/3', 12: '전체' };
   function dashPrefs() { return dashEdit || D.dash || {}; }
-  /** 높이: 가로처럼 칸 단위 (한 칸 64px + 간격). 요약 숫자 1~4칸(기본 2), 나머지 3~12칸(기본 5) */
+  /** 높이: 칸 단위 (한 칸 64px + 간격), 모두 2~5칸 (기본: 요약 숫자 2칸, 나머지 5칸) */
   const DASH_ROW = 64;
-  const dashRowMin = id => id.indexOf('k-') === 0 ? 1 : 3;
-  const dashRowMax = id => id.indexOf('k-') === 0 ? 4 : 12;
+  const dashRowMin = () => 2;
+  const dashRowMax = () => 5;
   function dashRows(id, P) {
     const v = (P.h || {})[id];
     if (v === Math.round(v) && v >= dashRowMin(id) && v <= dashRowMax(id)) return v;
@@ -5140,12 +5137,13 @@
   /** 크기별로 내용을 알맞게: 낮으면 부가 설명을 빼고, 좁으면 덜 중요한 열을 뺀다 */
   function dashFitCls(id, span, rows) {
     const c = [];
-    if (id.indexOf('k-') === 0) { if (rows === 1) c.push('k-mini'); else if (rows >= 3) c.push('k-big'); if (span <= 3) c.push('k-narrow'); }
-    else { if (rows <= 3) c.push('compact'); if (span <= 4) c.push('narrow'); }
+    if (id.indexOf('k-') === 0) { if (rows >= 3) c.push('k-big'); }
+    else { if (rows <= 3) c.push('compact'); if (rows <= 2) c.push('tiny'); if (span <= 4) c.push('narrow'); }
     return c.join(' ');
   }
   const dashLabel = n => DASH_LABEL[n] || `${n}/12`;
-  const dashOkSpan = v => v === Math.round(v) && v >= 2 && v <= 12;
+  const dashOkSpan = v => DASH_SIZES.indexOf(v) >= 0;
+  const dashSnap = raw => DASH_SIZES.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a)); // 가장 가까운 단계로
   /** 기본 너비: 요약 숫자 1/3, 칸 1/2 (예전 "한 칸씩" 설정이면 전체) */
   function dashSpan(id, P) {
     const v = (P.size || {})[id];
@@ -5255,7 +5253,7 @@
       if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) > 3) moved = true;
       if (!moved) return;
       if (mode !== 'h') {
-        const n = Math.max(2, Math.min(12, Math.round((r0.width + (ev.clientX - startX) + gap) / colW)));
+        const n = dashSnap((r0.width + (ev.clientX - startX) + gap) / colW);
         if (n !== span) { span = n; cell.style.setProperty('--span', n); if (label) label.textContent = `${dashLabel(n)} · ${rows}칸`; }
       }
       if (mode !== 'w') {
