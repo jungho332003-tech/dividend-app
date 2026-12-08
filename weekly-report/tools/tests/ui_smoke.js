@@ -451,6 +451,18 @@ const { chromium } = require('playwright');
   ok(await page.evaluate(() => { const b = [...document.querySelectorAll('.wk-rows')[1].querySelectorAll('.wk-row b')].map(x => x.textContent); return b.length && b.every(t => /월 \d주/.test(t) && !/지난/.test(t)); }), '지난 주간업무: "지난주" 없이 주차만');
   await page.evaluate(() => go('dash'));
 
+  // 23) 편성 예산 없음: 예산 설정은 목록만, 신청 창에 현재예산 표시 없음
+  await asUser('sejin.oh@example.com');
+  await page.evaluate(() => { go('budget'); setTab('budget', 'setup'); });
+  await idle();
+  ok(await page.evaluate(() => !/편성/.test(document.querySelector('#main').textContent) && /코스트센터/.test(document.querySelector('#main').textContent)), '예산 설정: 편성 예산 없이 코스트센터·계정과목 목록만');
+  await page.evaluate(() => { setTab('budget', 'list'); openBudgetForm(); });
+  await idle();
+  ok(await page.evaluate(() => !/현재예산/.test(document.querySelector('#modal').textContent) && document.querySelectorAll('#bFrom option').length > 1), '예산전용 신청: 현재예산 표시 없이 목록에서 고르기');
+  await page.evaluate(() => closeModal());
+  await asUser(minji.email);
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

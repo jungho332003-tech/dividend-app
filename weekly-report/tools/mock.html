@@ -148,7 +148,7 @@ window.MockApi = (function () {
   const costList = [{ code: '1100', name: '인사팀' }, { code: '1200', name: '인재개발팀' }];
   const acctList = accounts.map(a => ({ code: a.code, name: a.name }));
   function budgetData() { return { accounts: accountRows(), costs: costList, acctList: acctList, requests: requests.slice().reverse().map(r => Object.assign({ files: [] }, r)) }; }
-  const codeOf = (cost, name) => (accounts.find(a => a.cost === cost && a.name === name) || {}).code || '';
+  const codeOf = (cost, name) => (acctList.find(a => a.name === name) || {}).code || '';
   const requests = [
     { row: 2, id: 'BT-2026-001', date: '2026-08-12 10:21', month: '2026-08', req: '박서연', fromCost: '1200', from: '행사비', toCost: '1200', to: '교육훈련비', amount: 1500000, reason: '하반기 리더십 교육 대상자 증가 (18명 → 26명)' },
     { row: 3, id: 'BT-2026-002', date: '2026-09-03 09:40', month: '2026-09', req: '이준호', fromCost: '1100', from: '회의비', toCost: '1100', to: '채용비', amount: 600000, reason: '경력 채용 면접자 교통비 지원' },
@@ -402,12 +402,12 @@ window.MockApi = (function () {
       status: { resources: { sheet: { ok: true, name: '인사팀 업무관리' }, folder: { ok: true, name: '인사팀 업무관리 첨부' }, calendar: { ok: true, name: '인사팀 공유 캘린더' }, recruit: settings.recruitCalendarId ? { ok: true, name: '인사팀 채용' } : undefined, extra: String(settings.extraCalendars || '').split(/\s+/).filter(Boolean).map((id, i) => i === 0 ? { id, ok: true, name: '회사 공용 캘린더' } : { id, ok: false, error: '캘린더를 찾을 수 없거나 볼 권한이 없습니다.' }) }, people: st },
     };
   }
+  /** 신청할 수 있는 코스트 × 계정과목 (편성 예산 없이 두 목록의 조합) */
   function accountRows() {
-    return accounts.map(a => {
-      const inAmt = requests.filter(r => r.toCost === a.cost && r.to === a.name).reduce((s, r) => s + r.amount, 0);
-      const outAmt = requests.filter(r => r.fromCost === a.cost && r.from === a.name).reduce((s, r) => s + r.amount, 0);
-      return Object.assign({}, a, { inAmt, outAmt, current: a.budget + inAmt - outAmt });
-    });
+    const costs = costList.length ? costList.map(c => c.code) : [''];
+    const out = [];
+    costs.forEach(cost => acctList.forEach(a => out.push({ cost, code: a.code, name: a.name })));
+    return out;
   }
   function sortedBoard() { return board.slice().sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); }
 
@@ -478,8 +478,7 @@ window.MockApi = (function () {
     },
     apiSubmitBudget(form) {
       const amount = Number(form.amount);
-      const a = accountRows().find(x => x.cost === form.fromCost && x.name === form.from);
-      if (amount > a.current) throw new Error(`현재예산을 초과합니다. (${form.fromCost} / ${a.code} ${form.from} 현재예산 ${a.current.toLocaleString()}원)`);
+      if (!accountRows().some(x => x.cost === form.fromCost && x.name === form.from)) throw new Error('코스트센터·계정과목 목록에 없습니다.');
       const id = `BT-2026-${String(requests.length + 1).padStart(3, '0')}`;
       requests.push({ row: requests.length + 2, id, date: stamp(), month: form.month, req: meInfo().name || form.requester, fromCost: form.fromCost, fromCode: codeOf(form.fromCost, form.from), from: form.from, toCost: form.toCost, toCode: codeOf(form.toCost, form.to), to: form.to, amount, reason: form.reason });
       return api.apiBootstrap();
@@ -589,22 +588,15 @@ window.MockApi = (function () {
     apiSaveDash(p) { dashStore[me] = p ? { order: p.order || [], hide: p.hide || [], size: Object.assign({}, p.size), h: Object.assign({}, p.h) } : null; return dashStore[me]; },
     apiSaveMemo(day, text) { const m = memoStore[me] = memoStore[me] || {}; if (String(text).trim()) m[day] = text; else delete m[day]; return true; },
     apiSaveAccounts(data, force) {
-      const rows = data.rows.filter(a => a.cost || a.name || a.budget);
-      rows.forEach((a, i) => { if (!String(a.name).trim()) throw new Error(`편성 예산 ${i + 1}번째 줄: 계정과목을 골라 주세요.`); });
-      const keys = rows.map(a => a.cost.trim() + '|' + a.name.trim());
-      const dup = keys.find((k, i) => keys.indexOf(k) !== i);
-      if (dup) throw new Error(`같은 코스트·계정과목이 두 번 있습니다: ${dup.replace('|', ' / ')}`);
+      const costs = data.costs.filter(c => c.code).map(c => c.code.trim()), names = data.accts.filter(a => a.name).map(a => a.name.trim());
       if (!force) {
-        const before = accounts.map(a => a.cost + '|' + a.name);
         const used = {};
         requests.filter(r => !r.canceled).forEach(r => { used[r.fromCost + '|' + r.from] = `${r.fromCost} / ${r.from}`; used[r.toCost + '|' + r.to] = `${r.toCost} / ${r.to}`; });
-        const lost = Object.keys(used).filter(k => before.includes(k) && !keys.includes(k)).map(k => used[k]);
+        const lost = Object.keys(used).filter(k => { const p = k.split('|'); return (p[0] && costs.length && !costs.includes(p[0])) || !names.includes(p[1]); }).map(k => used[k]);
         if (lost.length) return { needConfirm: true, lost: lost };
       }
       costList.length = 0; data.costs.filter(c => c.code).forEach(c => costList.push({ code: c.code.trim(), name: c.name.trim() }));
       acctList.length = 0; data.accts.filter(a => a.name).forEach(a => acctList.push({ code: a.code.trim(), name: a.name.trim() }));
-      accounts.length = 0;
-      rows.forEach(a => accounts.push({ cost: a.cost.trim(), code: a.code.trim(), name: a.name.trim(), budget: Number(a.budget) || 0 }));
       return { budget: budgetData() };
     },
     apiAddEvent(ev) {

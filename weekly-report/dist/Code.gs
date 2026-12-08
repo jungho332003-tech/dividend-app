@@ -502,7 +502,7 @@ function initialize() {
   ensureHeader_(ss.getSheetByName(SHEET.MEMBERS), 9, '채용담당(Y/N)');
   if (!ss.getSheetByName(SHEET.REPORT)) ss.insertSheet(SHEET.REPORT, 0);
 
-  SpreadsheetApp.getUi().alert('기본 시트를 만들었습니다.\n\n[팀원] 시트에 이름·이메일을, [예산과목] 시트에 과목·편성액을 입력한 뒤\n"2. 팀원 입력시트 만들기 + 권한 적용"을 실행하세요.');
+  SpreadsheetApp.getUi().alert('기본 시트를 만들었습니다.\n\n[팀원] 시트에 이름·이메일을, [예산 설정]에서 코스트센터·계정과목 목록을 입력한 뒤\n"2. 팀원 입력시트 만들기 + 권한 적용"을 실행하세요.');
 }
 
 // 공휴일 기본값 (정부 발표에 따라 변경될 수 있으니 확인 후 수정하세요)
@@ -1313,7 +1313,7 @@ function migrateBudgetSheets_(ss) {
   const last = req.getLastRow();
   const old = last >= 2 ? req.getRange(2, 1, last - 1, 11).getValues() : [];
   const codes = {};
-  getAccounts_().forEach(a => { codes[a.cost + '\u0000' + a.name] = a.code; });
+  legacyAccounts_().forEach(a => { codes[a.cost + '\u0000' + a.name] = a.code; });
   const code = (cost, name) => codes[String(cost).trim() + '\u0000' + String(name).trim()] || '';
   const ym = v => (v instanceof Date ? fmt(v, 'yyyy-MM') : v);
   const rows = old.map(r => v1
@@ -1404,7 +1404,7 @@ function readBudgetLists_(ss, accounts) {
       .map(r => ({ code: String(r[0]).trim(), name: String(r[1]).trim() }))
       .filter(x => x.code || x.name);
   };
-  accounts = accounts || getAccounts_();
+  accounts = accounts || legacyAccounts_();
   const uniq = (list, key) => list.filter((x, i, all) => all.findIndex(y => key(y) === key(x)) === i);
   return {
     costs: read(BUDGET.COSTS) || uniq(accounts.filter(a => a.cost).map(a => ({ code: a.cost, name: '' })), x => x.code),
@@ -1428,10 +1428,9 @@ function writeBudgetList_(ss, name, header, rows) {
 
 /**
  * 웹앱 [예산 설정] 저장 (관리자·예산 담당자).
- * data: { costs: [{code, name}], accts: [{code, name}], rows: [{cost, code, name, budget}] }
- *  - costs → [코스트센터], accts → [계정과목], rows(코스트 × 계정 조합별 편성액) → [예산과목] A:D
- *  - 전입·전출·현재예산은 시트 수식이 계산한다.
- * 신청 내역이 있는 조합을 빼면 그 신청이 예산에 안 잡히므로, force 없이는 막고 알려준다.
+ * data: { costs: [{code, name}], accts: [{code, name}] }
+ *  - costs → [코스트센터], accts → [계정과목]. 신청은 이 두 목록의 조합으로 한다 (편성 예산은 쓰지 않는다).
+ * 신청 내역에 쓰인 코스트센터·계정과목을 목록에서 빼면 force 없이는 막고 알려준다.
  */
 function apiSaveAccounts(data, force) {
   const ctx = getContext();
@@ -1462,23 +1461,9 @@ function apiSaveAccounts(data, force) {
     acctSeen[code + '|' + name] = true;
     accts.push([code, name]);
   });
-  // 조합별 편성액
-  const rows = [], seen = {};
-  (data.rows || []).forEach((a, i) => {
-    const cost = String(a.cost || '').trim(), code = String(a.code || '').trim(), name = String(a.name || '').trim();
-    if (!cost && !name && !Number(a.budget)) return; // 빈 줄
-    if (!name) throw new Error(`편성 예산 ${i + 1}번째 줄: 계정과목을 골라 주세요.`);
-    if (costs.length && cost && !costSeen[cost]) throw new Error(`편성 예산 ${i + 1}번째 줄: 코스트센터 목록에 없는 코드입니다 (${cost}).`);
-    if (accts.length && !acctSeen[code + '|' + name]) throw new Error(`편성 예산 ${i + 1}번째 줄: 계정과목 목록에 없는 계정입니다 (${budgetLabel_('', code, name)}).`);
-    const key = cost + '|' + name;
-    if (seen[key]) throw new Error(`같은 코스트·계정과목이 두 번 있습니다: ${budgetLabel_(cost, code, name)}`);
-    seen[key] = true;
-    const budget = Number(String(a.budget == null ? '' : a.budget).replace(/[^\d.-]/g, '')) || 0;
-    if (budget < 0) throw new Error(`${budgetLabel_(cost, code, name)}: 편성액은 0 이상이어야 합니다.`);
-    rows.push([cost, code, name, budget]);
-  });
-
-  // 지금 [예산과목]에 있던 조합 중 신청 내역이 있는 것이 사라지는지 확인
+  // 신청 내역에 쓰인 코스트센터·계정과목이 목록에서 빠지는지 확인 (편성 예산은 쓰지 않는다)
+  const names = {};
+  accts.forEach(a => { names[a[1]] = true; });
   if (!force) {
     const used = {};
     const req = ctx.ss.getSheetByName(BUDGET.SHEET);
@@ -1490,9 +1475,8 @@ function apiSaveAccounts(data, force) {
         });
       });
     }
-    const before = {};
-    getAccounts_().forEach(a => { before[a.cost + '|' + a.name] = true; });
-    const lost = Object.keys(used).filter(k => before[k] && !seen[k]).map(k => used[k]);
+    const gone = k => { const p = k.split('|'); return (p[0] && costs.length && !costSeen[p[0]]) || !names[p[1]]; };
+    const lost = Object.keys(used).filter(gone).map(k => used[k]);
     if (lost.length) return { needConfirm: true, lost: lost };
   }
 
@@ -1503,13 +1487,6 @@ function apiSaveAccounts(data, force) {
   try {
     writeBudgetList_(ss, BUDGET.COSTS, ['코드', '이름'], costs);
     writeBudgetList_(ss, BUDGET.ACCT_LIST, ['계정코드', '계정과목'], accts);
-    const sh = ss.getSheetByName(BUDGET.ACCOUNTS) || (setupBudgetSheets_(ss), ss.getSheetByName(BUDGET.ACCOUNTS));
-    const n = Math.max(BUDGET.ACCOUNT_ROWS, rows.length + 20);
-    if (sh.getMaxRows() < n + 1) sh.insertRowsAfter(sh.getMaxRows(), n + 1 - sh.getMaxRows());
-    sh.getRange(2, 1, n, 2).setNumberFormat('@'); // 0으로 시작하는 코드도 그대로
-    sh.getRange(2, 1, n, 4).clearContent();
-    if (rows.length) sh.getRange(2, 1, rows.length, 4).setValues(rows);
-    formatAccountSheet_(sh, n); // 전입·전출·현재예산 수식 (줄이 늘었으면 그만큼 더)
   } catch (e) {
     throw new Error('예산 시트를 고칠 권한이 없습니다. 관리자가 [관리 → 팀원·권한 → 권한 한 번에 적용]을 한 번 눌러 주세요.');
   } finally {
@@ -1520,7 +1497,20 @@ function apiSaveAccounts(data, force) {
   return refreshPart_('budget');
 }
 
-function getAccounts_() {
+/**
+ * 신청할 수 있는 코스트 × 계정과목 조합 (편성 예산 없이 목록만으로).
+ * 코스트센터 목록이 비어 있으면 코스트 없이 계정과목만. lists: 이미 읽은 목록 (없으면 읽는다)
+ */
+function getAccounts_(lists) {
+  lists = lists || readBudgetLists_(SpreadsheetApp.getActive(), legacyAccounts_());
+  const costs = lists.costs.length ? lists.costs.map(c => c.code) : [''];
+  const out = [];
+  costs.forEach(cost => lists.acctList.forEach(a => out.push({ cost: cost, code: a.code, name: a.name })));
+  return out;
+}
+
+/** 예전 [예산과목] 시트 (코스트 | 계정코드 | 계정과목 | 편성액 …): 목록 시트가 아직 없을 때 목록을 만드는 데만 쓴다 */
+function legacyAccounts_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(BUDGET.ACCOUNTS);
   if (!sh || sh.getLastRow() < 2) return [];
   const head = String(sh.getRange(1, 2).getValue()).trim();
@@ -1567,12 +1557,8 @@ function submitBudgetTransfer(form) {
     const accounts = getAccounts_();
     const account = accounts.find(a => a.cost === fromCost && a.name === from);
     const target = accounts.find(a => a.cost === toCost && a.name === to);
-    if (!account) throw new Error(`[${budgetLabel_(fromCost, '', from)}] 예산을 찾을 수 없습니다. [예산과목] 시트를 확인하세요.`);
-    if (!target) throw new Error(`[${budgetLabel_(toCost, '', to)}] 예산을 찾을 수 없습니다. [예산과목] 시트를 확인하세요.`);
-    const fromLabel = budgetLabel_(fromCost, account.code, from);
-    if (amount > account.current) {
-      throw new Error(`현재예산을 초과합니다. (${fromLabel} 현재예산: ${account.current.toLocaleString()}원)`);
-    }
+    if (!account) throw new Error(`[${budgetLabel_(fromCost, '', from)}] 은(는) 코스트센터·계정과목 목록에 없습니다. [예산 설정]을 확인하세요.`);
+    if (!target) throw new Error(`[${budgetLabel_(toCost, '', to)}] 은(는) 코스트센터·계정과목 목록에 없습니다. [예산 설정]을 확인하세요.`);
 
     const sh = ss.getSheetByName(BUDGET.SHEET);
     const now = new Date();
@@ -5077,11 +5063,11 @@ function readBudget_(ss) {
     ? reqSh.getRange(2, 1, reqSh.getLastRow() - 1, BCOL.MONTH).getValues()
     : [];
 
-  const accounts = getAccounts_();
-  // 계정코드가 비어 있는 예전 신청은 [예산과목]의 코드로 보여준다
+  const lists = readBudgetLists_(ss, legacyAccounts_());
+  const accounts = getAccounts_(lists); // 신청할 수 있는 코스트 × 계정과목 (편성 예산 없이)
+  // 계정코드가 비어 있는 예전 신청은 계정과목 목록의 코드로 보여준다
   const codeOf = (cost, name, v) => String(v || '').trim()
-    || (accounts.find(a => a.cost === String(cost).trim() && a.name === String(name).trim()) || {}).code || '';
-  const lists = readBudgetLists_(ss, accounts);
+    || (lists.acctList.find(a => a.name === String(name).trim()) || {}).code || '';
   return {
     accounts: accounts,
     costs: lists.costs,       // 코스트센터 목록 [{code, name}]
@@ -5319,4 +5305,4 @@ function apiRemind() {
 // BudgetForm.html (스프레드시트 메뉴의 예산전용 신청 화면)
 // ===================================================================
 
-const BUDGET_FORM_HTML = "<!DOCTYPE html>\n<html>\n<head>\n  <base target=\"_top\">\n  <style>\n    body { font-family: 'Malgun Gothic', sans-serif; font-size: 13px; color: #222; margin: 0; padding: 4px 8px; }\n    label { display: block; font-weight: bold; margin: 12px 0 4px; }\n    select, input, textarea { width: 100%; box-sizing: border-box; padding: 7px; font-size: 13px; border: 1px solid #bbb; border-radius: 4px; }\n    textarea { height: 90px; resize: vertical; }\n    .hint { color: #666; font-size: 12px; margin-top: 4px; min-height: 16px; }\n    .row { display: flex; gap: 10px; }\n    .row > div { flex: 1; }\n    .actions { margin-top: 18px; display: flex; gap: 8px; justify-content: flex-end; }\n    button { padding: 8px 18px; font-size: 13px; border-radius: 4px; border: 1px solid #bbb; background: #fff; cursor: pointer; }\n    button.primary { background: #1a73e8; border-color: #1a73e8; color: #fff; }\n    button:disabled { opacity: .5; cursor: default; }\n    #msg { margin-top: 12px; padding: 8px; border-radius: 4px; display: none; }\n    #msg.err { display: block; background: #fde2e2; color: #a11; }\n    #msg.ok { display: block; background: #e3f4e1; color: #1b5e20; }\n    h4 { margin: 16px 0 0; font-size: 13px; color: #1a73e8; border-top: 1px solid #eee; padding-top: 10px; }\n    .hint { margin-top: 6px; }\n  </style>\n</head>\n<body>\n  <form id=\"f\" onsubmit=\"submitForm(event)\">\n    <div class=\"row\">\n      <div>\n        <label>신청자</label>\n        <select name=\"requester\" id=\"requester\" required></select>\n      </div>\n      <div>\n        <label>적용월</label>\n        <select name=\"month\" id=\"month\" required></select>\n      </div>\n    </div>\n\n    <h4>변경전 (감액)</h4>\n    <div class=\"row\">\n      <div>\n        <label>변경전 코스트</label>\n        <select name=\"fromCost\" id=\"fromCost\" onchange=\"fillAccounts('from')\"></select>\n      </div>\n      <div>\n        <label>변경전 계정과목</label>\n        <select name=\"from\" id=\"from\" required onchange=\"showAvailable()\"></select>\n      </div>\n    </div>\n    <div class=\"hint\" id=\"fromHint\"></div>\n\n    <h4>변경후 (증액)</h4>\n    <div class=\"row\">\n      <div>\n        <label>변경후 코스트</label>\n        <select name=\"toCost\" id=\"toCost\" onchange=\"fillAccounts('to')\"></select>\n      </div>\n      <div>\n        <label>변경후 계정과목</label>\n        <select name=\"to\" id=\"to\" required></select>\n      </div>\n    </div>\n\n    <label>금액 (원)</label>\n    <input name=\"amount\" id=\"amount\" inputmode=\"numeric\" placeholder=\"예) 500,000\" required oninput=\"formatAmount(this)\">\n\n    <label>사유</label>\n    <textarea name=\"reason\" required placeholder=\"전용이 필요한 사유를 적어주세요\"></textarea>\n\n    <div id=\"msg\"></div>\n\n    <div class=\"actions\">\n      <button type=\"button\" onclick=\"google.script.host.close()\">닫기</button>\n      <button type=\"submit\" class=\"primary\" id=\"submitBtn\">신청</button>\n    </div>\n  </form>\n\n  <script>\n    let accounts = [];\n    const $ = id => document.getElementById(id);\n\n    function option(value, text) {\n      const o = document.createElement('option');\n      o.value = value;\n      o.textContent = text;\n      return o;\n    }\n\n    google.script.run.withSuccessHandler(data => {\n      accounts = data.accounts;\n      const req = $('requester');\n      req.appendChild(option('', '선택'));\n      data.members.forEach(n => req.appendChild(option(n, n)));\n      if (data.me) req.value = data.me;\n      (data.months || []).forEach(m => { $('month').appendChild(option(m.value, m.label)); if (m.current) $('month').value = m.value; });\n\n      // 코스트 목록 (빈 코스트는 \"(코스트 없음)\")\n      const costs = accounts.map(a => a.cost).filter((c, i, all) => all.indexOf(c) === i);\n      ['fromCost', 'toCost'].forEach(id => costs.forEach(c => $(id).appendChild(option(c, c || '(코스트 없음)'))));\n      fillAccounts('from');\n      fillAccounts('to');\n    }).withFailureHandler(showError).getBudgetFormData();\n\n    /** 고른 코스트의 계정과목만 보여준다 */\n    function fillAccounts(side) {\n      const cost = $(side + 'Cost').value;\n      const sel = $(side);\n      sel.innerHTML = '';\n      sel.appendChild(option('', '선택'));\n      accounts.filter(a => a.cost === cost).forEach(a => sel.appendChild(option(a.name, [a.code, a.name].filter(Boolean).join(' '))));\n      if (side === 'from') showAvailable();\n    }\n\n    function showAvailable() {\n      const a = accounts.find(x => x.cost === $('fromCost').value && x.name === $('from').value);\n      $('fromHint').textContent = a ? `${a.code ? '계정코드 ' + a.code + ' · ' : ''}현재예산 ${a.current.toLocaleString()}원` : '';\n    }\n\n    function formatAmount(el) {\n      const n = el.value.replace(/[^0-9]/g, '');\n      el.value = n ? Number(n).toLocaleString() : '';\n    }\n\n    function showError(err) {\n      const m = $('msg');\n      m.className = 'err';\n      m.textContent = err.message || err;\n      $('submitBtn').disabled = false;\n    }\n\n    function submitForm(e) {\n      e.preventDefault();\n      $('submitBtn').disabled = true;\n      $('msg').className = '';\n      google.script.run\n        .withSuccessHandler(id => {\n          const m = $('msg');\n          m.className = 'ok';\n          m.textContent = `신청되었습니다. (신청번호 ${id}) 예산에 바로 반영됩니다.`;\n          $('f').querySelectorAll('input, textarea, select').forEach(el => el.disabled = true);\n        })\n        .withFailureHandler(showError)\n        .submitBudgetTransfer(e.target);\n    }\n  </script>\n</body>\n</html>\n";
+const BUDGET_FORM_HTML = "<!DOCTYPE html>\n<html>\n<head>\n  <base target=\"_top\">\n  <style>\n    body { font-family: 'Malgun Gothic', sans-serif; font-size: 13px; color: #222; margin: 0; padding: 4px 8px; }\n    label { display: block; font-weight: bold; margin: 12px 0 4px; }\n    select, input, textarea { width: 100%; box-sizing: border-box; padding: 7px; font-size: 13px; border: 1px solid #bbb; border-radius: 4px; }\n    textarea { height: 90px; resize: vertical; }\n    .hint { color: #666; font-size: 12px; margin-top: 4px; min-height: 16px; }\n    .row { display: flex; gap: 10px; }\n    .row > div { flex: 1; }\n    .actions { margin-top: 18px; display: flex; gap: 8px; justify-content: flex-end; }\n    button { padding: 8px 18px; font-size: 13px; border-radius: 4px; border: 1px solid #bbb; background: #fff; cursor: pointer; }\n    button.primary { background: #1a73e8; border-color: #1a73e8; color: #fff; }\n    button:disabled { opacity: .5; cursor: default; }\n    #msg { margin-top: 12px; padding: 8px; border-radius: 4px; display: none; }\n    #msg.err { display: block; background: #fde2e2; color: #a11; }\n    #msg.ok { display: block; background: #e3f4e1; color: #1b5e20; }\n    h4 { margin: 16px 0 0; font-size: 13px; color: #1a73e8; border-top: 1px solid #eee; padding-top: 10px; }\n    .hint { margin-top: 6px; }\n  </style>\n</head>\n<body>\n  <form id=\"f\" onsubmit=\"submitForm(event)\">\n    <div class=\"row\">\n      <div>\n        <label>신청자</label>\n        <select name=\"requester\" id=\"requester\" required></select>\n      </div>\n      <div>\n        <label>적용월</label>\n        <select name=\"month\" id=\"month\" required></select>\n      </div>\n    </div>\n\n    <h4>변경전 (감액)</h4>\n    <div class=\"row\">\n      <div>\n        <label>변경전 코스트</label>\n        <select name=\"fromCost\" id=\"fromCost\" onchange=\"fillAccounts('from')\"></select>\n      </div>\n      <div>\n        <label>변경전 계정과목</label>\n        <select name=\"from\" id=\"from\" required onchange=\"showAvailable()\"></select>\n      </div>\n    </div>\n    <div class=\"hint\" id=\"fromHint\"></div>\n\n    <h4>변경후 (증액)</h4>\n    <div class=\"row\">\n      <div>\n        <label>변경후 코스트</label>\n        <select name=\"toCost\" id=\"toCost\" onchange=\"fillAccounts('to')\"></select>\n      </div>\n      <div>\n        <label>변경후 계정과목</label>\n        <select name=\"to\" id=\"to\" required></select>\n      </div>\n    </div>\n\n    <label>금액 (원)</label>\n    <input name=\"amount\" id=\"amount\" inputmode=\"numeric\" placeholder=\"예) 500,000\" required oninput=\"formatAmount(this)\">\n\n    <label>사유</label>\n    <textarea name=\"reason\" required placeholder=\"전용이 필요한 사유를 적어주세요\"></textarea>\n\n    <div id=\"msg\"></div>\n\n    <div class=\"actions\">\n      <button type=\"button\" onclick=\"google.script.host.close()\">닫기</button>\n      <button type=\"submit\" class=\"primary\" id=\"submitBtn\">신청</button>\n    </div>\n  </form>\n\n  <script>\n    let accounts = [];\n    const $ = id => document.getElementById(id);\n\n    function option(value, text) {\n      const o = document.createElement('option');\n      o.value = value;\n      o.textContent = text;\n      return o;\n    }\n\n    google.script.run.withSuccessHandler(data => {\n      accounts = data.accounts;\n      const req = $('requester');\n      req.appendChild(option('', '선택'));\n      data.members.forEach(n => req.appendChild(option(n, n)));\n      if (data.me) req.value = data.me;\n      (data.months || []).forEach(m => { $('month').appendChild(option(m.value, m.label)); if (m.current) $('month').value = m.value; });\n\n      // 코스트 목록 (빈 코스트는 \"(코스트 없음)\")\n      const costs = accounts.map(a => a.cost).filter((c, i, all) => all.indexOf(c) === i);\n      ['fromCost', 'toCost'].forEach(id => costs.forEach(c => $(id).appendChild(option(c, c || '(코스트 없음)'))));\n      fillAccounts('from');\n      fillAccounts('to');\n    }).withFailureHandler(showError).getBudgetFormData();\n\n    /** 고른 코스트의 계정과목만 보여준다 */\n    function fillAccounts(side) {\n      const cost = $(side + 'Cost').value;\n      const sel = $(side);\n      sel.innerHTML = '';\n      sel.appendChild(option('', '선택'));\n      accounts.filter(a => a.cost === cost).forEach(a => sel.appendChild(option(a.name, [a.code, a.name].filter(Boolean).join(' '))));\n      if (side === 'from') showAvailable();\n    }\n\n    function showAvailable() {\n      const a = accounts.find(x => x.cost === $('fromCost').value && x.name === $('from').value);\n      $('fromHint').textContent = a && a.code ? '계정코드 ' + a.code : '';\n    }\n\n    function formatAmount(el) {\n      const n = el.value.replace(/[^0-9]/g, '');\n      el.value = n ? Number(n).toLocaleString() : '';\n    }\n\n    function showError(err) {\n      const m = $('msg');\n      m.className = 'err';\n      m.textContent = err.message || err;\n      $('submitBtn').disabled = false;\n    }\n\n    function submitForm(e) {\n      e.preventDefault();\n      $('submitBtn').disabled = true;\n      $('msg').className = '';\n      google.script.run\n        .withSuccessHandler(id => {\n          const m = $('msg');\n          m.className = 'ok';\n          m.textContent = `신청되었습니다. (신청번호 ${id}) 예산에 바로 반영됩니다.`;\n          $('f').querySelectorAll('input, textarea, select').forEach(el => el.disabled = true);\n        })\n        .withFailureHandler(showError)\n        .submitBudgetTransfer(e.target);\n    }\n  </script>\n</body>\n</html>\n";

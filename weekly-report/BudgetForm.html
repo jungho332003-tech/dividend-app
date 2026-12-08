@@ -111,7 +111,7 @@
 
     function showAvailable() {
       const a = accounts.find(x => x.cost === $('fromCost').value && x.name === $('from').value);
-      $('fromHint').textContent = a ? `${a.code ? '계정코드 ' + a.code + ' · ' : ''}현재예산 ${a.current.toLocaleString()}원` : '';
+      $('fromHint').textContent = a && a.code ? '계정코드 ' + a.code : '';
     }
 
     function formatAmount(el) {

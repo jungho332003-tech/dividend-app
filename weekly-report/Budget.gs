@@ -134,7 +134,7 @@ function migrateBudgetSheets_(ss) {
   const last = req.getLastRow();
   const old = last >= 2 ? req.getRange(2, 1, last - 1, 11).getValues() : [];
   const codes = {};
-  getAccounts_().forEach(a => { codes[a.cost + '\u0000' + a.name] = a.code; });
+  legacyAccounts_().forEach(a => { codes[a.cost + '\u0000' + a.name] = a.code; });
   const code = (cost, name) => codes[String(cost).trim() + '\u0000' + String(name).trim()] || '';
   const ym = v => (v instanceof Date ? fmt(v, 'yyyy-MM') : v);
   const rows = old.map(r => v1
@@ -225,7 +225,7 @@ function readBudgetLists_(ss, accounts) {
       .map(r => ({ code: String(r[0]).trim(), name: String(r[1]).trim() }))
       .filter(x => x.code || x.name);
   };
-  accounts = accounts || getAccounts_();
+  accounts = accounts || legacyAccounts_();
   const uniq = (list, key) => list.filter((x, i, all) => all.findIndex(y => key(y) === key(x)) === i);
   return {
     costs: read(BUDGET.COSTS) || uniq(accounts.filter(a => a.cost).map(a => ({ code: a.cost, name: '' })), x => x.code),
@@ -249,10 +249,9 @@ function writeBudgetList_(ss, name, header, rows) {
 
 /**
  * 웹앱 [예산 설정] 저장 (관리자·예산 담당자).
- * data: { costs: [{code, name}], accts: [{code, name}], rows: [{cost, code, name, budget}] }
- *  - costs → [코스트센터], accts → [계정과목], rows(코스트 × 계정 조합별 편성액) → [예산과목] A:D
- *  - 전입·전출·현재예산은 시트 수식이 계산한다.
- * 신청 내역이 있는 조합을 빼면 그 신청이 예산에 안 잡히므로, force 없이는 막고 알려준다.
+ * data: { costs: [{code, name}], accts: [{code, name}] }
+ *  - costs → [코스트센터], accts → [계정과목]. 신청은 이 두 목록의 조합으로 한다 (편성 예산은 쓰지 않는다).
+ * 신청 내역에 쓰인 코스트센터·계정과목을 목록에서 빼면 force 없이는 막고 알려준다.
  */
 function apiSaveAccounts(data, force) {
   const ctx = getContext();
@@ -283,23 +282,9 @@ function apiSaveAccounts(data, force) {
     acctSeen[code + '|' + name] = true;
     accts.push([code, name]);
   });
-  // 조합별 편성액
-  const rows = [], seen = {};
-  (data.rows || []).forEach((a, i) => {
-    const cost = String(a.cost || '').trim(), code = String(a.code || '').trim(), name = String(a.name || '').trim();
-    if (!cost && !name && !Number(a.budget)) return; // 빈 줄
-    if (!name) throw new Error(`편성 예산 ${i + 1}번째 줄: 계정과목을 골라 주세요.`);
-    if (costs.length && cost && !costSeen[cost]) throw new Error(`편성 예산 ${i + 1}번째 줄: 코스트센터 목록에 없는 코드입니다 (${cost}).`);
-    if (accts.length && !acctSeen[code + '|' + name]) throw new Error(`편성 예산 ${i + 1}번째 줄: 계정과목 목록에 없는 계정입니다 (${budgetLabel_('', code, name)}).`);
-    const key = cost + '|' + name;
-    if (seen[key]) throw new Error(`같은 코스트·계정과목이 두 번 있습니다: ${budgetLabel_(cost, code, name)}`);
-    seen[key] = true;
-    const budget = Number(String(a.budget == null ? '' : a.budget).replace(/[^\d.-]/g, '')) || 0;
-    if (budget < 0) throw new Error(`${budgetLabel_(cost, code, name)}: 편성액은 0 이상이어야 합니다.`);
-    rows.push([cost, code, name, budget]);
-  });
-
-  // 지금 [예산과목]에 있던 조합 중 신청 내역이 있는 것이 사라지는지 확인
+  // 신청 내역에 쓰인 코스트센터·계정과목이 목록에서 빠지는지 확인 (편성 예산은 쓰지 않는다)
+  const names = {};
+  accts.forEach(a => { names[a[1]] = true; });
   if (!force) {
     const used = {};
     const req = ctx.ss.getSheetByName(BUDGET.SHEET);
@@ -311,9 +296,8 @@ function apiSaveAccounts(data, force) {
         });
       });
     }
-    const before = {};
-    getAccounts_().forEach(a => { before[a.cost + '|' + a.name] = true; });
-    const lost = Object.keys(used).filter(k => before[k] && !seen[k]).map(k => used[k]);
+    const gone = k => { const p = k.split('|'); return (p[0] && costs.length && !costSeen[p[0]]) || !names[p[1]]; };
+    const lost = Object.keys(used).filter(gone).map(k => used[k]);
     if (lost.length) return { needConfirm: true, lost: lost };
   }
 
@@ -324,13 +308,6 @@ function apiSaveAccounts(data, force) {
   try {
     writeBudgetList_(ss, BUDGET.COSTS, ['코드', '이름'], costs);
     writeBudgetList_(ss, BUDGET.ACCT_LIST, ['계정코드', '계정과목'], accts);
-    const sh = ss.getSheetByName(BUDGET.ACCOUNTS) || (setupBudgetSheets_(ss), ss.getSheetByName(BUDGET.ACCOUNTS));
-    const n = Math.max(BUDGET.ACCOUNT_ROWS, rows.length + 20);
-    if (sh.getMaxRows() < n + 1) sh.insertRowsAfter(sh.getMaxRows(), n + 1 - sh.getMaxRows());
-    sh.getRange(2, 1, n, 2).setNumberFormat('@'); // 0으로 시작하는 코드도 그대로
-    sh.getRange(2, 1, n, 4).clearContent();
-    if (rows.length) sh.getRange(2, 1, rows.length, 4).setValues(rows);
-    formatAccountSheet_(sh, n); // 전입·전출·현재예산 수식 (줄이 늘었으면 그만큼 더)
   } catch (e) {
     throw new Error('예산 시트를 고칠 권한이 없습니다. 관리자가 [관리 → 팀원·권한 → 권한 한 번에 적용]을 한 번 눌러 주세요.');
   } finally {
@@ -341,7 +318,20 @@ function apiSaveAccounts(data, force) {
   return refreshPart_('budget');
 }
 
-function getAccounts_() {
+/**
+ * 신청할 수 있는 코스트 × 계정과목 조합 (편성 예산 없이 목록만으로).
+ * 코스트센터 목록이 비어 있으면 코스트 없이 계정과목만. lists: 이미 읽은 목록 (없으면 읽는다)
+ */
+function getAccounts_(lists) {
+  lists = lists || readBudgetLists_(SpreadsheetApp.getActive(), legacyAccounts_());
+  const costs = lists.costs.length ? lists.costs.map(c => c.code) : [''];
+  const out = [];
+  costs.forEach(cost => lists.acctList.forEach(a => out.push({ cost: cost, code: a.code, name: a.name })));
+  return out;
+}
+
+/** 예전 [예산과목] 시트 (코스트 | 계정코드 | 계정과목 | 편성액 …): 목록 시트가 아직 없을 때 목록을 만드는 데만 쓴다 */
+function legacyAccounts_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(BUDGET.ACCOUNTS);
   if (!sh || sh.getLastRow() < 2) return [];
   const head = String(sh.getRange(1, 2).getValue()).trim();
@@ -388,12 +378,8 @@ function submitBudgetTransfer(form) {
     const accounts = getAccounts_();
     const account = accounts.find(a => a.cost === fromCost && a.name === from);
     const target = accounts.find(a => a.cost === toCost && a.name === to);
-    if (!account) throw new Error(`[${budgetLabel_(fromCost, '', from)}] 예산을 찾을 수 없습니다. [예산과목] 시트를 확인하세요.`);
-    if (!target) throw new Error(`[${budgetLabel_(toCost, '', to)}] 예산을 찾을 수 없습니다. [예산과목] 시트를 확인하세요.`);
-    const fromLabel = budgetLabel_(fromCost, account.code, from);
-    if (amount > account.current) {
-      throw new Error(`현재예산을 초과합니다. (${fromLabel} 현재예산: ${account.current.toLocaleString()}원)`);
-    }
+    if (!account) throw new Error(`[${budgetLabel_(fromCost, '', from)}] 은(는) 코스트센터·계정과목 목록에 없습니다. [예산 설정]을 확인하세요.`);
+    if (!target) throw new Error(`[${budgetLabel_(toCost, '', to)}] 은(는) 코스트센터·계정과목 목록에 없습니다. [예산 설정]을 확인하세요.`);
 
     const sh = ss.getSheetByName(BUDGET.SHEET);
     const now = new Date();

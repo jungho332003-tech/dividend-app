@@ -398,11 +398,11 @@ function readBudget_(ss) {
     ? reqSh.getRange(2, 1, reqSh.getLastRow() - 1, BCOL.MONTH).getValues()
     : [];
 
-  const accounts = getAccounts_();
-  // 계정코드가 비어 있는 예전 신청은 [예산과목]의 코드로 보여준다
+  const lists = readBudgetLists_(ss, legacyAccounts_());
+  const accounts = getAccounts_(lists); // 신청할 수 있는 코스트 × 계정과목 (편성 예산 없이)
+  // 계정코드가 비어 있는 예전 신청은 계정과목 목록의 코드로 보여준다
   const codeOf = (cost, name, v) => String(v || '').trim()
-    || (accounts.find(a => a.cost === String(cost).trim() && a.name === String(name).trim()) || {}).code || '';
-  const lists = readBudgetLists_(ss, accounts);
+    || (lists.acctList.find(a => a.name === String(name).trim()) || {}).code || '';
   return {
     accounts: accounts,
     costs: lists.costs,       // 코스트센터 목록 [{code, name}]

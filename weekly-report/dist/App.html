@@ -1989,7 +1989,7 @@
     },
 
     /** 담당자용: 한 달 신청 내역의 코스트센터·계정코드를 하나씩 눌러 복사 (ERP 입력 등) */
-    /** 예산 설정: 코스트센터 목록 · 계정과목 목록 · 조합별 편성 예산 (관리자·예산 담당자) */
+    /** 예산 설정: 코스트센터 목록 · 계정과목 목록 (관리자·예산 담당자). 신청은 두 목록의 조합으로 */
     budgetSetup() {
       if (!acctDraft) acctDraft = acctDraftFrom(D.budget);
       const d = acctDraft;
@@ -1999,10 +1999,9 @@
         || '<tr><td colspan="3" class="empty">코스트센터가 없습니다.</td></tr>';
       const acctRows = d.accts.map((a, i) => `<tr><td>${inp('accts', i, 'code', a.code, '계정코드', 'inputmode="numeric"')}</td><td>${inp('accts', i, 'name', a.name, '계정과목')}</td>${del('accts', i, '계정과목')}</tr>`).join('')
         || '<tr><td colspan="3" class="empty">계정과목이 없습니다.</td></tr>';
-      const sum = d.rows.reduce((t, r) => t + (Number(r.budget) || 0), 0);
       return `
         <div class="head">
-          <div><h1>예산 설정</h1><p>코스트센터·계정과목 목록을 따로 관리하고, 편성 예산은 두 목록에서 골라 조합별로 입력</p></div>
+          <div><h1>예산 설정</h1><p>예산전용 신청에서 고를 코스트센터·계정과목 목록</p></div>
           <div class="head-actions">
             <button class="btn" onclick="acctReset()">되돌리기</button>
             <button class="btn primary" id="acctSave" onclick="acctSave()">저장</button>
@@ -2023,19 +2022,7 @@
               <thead><tr><th>계정코드</th><th>계정과목</th><th></th></tr></thead><tbody>${acctRows}</tbody></table></div>
             <button class="btn small add" onclick="acctAdd('accts')" style="margin-top:12px">${ic('plus', 'sm')}계정과목 추가</button>
           </section>
-        </div>
-        <section class="panel">
-          <div class="panel-head"><h2>편성 예산 <small class="ph">(코스트센터 × 계정과목)</small></h2></div>
-          <div class="table-wrap">
-            <table class="t acct-t">
-              <colgroup><col style="width:22%"><col style="width:26%"><col style="width:150px"><col style="width:110px"><col style="width:110px"><col style="width:130px"><col style="width:48px"></colgroup>
-              <thead><tr><th>코스트센터</th><th>계정과목</th><th class="num">편성액</th><th class="num">전입</th><th class="num">전출</th><th class="num">현재예산</th><th></th></tr></thead>
-              <tbody id="acctRows">${acctRowsHtml()}</tbody>
-              <tfoot><tr><td colspan="2" class="strong">합계 ${d.rows.length}줄</td><td class="num strong" id="acctSum">${won(sum)}</td><td colspan="4"></td></tr></tfoot>
-            </table>
-          </div>
-          <button class="btn small add" onclick="acctAdd('rows')" style="margin-top:12px">${ic('plus', 'sm')}편성 예산 추가</button>
-        </section>`;
+        </div>`;
     },
 
     budgetCopy() {
@@ -6062,7 +6049,7 @@
       </form>`);
     const hint = () => {
       const a = findAcc($('#bFromCost').value, $('#bFrom').value);
-      $('#bHint').textContent = a ? `${a.code ? `계정코드 ${a.code} · ` : ''}현재예산 ${won(a.current)}원` : '';
+      $('#bHint').textContent = a && a.code ? `계정코드 ${a.code}` : '';
     };
     // 고른 코스트의 계정과목만 보여준다
     const fill = key => {
@@ -6090,7 +6077,6 @@
       let msg = '';
       if (!form.requester || !form.from || !form.to || !form.amount || !form.reason) msg = '모든 항목을 입력해 주세요.';
       else if (form.fromCost === form.toCost && form.from === form.to) msg = '변경전과 변경후가 같습니다.';
-      else if (a && Number(form.amount) > a.current) msg = `현재예산을 초과합니다. (${bLabel(form.fromCost, a.code, form.from)} 현재예산 ${won(a.current)}원)`;
       if (msg) { err.textContent = msg; err.hidden = false; return; }
       // 서버를 기다리지 않고 신청 내역·현재예산에 바로 반영한다 (실패하면 되돌린다)
       const undo = budgetLocal(form);
@@ -6105,7 +6091,7 @@
     const r = D.budget.requests.find(x => x.row === row);
     if (!r || r.pending) return toast('신청을 저장하는 중입니다. 잠시 후 다시 눌러 주세요.');
     openModal(`<h3>이 신청을 취소할까요?</h3>
-      <p class="sub">${esc(r.req)} · ${esc(bLabel(r.fromCost, r.fromCode, r.from))} → ${esc(bLabel(r.toCost, r.toCode, r.to))} · <b>${won(r.amount)}원</b><br>취소하면 예산에서 빠지고, 시트에는 취소 표시로 남습니다.</p>
+      <p class="sub">${esc(r.req)} · ${esc(bLabel(r.fromCost, r.fromCode, r.from))} → ${esc(bLabel(r.toCost, r.toCode, r.to))} · <b>${won(r.amount)}원</b><br>취소하면 신청 내역에서 빠지고, 시트에는 취소 표시로 남습니다.</p>
       <div class="modal-actions"><button class="btn" onclick="closeModal()">닫기</button><button class="btn primary" id="cxOk">신청 취소</button></div>`);
     $('#cxOk').onclick = () => {
       const undo = budgetLocal(r, true);
@@ -6115,16 +6101,12 @@
   }
 
   /**
-   * 예산전용 신청(cancel=false)·취소(cancel=true)를 화면에 먼저 반영한다: 신청 내역 + 변경전/변경후 현재예산.
-   * 되돌리는 함수를 돌려준다.
+   * 예산전용 신청(cancel=false)·취소(cancel=true)를 신청 내역에 먼저 반영한다. 되돌리는 함수를 돌려준다.
    */
   function budgetLocal(f, cancel) {
     const before = JSON.stringify(D.budget);
-    const amt = Number(f.amount) || 0, sign = cancel ? -1 : 1;
-    const acc = (cost, name) => D.budget.accounts.find(a => a.cost === cost && a.name === name);
-    const from = acc(f.fromCost, f.from), to = acc(f.toCost, f.to);
-    if (from) { from.outAmt += sign * amt; from.current -= sign * amt; }
-    if (to) { to.inAmt += sign * amt; to.current += sign * amt; }
+    const amt = Number(f.amount) || 0;
+    const from = D.budget.accounts.find(a => a.cost === f.fromCost && a.name === f.from), to = D.budget.accounts.find(a => a.cost === f.toCost && a.name === f.to);
     if (cancel) D.budget.requests = D.budget.requests.filter(x => x !== f);
     else {
       const n = new Date();
@@ -6139,73 +6121,33 @@
   /* ================= 기타 동작 ================= */
   function go(p) { page = p; render(); window.scrollTo(0, 0); }
   /* ---------- 예산 설정 ---------- */
-  // acctDraft = { costs: [{_id, code, name}], accts: [{_id, code, name}], rows: [{cost, acct: 계정 _id, budget}] }
+  // acctDraft = { costs: [{_id, code, name}], accts: [{_id, code, name}] }  (편성 예산은 쓰지 않는다)
   let acctDraft = null, acctSeq = 0;
   function canBudgetSetup() { return !!(D.me.isAdmin || D.me.budgetManager); }
   function acctDraftFrom(b) {
     const nid = () => 'a' + (++acctSeq);
     const costs = (b.costs || []).map(c => ({ _id: nid(), code: c.code, name: c.name }));
     const accts = (b.acctList || []).map(a => ({ _id: nid(), code: a.code, name: a.name }));
-    const rows = (b.accounts || []).map(x => {
-      if (x.cost && !costs.some(c => c.code === x.cost)) costs.push({ _id: nid(), code: x.cost, name: '' });
-      let a = accts.find(y => y.code === x.code && y.name === x.name) || accts.find(y => y.name === x.name);
-      if (!a) { a = { _id: nid(), code: x.code, name: x.name }; accts.push(a); }
-      return { cost: x.cost, acct: a._id, budget: x.budget };
-    });
-    return { costs, accts, rows };
+    return { costs, accts };
   }
   const costText = c => [c.code, c.name].filter(Boolean).join(' ');
   const acctText = a => [a.code, a.name].filter(Boolean).join(' ');
-  function acctRowsHtml() {
-    const d = acctDraft;
-    const live = (r) => { const a = d.accts.find(x => x._id === r.acct); return a && D.budget.accounts.find(x => x.cost === r.cost && x.name === a.name); };
-    return d.rows.map((r, i) => {
-      const x = live(r);
-      const costSel = `<select class="field-in acct-in" data-l="rows" data-i="${i}" data-f="cost" aria-label="코스트센터"><option value="">선택</option>${d.costs.filter(c => c.code).map(c => `<option value="${esc(c.code)}" ${c.code === r.cost ? 'selected' : ''}>${esc(costText(c))}</option>`).join('')}</select>`;
-      const acctSel = `<select class="field-in acct-in" data-l="rows" data-i="${i}" data-f="acct" aria-label="계정과목"><option value="">선택</option>${d.accts.filter(a => a.name).map(a => `<option value="${a._id}" ${a._id === r.acct ? 'selected' : ''}>${esc(acctText(a))}</option>`).join('')}</select>`;
-      return `<tr><td>${costSel}</td><td>${acctSel}</td>
-        <td><input class="field-in acct-in" data-l="rows" data-i="${i}" data-f="budget" value="${r.budget ? won(r.budget) : ''}" placeholder="편성액" inputmode="numeric" style="text-align:right" aria-label="편성액"></td>
-        <td class="num ph">${x ? won(x.inAmt) : '-'}</td><td class="num ph">${x ? won(x.outAmt) : '-'}</td><td class="num strong">${x ? won(x.current) : '-'}</td>
-        <td class="c"><button class="icon-btn" onclick="acctDel('rows', ${i})" aria-label="편성 예산 지우기" title="지우기">${ic('x', 'sm')}</button></td></tr>`;
-    }).join('') || '<tr><td colspan="7" class="empty">편성 예산이 없습니다. [편성 예산 추가]를 누르세요.</td></tr>';
-  }
   function acctEdit(el) {
     if (!el.classList || !el.classList.contains('acct-in') || !acctDraft) return;
     const item = acctDraft[el.dataset.l][Number(el.dataset.i)];
     if (!item) return;
-    if (el.dataset.f === 'budget') {
-      const n = Number(el.value.replace(/[^\d]/g, '')) || 0;
-      item.budget = n;
-      el.value = n ? won(n) : '';
-      const t = $('#acctSum'); if (t) t.textContent = won(acctDraft.rows.reduce((s2, r) => s2 + (Number(r.budget) || 0), 0));
-      return;
-    }
-    // 코스트 코드를 바꾸면 그 코스트를 쓰던 편성 예산도 같이 바꾼다
-    if (el.dataset.l === 'costs' && el.dataset.f === 'code') acctDraft.rows.forEach(r => { if (r.cost === item.code) r.cost = el.value.trim(); });
-    item[el.dataset.f] = el.dataset.l === 'rows' ? el.value : el.value;
+    item[el.dataset.f] = el.value;
   }
   document.addEventListener('input', e => { if (e.target.tagName === 'INPUT') acctEdit(e.target); });
-  document.addEventListener('change', e => {
-    const el = e.target;
-    if (!el.classList || !el.classList.contains('acct-in')) return;
-    if (el.tagName === 'SELECT') acctEdit(el);
-    // 목록을 고치면 편성 예산의 선택지를 다시 그린다 (입력 중인 칸은 그대로)
-    if (el.dataset.l !== 'rows') { const tb = $('#acctRows'); if (tb) tb.innerHTML = acctRowsHtml(); }
-  });
   function acctAdd(l) {
     const d = acctDraft;
-    if (l === 'rows') {
-      const last = d.rows[d.rows.length - 1];
-      d.rows.push({ cost: last ? last.cost : '', acct: '', budget: 0 }); // 코스트는 윗줄과 같게 시작
-    } else d[l].push({ _id: 'a' + (++acctSeq), code: '', name: '' });
+    d[l].push({ _id: 'a' + (++acctSeq), code: '', name: '' });
     render();
     const ins = document.querySelectorAll(`.acct-in[data-l="${l}"][data-i="${d[l].length - 1}"]`);
-    if (ins[l === 'rows' ? 1 : 0]) ins[l === 'rows' ? 1 : 0].focus();
+    if (ins[0]) ins[0].focus();
   }
   function acctDel(l, i) {
     const d = acctDraft, item = d[l][i];
-    if (l === 'costs' && item.code && d.rows.some(r => r.cost === item.code)) return toast(`편성 예산에서 ${item.code} 코스트를 먼저 지우거나 바꿔 주세요.`);
-    if (l === 'accts' && d.rows.some(r => r.acct === item._id)) return toast(`편성 예산에서 ${acctText(item)}을(를) 먼저 지우거나 바꿔 주세요.`);
     d[l].splice(i, 1);
     render();
   }
@@ -6215,14 +6157,13 @@
     const payload = {
       costs: d.costs.map(c => ({ code: c.code, name: c.name })),
       accts: d.accts.map(a => ({ code: a.code, name: a.name })),
-      rows: d.rows.map(r => { const a = d.accts.find(x => x._id === r.acct) || {}; return { cost: r.cost, code: a.code || '', name: a.name || '', budget: r.budget }; }),
     };
     const btn = $('#acctSave'); if (btn) btn.disabled = true;
     call('apiSaveAccounts', payload, !!force).then(res => {
       if (res && res.needConfirm) {
         if (btn) btn.disabled = false;
-        openModal(`<h3>신청 내역이 있는 예산이 빠집니다</h3>
-          <p class="sub">아래 코스트·계정과목에 신청 내역이 있습니다. 빼거나 이름을 바꾸면 그 신청은 예산 계산에 잡히지 않습니다.</p>
+        openModal(`<h3>신청 내역에 쓰인 항목이 목록에서 빠집니다</h3>
+          <p class="sub">아래 코스트·계정과목에 신청 내역이 있습니다. 빼거나 이름을 바꾸면 새 신청에서는 더 고를 수 없습니다 (지난 신청 내역은 그대로 남습니다).</p>
           <ul style="margin:8px 0 0;padding-left:18px">${res.lost.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
           <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" onclick="closeModal();acctSave(true)">그래도 저장</button></div>`);
         return;

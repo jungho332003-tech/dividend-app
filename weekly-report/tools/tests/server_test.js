@@ -160,13 +160,16 @@ ok(ruleM.rules.some(r => r.title === '팀원 등록 기준'), '팀원도 회사 
 expectError('apiDeleteRule', [ruleM.rules.find(r => r.title === '팀원 등록 기준').id], MINJI, /팀장 또는 관리자/, '회사 기준 삭제는 팀장·관리자만');
 const mins = call('회의록', 'apiSaveMinutes', [{ date: '2026-12-01', time: '13:30', place: '회의실', attendees: '오세진, 김민지', vision: '', items: [{ cat: '채용', sub: '', content: '공고', owner: '김민지', due: '2026-12-05', status: '진행중' }, { cat: '노사', sub: '', content: '보고', owner: '', due: '', status: '완료' }] }], MINJI);
 ok(mins.minutes.length === 1 && mins.savedId, '회의록 저장');
-// 예산: 편성액 → 시트 수식 결과(전입·전출·현재예산)를 흉내 내 숫자로 넣는다
-const acc = rt.ss.getSheetByName('예산과목');
-for (let r = 2; r <= 7; r++) { acc.getRange(r, 4).setValue(1000000); acc.getRange(r, 5, 1, 3).setValues([[0, 0, 1000000]]); }
+// 예산: 편성 예산 없이 코스트센터·계정과목 목록의 조합으로 신청 (금액 한도 없음)
 const bd = call('예산전용 신청', 'apiSubmitBudget', [{ month: '2026-12', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '채용비', amount: '50,000', reason: '채용 행사' }], MINJI, { measure: true });
 ok(bd.budget.requests.length === 1 && /^BT-2026-001$/.test(bd.newId), '예산전용 신청');
 const bd2 = call('예산 첫 화면', 'apiBootstrap', [], MINJI);
 ok(bd2.budget.requests.length === 1, '예산 내역');
+const big = call('예산전용 큰 금액', 'apiSubmitBudget', [{ month: '2026-12', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '채용비', amount: '999,999,999', reason: '한도 없음' }], MINJI);
+ok(big.budget.requests.length === 2 && !('current' in (big.budget.accounts[0] || {})), '편성 예산 없음: 금액 한도 없이 신청');
+expectError('apiSubmitBudget', [{ month: '2026-12', fromCost: '1100', from: '없는계정', toCost: '1100', to: '채용비', amount: '1', reason: 'x' }], MINJI, /목록에 없습니다/, '목록에 없는 계정과목은 신청 못 함');
+const lists = call('예산 설정 (목록만)', 'apiSaveAccounts', [{ costs: [{ code: '1100', name: '인사팀' }], accts: [{ code: '52100', name: '복리후생비' }, { code: '52300', name: '채용비' }, { code: '52900', name: '새계정' }] }], ADMIN);
+ok(lists.budget.accounts.some(a => a.cost === '1100' && a.name === '새계정') && lists.budget.accounts.length === 3, '목록만 저장하면 조합으로 바로 신청 가능');
 
 /* ---------- 알림 메일 설정 ---------- */
 const mp = call('알림 메일 설정', 'apiSaveMailPrefs', [['remind'], ['junho@company.co.kr', 'jh@naver.com'], ['jh@naver.com']], JUNHO);
