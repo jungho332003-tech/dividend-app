@@ -152,7 +152,9 @@ call('댓글', 'apiAddComment', [post.board[0].id, '확인했습니다'], JUNHO)
 expectError('apiAddPost', [{ title: '공지', body: 'x', category: '공지' }], MINJI, /공지는/, '팀원은 공지 못 씀');
 const rule = call('회사 기준', 'apiSaveRule', [{ category: '기타', title: '재택 기준', body: '주 1회', link: 'https://example.com/a' }], LEADER);
 ok(rule.rules.length === 1 && rule.rules[0].link === 'https://example.com/a', '회사 기준 등록 (https 링크 유지)');
-expectError('apiSaveRule', [{ title: 'x', body: 'y' }], MINJI, /팀장 또는 관리자/, '팀원은 회사 기준 등록 못 함');
+const ruleM = call('회사 기준 (팀원)', 'apiSaveRule', [{ category: '기타', title: '팀원 등록 기준', body: '팀원도 씀' }], MINJI);
+ok(ruleM.rules.some(r => r.title === '팀원 등록 기준'), '팀원도 회사 기준 등록·수정');
+expectError('apiDeleteRule', [ruleM.rules.find(r => r.title === '팀원 등록 기준').id], MINJI, /팀장 또는 관리자/, '회사 기준 삭제는 팀장·관리자만');
 const mins = call('회의록', 'apiSaveMinutes', [{ date: '2026-12-01', time: '13:30', place: '회의실', attendees: '오세진, 김민지', vision: '', items: [{ cat: '채용', sub: '', content: '공고', owner: '김민지', due: '2026-12-05', status: '진행중' }, { cat: '노사', sub: '', content: '보고', owner: '', due: '', status: '완료' }] }], MINJI);
 ok(mins.minutes.length === 1 && mins.savedId, '회의록 저장');
 // 예산: 편성액 → 시트 수식 결과(전입·전출·현재예산)를 흉내 내 숫자로 넣는다

@@ -4,7 +4,7 @@
  * [회사기준]      번호 | 분류 | 제목 | 내용 | 시행일 | 담당 | 원문 링크 | 최종수정 | 수정자 | 삭제(Y)
  * [기준개정이력]  번호 | 일시 | 수정자 | 개정 내용
  *
- * 누구나 조회, 팀장·관리자만 등록/수정/삭제 (시트 보호로도 막는다).
+ * 누구나 조회, [팀원] 시트에 등록된 사람은 등록/수정, 삭제는 팀장·관리자만.
  */
 
 const RULES = {
@@ -80,7 +80,7 @@ function apiSaveRule(rule) {
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireMenu_(me, 'rules');
-  if (!me.isLeader && !me.isAdmin) throw new Error('회사 기준은 팀장 또는 관리자만 등록·수정할 수 있습니다.');
+  if (!me.name && !me.isAdmin) throw new Error('[팀원] 시트에 등록된 사람만 회사 기준을 등록·수정할 수 있습니다.');
 
   const title = String(rule.title || '').trim();
   const body = String(rule.body || '').trim();

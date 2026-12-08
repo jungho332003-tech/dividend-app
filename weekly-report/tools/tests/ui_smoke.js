@@ -416,6 +416,14 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(400);
   ok(JSON.stringify(await dashIds()) === JSON.stringify(dashBefore), '처음 상태로 되돌림');
 
+  // 20) 회사 기준: 팀원도 등록·수정 (삭제 단추는 팀장·관리자만)
+  await page.evaluate(() => { go('rules'); });
+  await idle();
+  ok(await page.evaluate(() => !D.me.isLeader && !D.me.isAdmin && [...document.querySelectorAll('#main button')].some(b => /기준 등록/.test(b.textContent))), '팀원: [기준 등록] 단추 보임');
+  await page.evaluate(() => { openRule = D.rules[0].id; render(); });
+  ok(await page.evaluate(() => [...document.querySelectorAll('#main .rule button')].some(b => b.textContent.trim() === '수정') && ![...document.querySelectorAll('#main .rule button')].some(b => b.textContent.trim() === '삭제')), '팀원: 수정은 되고 삭제 단추는 없음');
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

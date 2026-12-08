@@ -542,16 +542,16 @@ function applyProtections_(ctx) {
   const budget = ss.getSheetByName(BUDGET.SHEET);
   if (budget) warnOnlyProtect_(budget);
 
-  // 회사 기준·연차 부여: 팀장·관리자만 수정
-  [RULES.SHEET, RULES.HISTORY, GRANT.SHEET].forEach(name => {
+  // 연차 부여: 팀장·관리자만 수정
+  [GRANT.SHEET].forEach(name => {
     const sh = ss.getSheetByName(name);
     if (sh) protectSheet_(sh, leaders.concat(admins));
   });
 
   setupHrSheet_(ss); // 예전 버전에서 업데이트한 경우
   setupLeaveSheet_(ss);
-  // 게시판·인사현황·휴가: 누구나 등록 (직접 수정 시 경고만)
-  [BOARD.SHEET, BOARD.COMMENTS, HR.SHEET, LEAVE.SHEET, MARK.SHEET, MINUTES.SHEET].forEach(name => {
+  // 게시판·인사현황·휴가·회의록·회사 기준: 누구나 등록 (직접 수정 시 경고만)
+  [BOARD.SHEET, BOARD.COMMENTS, HR.SHEET, LEAVE.SHEET, MARK.SHEET, MINUTES.SHEET, RULES.SHEET, RULES.HISTORY].forEach(name => {
     const sh = ss.getSheetByName(name);
     if (sh) warnOnlyProtect_(sh);
   });
@@ -2317,7 +2317,7 @@ function apiAddComment(id, body) {
  * [회사기준]      번호 | 분류 | 제목 | 내용 | 시행일 | 담당 | 원문 링크 | 최종수정 | 수정자 | 삭제(Y)
  * [기준개정이력]  번호 | 일시 | 수정자 | 개정 내용
  *
- * 누구나 조회, 팀장·관리자만 등록/수정/삭제 (시트 보호로도 막는다).
+ * 누구나 조회, [팀원] 시트에 등록된 사람은 등록/수정, 삭제는 팀장·관리자만.
  */
 
 const RULES = {
@@ -2393,7 +2393,7 @@ function apiSaveRule(rule) {
   const ctx = getContext();
   const me = currentMember_(ctx.members);
   requireMenu_(me, 'rules');
-  if (!me.isLeader && !me.isAdmin) throw new Error('회사 기준은 팀장 또는 관리자만 등록·수정할 수 있습니다.');
+  if (!me.name && !me.isAdmin) throw new Error('[팀원] 시트에 등록된 사람만 회사 기준을 등록·수정할 수 있습니다.');
 
   const title = String(rule.title || '').trim();
   const body = String(rule.body || '').trim();

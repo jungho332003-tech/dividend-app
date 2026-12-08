@@ -3970,7 +3970,7 @@
       .sort((a, b) => D.ruleCategories.indexOf(a.category) - D.ruleCategories.indexOf(b.category) || a.title.localeCompare(b.title, 'ko'));
   }
   function ruleListHtml() {
-    const canEdit = D.me.isLeader || D.me.isAdmin;
+    const canEdit = !!D.me.name || D.me.isAdmin; // 팀원 누구나 수정 (삭제는 팀장·관리자)
     const list = filteredRules();
     return list.map(r => {
       const open = openRule === r.id || (ruleQuery && list.length <= 2);
@@ -3987,14 +3987,14 @@
           ${r.files && r.files.length ? `<div class="sub-label">첨부 파일</div>${filesView(r.files)}` : ''}
           ${okUrl(r.link) ? `<a class="post-link" href="${esc(r.link)}" target="_blank" rel="noopener">${ic('file', 'sm')}원문 보기</a>` : ''}
           ${r.history.length ? `<details class="hist"><summary>개정 이력 ${r.history.length}건</summary><ol>${r.history.map(h => `<li><span>${esc(h.date)} · ${esc(h.editor)}</span>${esc(h.note)}</li>`).join('')}</ol></details>` : ''}
-          ${canEdit ? `<div style="display:flex;gap:6px"><button class="btn small" onclick="openRuleForm('${esc(r.id)}')">수정</button><button class="btn small danger" onclick="deleteRule('${esc(r.id)}')">삭제</button></div>` : ''}
+          ${canEdit ? `<div style="display:flex;gap:6px"><button class="btn small" onclick="openRuleForm('${esc(r.id)}')">수정</button>${D.me.isLeader || D.me.isAdmin ? `<button class="btn small danger" onclick="deleteRule('${esc(r.id)}')">삭제</button>` : ''}</div>` : ''}
         </div>` : ''}
       </article>`;
     }).join('') || `<div class="empty">${ruleQuery ? `"${esc(ruleQuery)}"에 해당하는 기준이 없습니다.` : '등록된 기준이 없습니다.'}</div>`;
   }
 
   VIEWS.rules = function () {
-    const canEdit = D.me.isLeader || D.me.isAdmin;
+    const canEdit = !!D.me.name || D.me.isAdmin; // 팀원 누구나 등록
     const cats = ['all'].concat(D.ruleCategories);
     const cnt = c => c === 'all' ? D.rules.length : D.rules.filter(r => r.category === c).length;
     return `

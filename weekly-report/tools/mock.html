@@ -732,7 +732,7 @@ window.MockApi = (function () {
     },
     apiSaveRule(rule) {
       const m = meInfo();
-      if (!m.isLeader) throw new Error('회사 기준은 팀장 또는 관리자만 등록·수정할 수 있습니다.');
+      if (!m.name) throw new Error('[팀원] 시트에 등록된 사람만 회사 기준을 등록·수정할 수 있습니다.');
       const today = stamp().slice(0, 10);
       let r = rules.find(x => x.id === rule.id);
       if (r) {
