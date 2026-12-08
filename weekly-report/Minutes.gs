@@ -139,6 +139,20 @@ function carryMinutes_(ctx) {
   return { id: id, date: date, items: items.length, from: last.date, to: to };
 }
 
+/** 가장 최근 회의록의 날짜가 지났으면 다음 회의 회의록을 만든다 (회의 다음 날 아침, 매시간 점검에서) */
+function carryMinutesIfDue_(now) {
+  const ctx = getContext();
+  const list = readMinutes_(ctx.ss);
+  if (!list.length || list[0].date >= ymd(now)) return null; // 아직 회의 전(오늘 회의 포함)이거나 다음 회의록이 이미 있다
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try {
+    return carryMinutes_(ctx);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function refreshMinutes_(ss) {
   const list = readMinutes_(ss);
   putCache_(CK.minutes, list);

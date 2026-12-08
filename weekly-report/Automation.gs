@@ -177,6 +177,8 @@ function hourlyCheck() {
   // 새벽(1~5시)에는 아무도 안 보므로 캘린더 맞추기·캐시 채우기를 쉰다 (6시에 다시 채워 아침 첫 접속은 빠르다)
   const night = now.getHours() >= 1 && now.getHours() <= 5;
   if (now.getHours() === 3) { try { dailyCleanup_(now); } catch (e) { /* 다음 날 다시 */ } }
+  // 회의가 끝났으면(가장 최근 회의록 날짜가 지났으면) 다음 회의 회의록을 만든다 — 주차 넘기기와 따로 매일 아침 확인
+  if (!night) { try { carryMinutesIfDue_(now); } catch (e) { /* 다음 시간에 다시 */ } }
 
   // 캘린더에 직접 넣은 휴가·인사현황 일정 → 시트 (보고서 새로고침 전에)
   if (!night) syncAllCalendars_(ctx);

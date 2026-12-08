@@ -211,6 +211,8 @@ ok(monView.week.key === '2026-11-30', '화요일 회의까지는 지난주 주�
 ok(monView.hr && Array.isArray(monView.hr.thisWeek) && monView.hr.thisWeek.every(x => !x.start || x.start < '2026-12-07'), '인사현황도 같은 주차 기준 (월·화는 11/30 주가 금주)');
 call('화 23시 (아직 그대로)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 8, 23, 0) });
 ok(call('화요일 밤 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 8, 23, 30) }).week.key === '2026-11-30', '화요일 밤까지 지난주');
+const minBefore = call('목요일 회의록 확인', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 8, 23, 30) }).minutes;
+ok(minBefore.some(m => m.date === '2026-12-08' && m.editor === '자동 이월'), '회의(12/1)가 지나면 다음 회의(12/8) 회의록을 매시간 점검에서 미리 만든다');
 call('수 6시 (회의 다음 날 주차 넘기기)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 9, 6, 0) });
 const next = call('새 주 첫 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 9, 9, 0) });
 ok(next.week.key === '2026-12-07', '회의 다음 날(수) 아침 새 주차로 넘어감');

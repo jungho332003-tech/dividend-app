@@ -1107,6 +1107,8 @@ function hourlyCheck() {
   // 새벽(1~5시)에는 아무도 안 보므로 캘린더 맞추기·캐시 채우기를 쉰다 (6시에 다시 채워 아침 첫 접속은 빠르다)
   const night = now.getHours() >= 1 && now.getHours() <= 5;
   if (now.getHours() === 3) { try { dailyCleanup_(now); } catch (e) { /* 다음 날 다시 */ } }
+  // 회의가 끝났으면(가장 최근 회의록 날짜가 지났으면) 다음 회의 회의록을 만든다 — 주차 넘기기와 따로 매일 아침 확인
+  if (!night) { try { carryMinutesIfDue_(now); } catch (e) { /* 다음 시간에 다시 */ } }
 
   // 캘린더에 직접 넣은 휴가·인사현황 일정 → 시트 (보고서 새로고침 전에)
   if (!night) syncAllCalendars_(ctx);
@@ -3299,6 +3301,20 @@ function carryMinutes_(ctx) {
   sh.getRange(lastRow + 1, 1, 1, MCOL.DELETED).setValues([[id, date, last.time, last.place, last.attendees, last.vision, json, '자동 이월', new Date(), '']]);
   refreshMinutes_(ss);
   return { id: id, date: date, items: items.length, from: last.date, to: to };
+}
+
+/** 가장 최근 회의록의 날짜가 지났으면 다음 회의 회의록을 만든다 (회의 다음 날 아침, 매시간 점검에서) */
+function carryMinutesIfDue_(now) {
+  const ctx = getContext();
+  const list = readMinutes_(ctx.ss);
+  if (!list.length || list[0].date >= ymd(now)) return null; // 아직 회의 전(오늘 회의 포함)이거나 다음 회의록이 이미 있다
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try {
+    return carryMinutes_(ctx);
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function refreshMinutes_(ss) {
