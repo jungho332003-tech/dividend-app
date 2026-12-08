@@ -354,7 +354,7 @@
   .report.team td.nm .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn-ink); margin: 0 6px 0 -14px; vertical-align: 1px; }
   .report.team td.note { color: var(--ink); font-weight: 500; }
   .dot-inline { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn-ink); vertical-align: 1px; }
-  .due-late { color: var(--warn-ink); font-weight: 700; }
+  .due-late { color: inherit; } /* 기한이 지나도 빨간색으로 표시하지 않는다 */
   .report td.task.mk, li.mk > span, .meet li.mk .t { font-weight: 800; color: var(--ink); }
   .report td.task.markable { cursor: pointer; }
   .report td.task.markable:hover { box-shadow: inset 0 0 0 2px var(--line-strong); }
@@ -424,7 +424,6 @@
   .mc-st.hold { color: var(--warn-ink); box-shadow: inset 0 0 0 1px currentColor; }
   .mc-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82em; color: var(--muted); }
   .mc-meta > span { display: inline-flex; align-items: center; gap: 4px; }
-  .mc-meta .due-late { color: var(--warn-ink); font-weight: 700; }
   .mc-item.m-done .mc-txt { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
   .mc-hint { text-align: left; }
   @media (max-width: 760px) {
@@ -4845,7 +4844,7 @@
       if (x.due === '지속') return '<span class="due-cont">지속</span>';
       if (!DUE_ISO.test(x.due || '')) return esc(x.due || '-');
       const late = x.status !== '완료' && x.due < today;
-      return `<span class="${late ? 'due-late' : ''}" ${late ? 'title="기한 지남"' : ''}>${esc(fmtDue(x.due))}</span>`;
+      return `<span class="${late ? 'due-late' : ''}">${esc(fmtDue(x.due))}</span>`;
     };
     const noSub = [];
     m.items.forEach((x, i) => { noSub[i] = sp.cat[i] ? m.items.slice(i, i + sp.cat[i]).every(y => !y.sub) : noSub[i - 1]; });
