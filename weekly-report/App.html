@@ -525,6 +525,11 @@
   /* 여러 줄로 쓴 업무는 줄을 바꿔 보여준다 */
   .report td.task, .meet li .t, .msec li > span, .dd-items li > span, .key-row .t { white-space: pre-line; }
   .add { margin-top: 12px; }
+  .save-top { align-items: center; gap: 14px; }
+  .save-top label { display: flex; gap: 6px; align-items: center; white-space: nowrap; font-weight: 600; }
+  .note-panel { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .note-lbl { font-size: 13px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+  .note-panel .note-in { flex: 1 1 auto; min-width: 0; }
   .save-bar {
     position: sticky; bottom: 16px; z-index: 5;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
@@ -1811,6 +1816,10 @@
       return `
         <div class="head">
           <div><h1>이번 주 주간업무</h1><p>${esc(D.week.thisLabel)} · ${esc(D.week.deadlineText || '')}까지</p></div>
+          <div class="head-actions save-top">
+            <label><input type="checkbox" class="check" id="doneIn" ${draft.done ? 'checked' : ''}> 작성완료</label>
+            <button class="btn primary" id="saveMine">${ic('check', 'sm')}저장</button>
+          </div>
         </div>
         <div class="edit-cols">
           <section class="panel">
@@ -1825,13 +1834,8 @@
           </section>
         </div>
         ${leaveStrip(m.leaves, '이번 주·다음 주')}
-        <div class="save-bar">
-          <div class="left">
-            <input class="field-in note-in" id="noteIn" placeholder="${(m.leaves || []).length ? '그 밖의 특이사항' : '휴무계획/특이사항'}" value="${esc(draft.note)}">
-            <label><input type="checkbox" class="check" id="doneIn" ${draft.done ? 'checked' : ''}> 작성완료</label>
-          </div>
-          <button class="btn primary" id="saveMine">저장</button>
-        </div>`;
+        <section class="panel note-panel"><label class="note-lbl" for="noteIn">휴무계획/특이사항</label>
+          <input class="field-in note-in" id="noteIn" placeholder="${(m.leaves || []).length ? '그 밖의 특이사항' : '휴무계획/특이사항'}" value="${esc(draft.note)}"></section>`;
     },
 
     pre() {
