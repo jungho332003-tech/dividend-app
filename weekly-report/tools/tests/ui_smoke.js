@@ -389,23 +389,22 @@ const { chromium } = require('playwright');
   await page.mouse.down();
   await page.mouse.move(gb.x + gb.width + 40, rs.y + rs.height / 2, { steps: 10 });
   await page.mouse.up();
-  ok(await page.evaluate(id => dashEdit.size[id] === 12 && document.querySelector(`#dgrid .dcell[data-id="${id}"] .dsz-l`).textContent === '전체', rsId), '테두리를 끌어 너비 조절 (끝까지 → 전체)');
+  ok(await page.evaluate(id => dashEdit.size[id] === 12 && document.querySelector(`#dgrid .dcell[data-id="${id}"] .dsz-l`).textContent.indexOf('전체') === 0, rsId), '테두리를 끌어 너비 조절 (끝까지 → 전체)');
   await page.mouse.move(gb.x + 5, 5);
-  // 아래 테두리를 끌어 높이 조절
+  // 아래 테두리를 끌어 높이 조절 (칸 단위)
   const bEl = await page.$(`#dgrid .dcell[data-id="${rsId}"] .drs-b`);
   await bEl.scrollIntoViewIfNeeded();
   const bb = await bEl.boundingBox();
-  const h0 = await page.evaluate(id => document.querySelector(`#dgrid .dcell[data-id="${id}"]`).getBoundingClientRect().height, rsId);
   await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
   await page.mouse.down();
-  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2 + 120, { steps: 8 });
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2 + 170, { steps: 8 });
   await page.mouse.up();
-  ok(await page.evaluate(([id, h0]) => { const v = dashEdit.h[id]; const c = document.querySelector(`#dgrid .dcell[data-id="${id}"]`); return v >= h0 + 100 && v % 10 === 0 && Math.abs(c.getBoundingClientRect().height - v) < 2; }, [rsId, h0]), '아래 테두리를 끌어 높이 조절');
-  // 높이를 확 줄이면 내용도 같이 줄어든다 (넘쳐서 잘리지 않음)
-  await page.evaluate(id => { dashEdit.h[id] = 120; render(); }, rsId);
-  ok(await page.evaluate(id => { const c = document.querySelector(`#dgrid .dcell[data-id="${id}"]`); const el = c.firstElementChild; const z = Number(el.style.zoom || 1); return z < 1 && z >= 0.4 && el.getBoundingClientRect().height <= c.clientHeight + 2; }, rsId), '높이를 줄이면 내용도 칸에 맞게 줄어듦');
+  ok(await page.evaluate(id => { const r = dashEdit.h[id]; const c = document.querySelector(`#dgrid .dcell[data-id="${id}"]`); const gap = parseFloat(getComputedStyle(c.parentNode).rowGap); return r === 7 && Math.abs(c.getBoundingClientRect().height - (r * 64 + (r - 1) * gap)) < 2; }, rsId), '아래 테두리를 끌어 높이 조절 (5칸 → 7칸)');
+  // 크기별 내용 맞춤: 3칸이면 간단히, 요약 숫자 1칸이면 한 줄
+  await page.evaluate(id => { dashEdit.h[id] = 3; dashEdit.h['k-report'] = 1; render(); }, rsId);
+  ok(await page.evaluate(id => document.querySelector(`#dgrid .dcell[data-id="${id}"]`).classList.contains('compact') && document.querySelector('#dgrid .dcell[data-id="k-report"]').classList.contains('k-mini') && getComputedStyle(document.querySelector('#dgrid .dcell[data-id="k-report"] .meter')).display === 'none', rsId), '크기별 내용 맞춤 (낮은 칸은 간단히)');
   await page.dblclick(`#dgrid .dcell[data-id="${rsId}"] .drs-b`);
-  ok(await page.evaluate(id => !dashEdit.h[id] && !document.querySelector(`#dgrid .dcell[data-id="${id}"]`).classList.contains('has-h'), rsId), '아래 테두리 두 번 → 자동 높이');
+  ok(await page.evaluate(id => !dashEdit.h[id] && document.querySelector(`#dgrid .dcell[data-id="${id}"]`).style.getPropertyValue('--rows') === '5', rsId), '아래 테두리 두 번 → 기본 높이');
   await page.click('#dgrid .dcell[data-id="upcoming"] .dx');
   ok(await page.evaluate(() => !document.querySelector('#dgrid .dcell[data-id="upcoming"]') && /다가오는 일정/.test(document.querySelector('.dtray').textContent)), '× 로 숨기면 숨긴 칸 목록에');
   await page.click('button:has-text("저장")');
