@@ -720,8 +720,6 @@
   .wk-row-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .wk-row-top b { font-size: 15px; }
   .wk-row-lbl { color: var(--ink-2); font-size: 13.5px; }
-  .wk-row-sub { font-size: 12.5px; color: var(--muted); }
-  .wk-row-prev { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wk-rows-h { display: flex; align-items: center; gap: 6px; margin: 22px 0 8px; font-size: 14px; color: var(--ink-2); }
   .wk-back { margin-bottom: 4px; }
   .wk-back .btn { padding-left: 4px; }
@@ -780,10 +778,6 @@
   .dedit .dh { flex: none; width: 34px; height: 30px; border: 0; border-radius: 7px; background: var(--accent-soft); color: var(--accent); cursor: grab; touch-action: none; display: grid; place-items: center; }
   .dedit .dh:active { cursor: grabbing; }
   .dedit .dname { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dsz { flex: none; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
-  .dsz button { width: 28px; height: 28px; border: 0; background: var(--panel-2); font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; }
-  .dsz button:disabled { color: var(--muted); opacity: .45; cursor: default; }
-  .dsz b { min-width: 38px; text-align: center; font-size: 12px; }
   .dedit .dx { flex: none; width: 30px; height: 30px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
   .dedit .dx:hover { background: color-mix(in srgb, var(--warn-ink) 12%, transparent); color: var(--warn-ink); }
   .dcell.dragging { opacity: .55; }
@@ -815,7 +809,7 @@
   .dcell.resizing-h .drs.drs-b i { opacity: 1; }
   .drs.drs-c { top: auto; left: auto; right: -9px; bottom: -9px; width: 22px; height: 22px; cursor: nwse-resize; z-index: 5; }
   .drs-c::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 10px; height: 10px; border-right: 3px solid var(--accent); border-bottom: 3px solid var(--accent); border-radius: 0 0 3px 0; }
-  .dcell.resizing-h::after, .dcell.resizing-wh::after { content: attr(data-hl); position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+  .dcell.resizing::after { content: attr(data-hl); position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
   body:has(.dcell.resizing-h) { cursor: ns-resize; }
   body:has(.dcell.resizing-wh) { cursor: nwse-resize; }
   .drs { position: absolute; top: 0; bottom: 0; right: -9px; width: 18px; z-index: 4; cursor: ew-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
@@ -829,7 +823,7 @@
   @media (max-width: 760px) {
     .dgrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .dcell { grid-column: auto; }
-    .dsz, .drs { display: none; } /* 휴대폰은 한 줄에 하나, 높이는 내용만큼 */
+    .drs { display: none; } /* 휴대폰은 한 줄에 하나, 높이는 내용만큼 */
     .dgrid { grid-auto-rows: auto; }
     .dcell { grid-row: auto; }
     .dcell > .panel, .dcell > .panel > :not(.panel-head), .dcell > .kpi { overflow: visible; }
@@ -1720,7 +1714,6 @@
           <div class="dedit">
             <button type="button" class="dh" title="끌어서 옮기기 (← → 키로도 옮김)" aria-label="${esc(x[1])} 옮기기">${ic('move', 'sm')}</button>
             <span class="dname">${esc(x[1])}</span>
-            <span class="dsz"><button type="button" onclick="dashSize('${x[0]}',-1)" ${span <= DASH_SIZES[0] ? 'disabled' : ''} aria-label="좁게">−</button><b class="dsz-l">${dashLabel(span)} · ${rows}칸</b><button type="button" onclick="dashSize('${x[0]}',1)" ${span >= 12 ? 'disabled' : ''} aria-label="넓게">+</button></span>
             <button type="button" class="dx" onclick="dashHide('${x[0]}')" title="숨기기" aria-label="${esc(x[1])} 숨기기">${ic('x', 'sm')}</button>
           </div>
           <div class="drs" data-m="w" title="끌어서 너비 조절"><i></i></div>
@@ -1930,17 +1923,19 @@
       const total = list.reduce((a, r) => a + r.amount, 0);
       const monthBar = budgetMonthBar(bm);
       const f = (key, label, n) => `<button aria-pressed="${budgetFilter === key}" onclick="setFilter('${key}')">${label} ${n}</button>`;
+      const canCancelR = r => r.req === D.me.name || D.me.isLeader || D.me.isAdmin;
+      const actCol = list.some(canCancelR); // 취소할 수 있는 신청이 하나도 없으면 맨 끝 빈 칸을 아예 뺀다
       const rows = list.map(r => {
-        const canCancel = r.req === D.me.name || D.me.isLeader || D.me.isAdmin;
+        const canCancel = canCancelR(r);
         return `<tr>
           <td class="nowrap c-id"><span class="chip month">${monthName(reqMonth(r))}분</span><br><span style="color:var(--muted);font-size:12px">신청 ${esc(r.date)}</span></td>
           <td class="nowrap strong c-who">${esc(r.req)}</td>
           <td class="c-move"><span class="mv"><b class="tag out">변경전</b>${esc(bLabel(r.fromCost, r.fromCode, r.from))}</span><span class="mv"><b class="tag in">변경후</b>${esc(bLabel(r.toCost, r.toCode, r.to))}</span></td>
           <td class="num strong c-amt">${won(r.amount)}<span class="unit">원</span></td>
           <td class="c-full">${esc(r.reason)}</td>
-          <td class="nowrap c-act">${canCancel ? `<button class="btn small danger" onclick="cancelBudget(${r.row}, '${esc(r.id)}')">취소</button>` : ''}</td>
+          ${actCol ? `<td class="nowrap c-act">${canCancel ? `<button class="btn small danger" onclick="cancelBudget(${r.row}, '${esc(r.id)}')">취소</button>` : ''}</td>` : ''}
         </tr>`;
-      }).join('') || `<tr><td colspan="6" class="empty">${bm === 'all' ? '' : monthName(bm, true) + ' '}신청 내역이 없습니다.</td></tr>`;
+      }).join('') || `<tr><td colspan="5" class="empty">${bm === 'all' ? '' : monthName(bm, true) + ' '}신청 내역이 없습니다.</td></tr>`;
       return `
         <div class="head">
           <div><h1>예산전용</h1></div>
@@ -1954,7 +1949,7 @@
           <div class="month-sum">${bm === 'all' ? '전체 기간' : monthName(bm, true)} 합계 <b>${list.length}건 · ${won(total)}원</b></div>
           <div class="table-wrap">
             <table class="t cards budget-cards">
-              <thead><tr><th>적용월</th><th>신청자</th><th>변경전 → 변경후</th><th class="num">금액(원)</th><th>사유</th><th></th></tr></thead>
+              <thead><tr><th>적용월</th><th>신청자</th><th>변경전 → 변경후</th><th class="num">금액(원)</th><th>사유</th>${actCol ? '<th>취소</th>' : ''}</tr></thead>
               <tbody>${rows}</tbody>
             </table>
           </div>
@@ -3667,7 +3662,7 @@
       <div class="head">
         <div class="cal-title"><h1>일정</h1>${calTogglesHtml(data)}</div>
         <div class="head-actions">
-          ${D.me.name ? `<button class="btn" onclick="openLeaveStats()">${ic('leave', 'sm')}연차 현황</button>` : ''}
+          <!-- [연차 현황] 단추는 숨김 (기능 openLeaveStats 는 남겨 둠) -->
           <button class="btn" onclick="calRefresh()">${ic('refresh', 'sm')}새로고침</button>
           <button class="btn primary" onclick="openEventForm()">${ic('plus', 'sm')}일정·휴가 추가</button>
         </div>
@@ -4972,22 +4967,16 @@
     const m = mineMember();
     if (!D.me.writer || !m) return VIEWS.mine();
     const pre = m.pre && m.pre.exists ? m.pre : null;
-    const cnt = (a, b) => `금주 ${a.length}건 · 차주 ${b.length}건`;
-    const first = list => (list[0] && list[0].task ? esc(list[0].task.split('\n')[0]) + (list.length > 1 ? ` 외 ${list.length - 1}건` : '') : '');
-    const row = (onclick, tag, label, chip, sub, prev) => `<button type="button" class="wk-row" onclick="${onclick}">
-        <span class="wk-row-main"><span class="wk-row-top"><b>${tag}</b><span class="wk-row-lbl">${esc(label)}</span>${chip}</span>
-          ${sub ? `<span class="wk-row-sub">${sub}</span>` : ''}${prev ? `<span class="wk-row-prev">${prev}</span>` : ''}</span>
+    const row = (onclick, tag, label, chip) => `<button type="button" class="wk-row" onclick="${onclick}">
+        <span class="wk-row-main"><span class="wk-row-top"><b>${tag}</b><span class="wk-row-lbl">${esc(label)}</span>${chip}</span></span>
         ${ic('chev', 'sm')}</button>`;
     const rows = [
-      row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>',
-        cnt(m.thisWeek, m.nextWeek) + ` · 마감 ${esc(D.week.deadlineText || '')}`.replace(/ · 마감 $/, ''), first(m.thisWeek)),
-      row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>',
-        pre ? cnt(pre.thisWeek, pre.nextWeek) : '', pre ? first(pre.thisWeek) : ''),
+      row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>'),
+      row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>'),
     ];
     const past = (D.pastWeeks || []).map((w, i) => {
       const r = pastData[w.key], me = r && r.members.find(x => x.name === D.me.name);
-      return row(`myPastPick('${esc(w.key)}')`, i === 0 ? '지난주' : '지난 주', w.label, me ? (me.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>') : '',
-        me ? cnt(me.thisWeek, me.nextWeek) : '', me ? first(me.thisWeek) : '');
+      return row(`myPastPick('${esc(w.key)}')`, i === 0 ? '지난주' : '지난 주', w.label, me ? (me.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>') : '');
     });
     return `<div class="head"><div><h1>내 주간업무</h1><p>주차를 누르면 입력 화면이 열립니다.</p></div></div>
       <section class="panel wk-rows">${rows.join('')}</section>
@@ -5246,20 +5235,20 @@
     const startX = e.clientX, startY = e.clientY;
     const rowGap = parseFloat(getComputedStyle(grid).rowGap) || 0;
     let span = dashSpan(id, dashEdit), rows = dashRows(id, dashEdit);
-    const label = cell.querySelector('.dsz-l');
     cell.classList.add('resizing', 'resizing-' + mode);
+    cell.dataset.hl = `${dashLabel(span)} · ${rows}칸`;
     let moved = false;
     const move = ev => {
       if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) > 3) moved = true;
       if (!moved) return;
       if (mode !== 'h') {
         const n = dashSnap((r0.width + (ev.clientX - startX) + gap) / colW);
-        if (n !== span) { span = n; cell.style.setProperty('--span', n); if (label) label.textContent = `${dashLabel(n)} · ${rows}칸`; }
+        if (n !== span) { span = n; cell.style.setProperty('--span', n); cell.dataset.hl = `${dashLabel(span)} · ${rows}칸`; }
       }
       if (mode !== 'w') {
         const n = Math.max(dashRowMin(id), Math.min(dashRowMax(id), Math.round((r0.height + (ev.clientY - startY) + rowGap) / (DASH_ROW + rowGap))));
-        if (n !== rows) { rows = n; cell.style.setProperty('--rows', n); if (label) label.textContent = `${dashLabel(span)} · ${n}칸`; }
-        cell.dataset.hl = `높이 ${rows}칸`;
+        if (n !== rows) { rows = n; cell.style.setProperty('--rows', n); }
+        cell.dataset.hl = `${dashLabel(span)} · ${rows}칸`;
       }
     };
     const up = () => {

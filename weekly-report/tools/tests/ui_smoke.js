@@ -334,7 +334,7 @@ const { chromium } = require('playwright');
   ok(await page.evaluate(() => weeklyTab === 'past' && !!document.querySelector('.past-mine .msec li') && !document.querySelector('#main input.field-in, #main textarea')), '목록에서 지난주: 내 업무만 읽기 전용');
   await page.evaluate(() => setTab('weekly', 'my'));
   await idle();
-  ok(await page.evaluate(() => /금주 \d+건/.test(document.querySelectorAll('.wk-rows .wk-row')[2].textContent)), '한 번 본 지난주는 목록에 건수 표시');
+  ok(await page.evaluate(() => !document.querySelector('.wk-rows .wk-row-sub, .wk-rows .wk-row-prev') && !/금주 \d+건/.test(document.querySelector('.wk-rows').textContent)), '목록에 건수·미리보기 줄 없음');
 
   // 18) 휴대폰: 이름 → 화면 모드, 달력 날짜 → 일정 팝업
   await page.setViewportSize({ width: 390, height: 844 });
@@ -376,9 +376,8 @@ const { chromium } = require('playwright');
   await page.mouse.move(fb.x + 10, fb.y + fb.height / 2, { steps: 8 });
   await page.mouse.up();
   ok(await page.evaluate(() => document.querySelector('#dgrid .dcell').dataset.id === 'memo' && dashEdit.order[0] === 'memo'), '끌어서 메모 칸을 맨 앞으로');
-  await page.click('#dgrid .dcell[data-id="memo"] .dsz button:last-child');
-  await page.click('#dgrid .dcell[data-id="memo"] .dsz button:last-child');
-  ok(await page.evaluate(() => document.querySelector('#dgrid .dcell[data-id="memo"]').style.getPropertyValue('--span') === '12'), '+ 로 너비 넓히기 (1/2 → 2/3 → 전체)');
+  await page.evaluate(() => { dashSize('memo', 1); dashSize('memo', 1); });
+  ok(await page.evaluate(() => document.querySelector('#dgrid .dcell[data-id="memo"]').style.getPropertyValue('--span') === '12'), '너비 단계 넓히기 (1/2 → 2/3 → 전체)');
   // 오른쪽 테두리 끌어 너비 조절: 줄 왼쪽에 있는 1/2 칸을 오른쪽 끝까지
   const rsId = await page.evaluate(() => { const g = document.querySelector('#dgrid').getBoundingClientRect(); const c = [...document.querySelectorAll('#dgrid .dcell')].find(x => x.style.getPropertyValue('--span') === '6' && Math.abs(x.getBoundingClientRect().left - g.left) < 4); return c.dataset.id; });
   const rsEl = await page.$(`#dgrid .dcell[data-id="${rsId}"] .drs`);
@@ -389,7 +388,7 @@ const { chromium } = require('playwright');
   await page.mouse.down();
   await page.mouse.move(gb.x + gb.width + 40, rs.y + rs.height / 2, { steps: 10 });
   await page.mouse.up();
-  ok(await page.evaluate(id => dashEdit.size[id] === 12 && document.querySelector(`#dgrid .dcell[data-id="${id}"] .dsz-l`).textContent.indexOf('전체') === 0, rsId), '테두리를 끌어 너비 조절 (끝까지 → 전체)');
+  ok(await page.evaluate(id => dashEdit.size[id] === 12 && !document.querySelector('.dsz'), rsId), '테두리를 끌어 너비 조절 (끝까지 → 전체)');
   await page.mouse.move(gb.x + 5, 5);
   // 아래 테두리를 끌어 높이 조절 (칸 단위)
   const bEl = await page.$(`#dgrid .dcell[data-id="${rsId}"] .drs-b`);
