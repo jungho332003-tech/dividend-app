@@ -2062,7 +2062,7 @@
     return `
       <div class="head">
         <div><h1>공지사항</h1></div>
-        <div class="head-actions">${ro() ? '' : '<button class="btn primary" onclick="openNoticeForm()">글쓰기</button>'}</div>
+        <div class="head-actions">${isLead() && !ro() ? '<button class="btn" onclick="openNoticeTemplates()">글쓰기 예시</button>' : ''}${ro() ? '' : '<button class="btn primary" onclick="openNoticeForm()">글쓰기</button>'}</div>
       </div>
       <section class="panel">
         <div class="panel-head">
@@ -2108,6 +2108,28 @@
     catch (e) { toast('복사하지 못했습니다.'); }
   }
 
+  /** 총괄·관리자: 분류별 글쓰기 예시 고치기 */
+  function openNoticeTemplates() {
+    const t = D.noticeTemplates || {};
+    $('#modal').classList.add('wide');
+    openModal(`<h3>글쓰기 예시</h3><p class="sub">글쓰기에서 분류를 고르면 아래 예시가 제목·내용에 채워집니다.</p>
+      <form class="form" id="ntForm" novalidate>
+        ${D.noticeCategories.map((c, i) => `<div class="sec">${esc(c)}</div>
+          <div class="fld"><label for="ntT${i}">제목</label><input class="field-in" id="ntT${i}" value="${esc((t[c] || {}).title || '')}"></div>
+          <div class="fld"><label for="ntB${i}">내용</label><textarea class="field-in" id="ntB${i}" style="min-height:90px">${esc((t[c] || {}).body || '')}</textarea></div>`).join('')}
+        <div class="msg err" id="ntErr" hidden></div>
+        <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary" id="ntOk">저장</button></div>
+      </form>`, true);
+    $('#ntForm').onsubmit = e => {
+      e.preventDefault();
+      const map = {};
+      D.noticeCategories.forEach((c, i) => { map[c] = { title: $('#ntT' + i).value.trim(), body: $('#ntB' + i).value.trim() }; });
+      $('#ntOk').disabled = true;
+      call('apiSaveNoticeTemplates', map).then(res => { D.noticeTemplates = res.noticeTemplates; closeModal(); toast('글쓰기 예시를 저장했습니다.'); })
+        .catch(err => { $('#ntOk').disabled = false; $('#ntErr').textContent = err.message || String(err); $('#ntErr').hidden = false; });
+    };
+  }
+
   function openNoticeForm(id, draftData, errMsg) {
     const lead = isLead();
     const n = draftData || (id ? D.notices.find(x => x.id === id) : { category: lead ? '공지' : '질문', level: '일반', title: '', body: '', start: '', end: '', pinned: false, files: [] });
@@ -2133,12 +2155,24 @@
         <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary" id="nOk">${id ? '저장' : '등록'}</button></div>
       </form>`);
     initUploader('notice', 'notice', n.files);
+    // 분류별 예시: 새 글이면 채우고, 분류를 바꾸면 비었거나 예시 그대로인 칸만 새 분류 예시로 바꾼다
+    const tpl = c => (D.noticeTemplates || {})[c] || { title: '', body: '' };
+    let shownTpl = { title: '', body: '' };
+    const fillTpl = () => {
+      const t = tpl($('#nCat').value), ti = $('#nTitle'), bo = $('#nBody');
+      if (!ti.value.trim() || ti.value === shownTpl.title) ti.value = t.title;
+      if (!bo.value.trim() || bo.value === shownTpl.body) bo.value = t.body;
+      shownTpl = t;
+    };
+    if (!id && !draftData) fillTpl();
+    $('#nCat').onchange = fillTpl;
     $('#nForm').onsubmit = e => {
       e.preventDefault();
       const v = sel => $(sel) ? $(sel).value : '';
       const data = { id: id || '', category: $('#nCat').value, level: v('#nLv') || '일반', title: $('#nTitle').value.trim(), body: $('#nBody').value.trim(), start: v('#nStart'), end: v('#nEnd'), pinned: !!($('#nPin') && $('#nPin').checked), files: uploadedFiles('notice') };
       const err = msg => { $('#nErr').textContent = msg; $('#nErr').hidden = false; };
       if (!data.title || !data.body) return err('제목과 내용을 입력해 주세요.');
+      if (!id && data.title === shownTpl.title.trim() && data.body === shownTpl.body.trim()) return err('예시를 그대로 등록할 수 없습니다. 내용을 고쳐 주세요.');
       if (data.start && data.end && data.start > data.end) return err('게시 종료일이 시작일보다 빠릅니다.');
       if (uploadsBusy('notice')) return err(BUSY_MSG);
       const old = D.notices.slice();

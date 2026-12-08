@@ -851,6 +851,26 @@ function withDefaults(api) {
   });
 }
 
+// 공지 글쓰기 예시
+{
+  const { api, ss, state } = makeEnv();
+  state.user = 'owner@x.com'; api.initialize();
+  const mem = ss.getSheetByName('담당자'); mem.getRange(2, 1, 5, 6).clearContent();
+  mem.getRange(2, 1, 2, 6).setValues([[1, '정해린', 'lead@x.com', '총괄', 'N', ''], [2, '김도현', 'kim@x.com', '응대담당', 'N', '']]);
+  ok('공지 글쓰기 예시: 기본값, 총괄만 저장, 저장하면 모두에게 반영', () => {
+    state.user = 'kim@x.com';
+    const t = api.apiBootstrap().noticeTemplates;
+    assert(['공지', '응대지침', '자료', '질문'].every(c => t[c] && t[c].title));
+    throwsMsg(() => api.apiSaveNoticeTemplates({ '질문': { title: 'x', body: 'y' } }), /총괄 또는 관리자/);
+    state.user = 'lead@x.com';
+    const map = Object.assign({}, t, { '질문': { title: '[질문] 새 양식', body: '■ 사번:' } });
+    assert.strictEqual(api.apiSaveNoticeTemplates(map).noticeTemplates['질문'].title, '[질문] 새 양식');
+    state.user = 'kim@x.com';
+    assert.strictEqual(api.apiBootstrap().noticeTemplates['질문'].body, '■ 사번:');
+    assert.strictEqual(ss.getSheetByName('공지양식').getMaxColumns(), 3);
+  });
+}
+
 // script.google.com에서 따로 만든 프로젝트: 연결된 시트·문서 캐시·문서 잠금이 없다
 {
   const { api, ss, state, scriptProps } = makeEnv({ standalone: true });

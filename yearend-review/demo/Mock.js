@@ -23,6 +23,12 @@ window.MockApi = (function () {
   ];
   let me = 'dohyun.kim@example.com';
   let menuAccess = {};
+  const noticeTpl = {
+    '공지': { title: '[공지] 연말정산 서류 제출 안내', body: '■ 대상: \n■ 기간: \n■ 제출 방법: \n■ 문의: ' },
+    '응대지침': { title: '[응대지침] ○○ 문의 응대 방법', body: '■ 이런 문의가 오면: \n■ 안내할 내용: \n■ 확인할 서류: \n■ 주의할 점: ' },
+    '자료': { title: '[자료] ○○ 서식', body: '■ 자료 설명: \n■ 쓰는 방법: \n(파일을 첨부해 주세요)' },
+    '질문': { title: '[질문] ○○ 공제가 되나요?', body: '■ 대상자(사번·이름): \n■ 상황: \n■ 궁금한 점: ' },
+  };
   ROLES.forEach(r => { menuAccess[r] = {}; MENUS.forEach(m => { menuAccess[r][m.key] = true; }); });
   menuAccess['응대담당'].files = true;
   const settings = { team: '연말정산 검토', year: '2026', folderId: '1AbCdEfGhIjKlMnOp' };
@@ -252,7 +258,7 @@ window.MockApi = (function () {
         stamp: { year: curYear() }, team: settings.team, year: curYear(), baseYear: settings.year, years: years(), closedYears: closed.slice(), closed: closed.indexOf(curYear()) >= 0, eventKinds: ['마감', '일정', '교육', '휴무', '기타'], events: can('dash') ? events : [], sheetUrl: m.isAdmin ? 'https://docs.google.com/spreadsheets/' : '', me: m,
         staff: staff.map(s => ({ name: s.name, role: s.role })), cols: COLS,
         logKinds: ['전화', '메일', '메신저', '방문', '보완요청', '기타'],
-        noticeCategories: ['공지', '응대지침', '자료', '질문'], noticeLeaderOnly: ['공지', '응대지침'],
+        noticeCategories: ['공지', '응대지침', '자료', '질문'], noticeLeaderOnly: ['공지', '응대지침'], noticeTemplates: JSON.parse(JSON.stringify(noticeTpl)),
         ruleCategories: ['인적공제', '주택자금·월세', '의료비', '교육비', '기부금', '신용카드 등', '연금·보험', '제출서류', '응대 기준', '기타'],
         fileAreas: AREAS,
         people: can('review') || can('dash') ? myPeople(m) : [], logs: can('review') ? myLogs(m) : [],
@@ -384,6 +390,10 @@ window.MockApi = (function () {
       return { logAdded: entry };
     },
 
+    apiSaveNoticeTemplates(map) {
+      Object.keys(map).forEach(c => { noticeTpl[c] = map[c]; });
+      return { noticeTemplates: JSON.parse(JSON.stringify(noticeTpl)) };
+    },
     apiSaveNotice(n) {
       const m = meInfo(); need(m, 'notice');
       if (['공지', '응대지침'].indexOf(n.category) >= 0 && !lead(m)) throw new Error(`[${n.category}]는 총괄 또는 관리자만 올릴 수 있습니다.`);

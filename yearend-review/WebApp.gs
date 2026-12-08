@@ -472,6 +472,7 @@ function apiBootstrap() {
     logKinds: LOG_KINDS,
     noticeCategories: NOTICE.CATEGORIES,
     noticeLeaderOnly: NOTICE.LEADER_ONLY,
+    noticeTemplates: ctx.noticeTpl,
     ruleCategories: RULES.CATEGORIES,
     fileAreas: FILES.AREAS,
     people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss)), me) : [],

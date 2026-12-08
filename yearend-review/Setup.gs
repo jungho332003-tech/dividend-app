@@ -28,7 +28,7 @@ function onEdit(e) {
     const p = { [NOTICE.SHEET]: 'notices', [NOTICE.COMMENTS]: 'notices', [NOTICE.READS]: 'notices', [RULES.SHEET]: 'rules', [RULES.HISTORY]: 'rules', [FILES.SHEET]: 'files' }[name];
     if (p) return dropParts_([p]);
     // 설정·담당자·메뉴 권한: 설정 캐시만 지우고, 열려 있는 화면은 바뀐 열람 범위로 다시 받게 버전만 바꾼다
-    if ([SHEET.CONFIG, SHEET.MEMBERS, MENU_SHEET].indexOf(name) >= 0) dropSettings_();
+    if ([SHEET.CONFIG, SHEET.MEMBERS, MENU_SHEET, NOTICE.TEMPLATES].indexOf(name) >= 0) dropSettings_();
   } catch (err) { /* 편집은 막지 않는다 */ }
 }
 

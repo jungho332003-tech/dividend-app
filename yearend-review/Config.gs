@@ -229,7 +229,7 @@ function getContext() {
     const c = getConfig();
     const cfg = {};
     Object.keys(c).forEach(k => { cfg[k] = c[k] instanceof Date ? ymd(c[k]) : c[k]; });
-    return { cfg: cfg, members: getMembers(), years: findYears_(), url: book_().getUrl() };
+    return { cfg: cfg, members: getMembers(), years: findYears_(), url: book_().getUrl(), noticeTpl: readNoticeTemplates_(book_()) };
   });
   const baseYear = String(base.cfg[CFG.YEAR] || defaultYear_());
   return {
@@ -240,6 +240,7 @@ function getContext() {
     year: viewYear_(),                      // 지금 접속자가 보고 있는 연도
     members: base.members,
     url: base.url || '',                    // 원본 스프레드시트 주소
+    noticeTpl: base.noticeTpl || NOTICE_TEMPLATES, // 공지 분류별 글쓰기 예시
     closed: closedYears_(base.cfg),         // 마감된 연도 목록
   };
 }

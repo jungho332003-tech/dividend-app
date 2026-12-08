@@ -12,12 +12,52 @@ const NOTICE = {
   SHEET: '공지',
   COMMENTS: '공지댓글',
   READS: '공지확인',
+  TEMPLATES: '공지양식', // 분류별 글쓰기 예시 (분류 | 제목 | 내용)
   CATEGORIES: ['공지', '응대지침', '자료', '질문'],
   LEADER_ONLY: ['공지', '응대지침'],
   LEVELS: ['긴급', '중요', '일반'],
 };
 
 const NCOL = { ID: 1, DATE: 2, AUTHOR: 3, CATEGORY: 4, LEVEL: 5, TITLE: 6, BODY: 7, START: 8, END: 9, PINNED: 10, DELETED: 11, FILES: 12, UPDATED: 13, YEAR: 14 };
+
+/** 분류별 글쓰기 예시 기본값 (「공지양식」 시트가 비었을 때) */
+const NOTICE_TEMPLATES = {
+  '공지': { title: '[공지] 연말정산 서류 제출 안내', body: '■ 대상: \n■ 기간: \n■ 제출 방법: \n■ 문의: ' },
+  '응대지침': { title: '[응대지침] ○○ 문의 응대 방법', body: '■ 이런 문의가 오면: \n■ 안내할 내용: \n■ 확인할 서류: \n■ 주의할 점: ' },
+  '자료': { title: '[자료] ○○ 서식', body: '■ 자료 설명: \n■ 쓰는 방법: \n(파일을 첨부해 주세요)' },
+  '질문': { title: '[질문] ○○ 공제가 되나요?', body: '■ 대상자(사번·이름): \n■ 상황: \n■ 궁금한 점: ' },
+};
+
+/** 분류별 글쓰기 예시 { 분류: { title, body } } — 설정 캐시에 같이 담긴다 */
+function readNoticeTemplates_(ss) {
+  const out = JSON.parse(JSON.stringify(NOTICE_TEMPLATES));
+  dataRows_(ss.getSheetByName(NOTICE.TEMPLATES), 3).forEach(r => {
+    const c = String(r[0]).trim();
+    if (NOTICE.CATEGORIES.indexOf(c) >= 0) out[c] = { title: String(r[1]), body: String(r[2]) };
+  });
+  return out;
+}
+
+/** 총괄·관리자: 분류별 글쓰기 예시 저장 { 분류: { title, body } } */
+function apiSaveNoticeTemplates(map) {
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  if (!me.isLeader && !me.isAdmin) throw new Error('글쓰기 예시는 총괄 또는 관리자만 고칠 수 있습니다.');
+  const rows = NOTICE.CATEGORIES.map(c => { const t = (map || {})[c] || {}; return [c, String(t.title || '').trim(), String(t.body || '').trim()]; });
+  withLock_(() => {
+    let sh = ctx.ss.getSheetByName(NOTICE.TEMPLATES);
+    if (!sh) {
+      sh = ctx.ss.insertSheet(NOTICE.TEMPLATES);
+      styleHeader_(sh.getRange(1, 1, 1, 3).setValues([['분류', '제목', '내용']]));
+      sh.setFrozenRows(1);
+      trimCols_(sh, 3);
+    }
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
+    sh.getRange(2, 1, rows.length, 3).setValues(rows);
+  });
+  dropCache_(CK.ctx);
+  return { noticeTemplates: readNoticeTemplates_(ctx.ss) };
+}
 
 function setupNoticeSheets_(ss) {
   if (!ss.getSheetByName(NOTICE.SHEET)) {
