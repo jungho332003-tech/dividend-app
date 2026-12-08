@@ -118,6 +118,7 @@ function adminData_(ctx, useCache) {
       extraCalendars: extraCalendarIds_(cfg).join('\n'),
       recruitCalendarId: recruitCalendarId_(cfg),
       folderId: String(cfg[CFG.DRIVE_FOLDER] || ''),
+      meetingDay: meetingDayIdx_(cfg), // 0=없음, 1=월 … 5=금
     },
     webAppUrl: ScriptApp.getService().getUrl() || '',
     mailPrefs: adminMailPrefs_(ctx),
@@ -314,6 +315,8 @@ function apiSaveSettings(s) {
     [CFG.RECRUIT_CAL]: String(s.recruitCalendarId || '').trim(),
     [CFG.DRIVE_FOLDER]: String(s.folderId || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, ''),
   });
+  // 회의 요일: 화면에서 보낸 경우에만 바꾼다 (예전 화면이 보낸 저장은 그대로 둔다)
+  if (s.meetingDay !== undefined && s.meetingDay !== null && s.meetingDay !== '') setConfigValues_({ [CFG.MEETING_DAY]: MEET_DAY_NAMES[Number(s.meetingDay) - 1] || '없음' });
   bumpCalendar_(); // 달력을 새로 읽게
   clearCaches_(ctx);
   return adminData_(getContext(), false);

@@ -274,7 +274,7 @@ window.MockApi = (function () {
   const ROLES = ['팀원', '팀장'];
   let menuAccess = { 팀원: {}, 팀장: {} };
   MENUS.forEach(x => { menuAccess.팀원[x.key] = true; menuAccess.팀장[x.key] = true; });
-  const settings = { team: '인사팀', deadlineHour: 14, remindHours: 3, calendarId: 'hr-team@group.calendar.google.com', extraCalendars: 'company-all@group.calendar.google.com', recruitCalendarId: 'recruit@group.calendar.google.com', folderId: '1AbCdEfGhIjKlMnOp' };
+  const settings = { team: '인사팀', meetingDay: 2, deadlineHour: 14, remindHours: 3, calendarId: 'hr-team@group.calendar.google.com', extraCalendars: 'company-all@group.calendar.google.com', recruitCalendarId: 'recruit@group.calendar.google.com', folderId: '1AbCdEfGhIjKlMnOp' };
   const recruitEvents = [
     { id: 'r1', title: '** 인터뷰] 경력직 회계 후보자 A', start: '2026-09-30T05:00:00.000Z', end: '2026-09-30T06:00:00.000Z', allDay: false, location: '7층 소회의실', desc: '' },
     { id: 'r3', title: '** 입사] 재무팀 경력 김OO', start: '2026-10-08', end: '2026-10-09', allDay: true, location: '', desc: '' },
@@ -509,7 +509,7 @@ window.MockApi = (function () {
       return adminData();
     },
     apiSaveMenuAccess(a) { menuAccess = JSON.parse(JSON.stringify(a)); return { menuAccess }; },
-    apiSaveSettings(x) { Object.assign(settings, { team: x.team, deadlineHour: +x.deadlineHour, remindHours: +x.remindHours, calendarId: x.calendarId, extraCalendars: String(x.extraCalendars || '').split(/[\s,;]+/).filter(Boolean).join('\n'), recruitCalendarId: String(x.recruitCalendarId || '').trim(), folderId: x.folderId }); return adminData(); },
+    apiSaveSettings(x) { Object.assign(settings, { team: x.team, meetingDay: +x.meetingDay, deadlineHour: +x.deadlineHour, remindHours: +x.remindHours, calendarId: x.calendarId, extraCalendars: String(x.extraCalendars || '').split(/[\s,;]+/).filter(Boolean).join('\n'), recruitCalendarId: String(x.recruitCalendarId || '').trim(), folderId: x.folderId }); return adminData(); },
     apiApplyPermissions() {
       const log = [];
       people.filter(p => p.email).forEach(p => {

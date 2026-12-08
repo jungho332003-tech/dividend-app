@@ -202,14 +202,19 @@ ok(reminded.length >= 1 && reminded.indexOf('jh@naver.com') < 0 && reminded.inde
 call('매시간 (목 15:00, 마감 후)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 3, 15, 0) });
 ok(rt.state.mails.some(m => /취합 완료/.test(m.subject) && m.to === LEADER), '팀장에게 취합 완료 메일');
 call('매시간 (밤 3시)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 4, 3, 0), measure: true });
-call('매시간 (월 7시 주차 넘기기)', 'weeklyStart', [], ADMIN, { now: new Date(2026, 11, 7, 7, 0) });
-const next = call('새 주 첫 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 7, 9, 0) });
-ok(next.week.key === '2026-12-07', '다음 주차로 넘어감');
+call('월 7시 (화요일 회의 전이라 그대로)', 'weeklyStart', [], ADMIN, { now: new Date(2026, 11, 7, 7, 0) });
+const monView = call('월요일 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 7, 9, 0) });
+ok(monView.week.key === '2026-11-30', '화요일 회의까지는 지난주 주간보고가 그대로');
+call('화 23시 (아직 그대로)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 8, 23, 0) });
+ok(call('화요일 밤 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 8, 23, 30) }).week.key === '2026-11-30', '화요일 밤까지 지난주');
+call('수 6시 (회의 다음 날 주차 넘기기)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 9, 6, 0) });
+const next = call('새 주 첫 화면', 'apiBootstrap', [], MINJI, { now: new Date(2026, 11, 9, 9, 0) });
+ok(next.week.key === '2026-12-07', '회의 다음 날(수) 아침 새 주차로 넘어감');
 ok(next.members.find(m => m.name === '김민지').thisWeek.some(t => t.task === '1월 업무'), '미리 쓴 내용이 금주로');
 
 /* ---------- 회의록 주간 이월 ---------- */
-const nm = (next.minutes || []).find(m => m.date === '2026-12-08');
-ok(nm && nm.items.length === 1 && nm.items[0].content === '공고' && nm.items[0].status === '진행중', '새 주 회의록 자동 생성 (같은 요일, 완료 항목은 빼고 이월)');
+const nm = (next.minutes || []).find(m => m.date === '2026-12-15');
+ok(nm && nm.items.length === 1 && nm.items[0].content === '공고' && nm.items[0].status === '진행중', '다음 회의 회의록 자동 생성 (같은 요일, 이미 지난 회의면 다음 주, 완료 항목은 빼고 이월)');
 ok(nm && nm.place === '회의실' && nm.attendees === '오세진, 김민지' && nm.editor === '자동 이월', '일시·장소·참석자 이어받음');
 const again = rt.exec(c => c.carryMinutes_(c.getContext()), [], { user: ADMIN });
 ok(again.result === null, '그 주 회의록이 있으면 다시 만들지 않음');

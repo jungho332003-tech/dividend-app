@@ -116,12 +116,16 @@ function carryMinutes_(ctx) {
   const ss = ctx.ss;
   const list = readMinutes_(ss);
   if (!list.length) return null;
-  const mon = ctx.thisWeek.monday, from = ymd(mon), to = ymd(addDays(mon, 6));
+  const mon = ctx.thisWeek.monday, to = ymd(addDays(mon, 6));
   const last = list[0];
-  if (last.date >= from) return null; // 이번 주(또는 그 뒤) 회의록이 이미 있다
   const ld = dateOfKey_(last.date);
   if (!ld) return null;
-  const date = ymd(addDays(mon, (ld.getDay() + 6) % 7));
+  // 다음 회의 날: 이번 주의 같은 요일, 이미 지났으면(회의 다음 날 주차를 넘긴 경우) 그다음 주
+  let md = addDays(mon, (ld.getDay() + 6) % 7);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (md < today) md = addDays(md, 7);
+  const date = ymd(md);
+  if (last.date >= date) return null; // 그 회의(또는 그 뒤) 회의록이 이미 있다
   const items = (last.items || []).filter(x => x.status !== '완료');
   const json = JSON.stringify(items);
   if (json.length > MINUTES.MAX_JSON) return null;

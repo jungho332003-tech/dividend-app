@@ -1495,6 +1495,12 @@
   /* 관리자: 다른 팀원의 주간업무를 대신 작성 (weeklyAs = 그 사람 이름, '' = 본인) */
   let weeklyAs = '';
   let weeklyLeaderInit = false;
+  /** 주간보고 회의 전(월·화): 달력으로는 새 주인데 아직 주차를 넘기지 않은 때. 이때는 "지난주"도 고칠 수 있다 */
+  function weekGap() {
+    const t = now(); const d = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return dkey(d) > D.week.key;
+  }
   const weekWriter = () => weeklyAs || D.me.name;
   const weekMember = () => D.members.find(m => m.name === weekWriter());
   const canWriteWeek = () => (weeklyAs ? !!D.me.isAdmin : !!D.me.writer);
@@ -1810,7 +1816,7 @@
       draft = draftMine;
       return `
         <div class="head">
-          <div><h1>이번 주 주간업무</h1><p>${esc(D.week.thisLabel)} · ${esc(D.week.deadlineText || '')}까지</p></div>
+          <div><h1>${weekGap() ? '지난주 주간업무' : '이번 주 주간업무'}</h1><p>${esc(D.week.thisLabel)} · ${esc(D.week.deadlineText || '')}까지</p></div>
         </div>
         <div class="edit-cols">
           <section class="panel">
@@ -1848,7 +1854,7 @@
       draft = draftPre;
       return `
         <div class="head">
-          <div><h1>다음 주 미리 쓰기 ${p.exists ? '<span class="chip ok">✓ 미리 써둠</span>' : ''}</h1><p>${esc(D.week.nextLabel)}</p></div>
+          <div><h1>${weekGap() ? '이번 주 주간업무' : '다음 주 미리 쓰기'} ${p.exists ? `<span class="chip ok">✓ ${weekGap() ? '작성함' : '미리 써둠'}</span>` : ''}</h1><p>${esc(D.week.nextLabel)}</p></div>
         </div>
         ${p.exists ? '' : '<div class="notice">이번 주 차주 업무를 불러왔습니다. 고쳐서 저장하세요.</div>'}
         <div class="edit-cols">
@@ -4311,6 +4317,8 @@
             <div class="fld"><label for="sHour">주간보고 마감 시각 (매주 목요일)</label><select class="field-in" id="sHour">${Array.from({ length: 13 }, (_, i) => i + 8).map(h => `<option value="${h}" ${h === st.deadlineHour ? 'selected' : ''}>${h < 12 ? '오전' : '오후'} ${h > 12 ? h - 12 : h}시</option>`).join('')}</select></div>
             <div class="fld"><label for="sRemind">미작성 알림</label><select class="field-in" id="sRemind">${[0, 1, 2, 3, 4, 6, 24].map(h => `<option value="${h}" ${h === st.remindHours ? 'selected' : ''}>${h ? `마감 ${h}시간 전` : '보내지 않음'}</option>`).join('')}</select></div>
           </div>
+          <div class="fld"><label for="sMeet">주간보고 회의 요일</label><select class="field-in" id="sMeet">${['없음 (월요일 아침에 새 주차)', '월요일', '화요일', '수요일', '목요일', '금요일'].map((t, i) => `<option value="${i}" ${i === (st.meetingDay == null ? 2 : st.meetingDay) ? 'selected' : ''}>${t}</option>`).join('')}</select>
+            <div class="hint">회의 다음 날 아침 6시에 새 주차로 넘어갑니다. 그때까지는 지난주 주간보고가 그대로 보여서 회의 때 볼 수 있습니다.</div></div>
           <div class="fld"><label for="sCal">팀 캘린더 ID</label><input class="field-in" id="sCal" value="${esc(st.calendarId)}" placeholder="예) abcd1234@group.calendar.google.com">${status(res.calendar)}</div>
           <div class="fld"><label for="sXcal">함께 볼 캘린더 ID <span class="hint" style="display:inline">(보기 전용 · 한 줄에 하나 · 최대 6개)</span></label>
             <textarea class="field-in" id="sXcal" rows="3" placeholder="회사 공용 캘린더, 다른 팀 캘린더 등의 캘린더 ID&#10;예) company-all@group.calendar.google.com">${esc(st.extraCalendars || '')}</textarea>
@@ -4329,7 +4337,7 @@
   document.addEventListener('submit', e => {
     if (e.target.id !== 'sForm') return;
     e.preventDefault();
-    const s2 = { team: $('#sTeam').value, deadlineHour: $('#sHour').value, remindHours: $('#sRemind').value, calendarId: $('#sCal').value, extraCalendars: $('#sXcal').value, recruitCalendarId: $('#sRcal').value, folderId: $('#sFolder').value };
+    const s2 = { team: $('#sTeam').value, meetingDay: $('#sMeet').value, deadlineHour: $('#sHour').value, remindHours: $('#sRemind').value, calendarId: $('#sCal').value, extraCalendars: $('#sXcal').value, recruitCalendarId: $('#sRcal').value, folderId: $('#sFolder').value };
     $('#sOk').disabled = true;
     call('apiSaveSettings', s2).then(data => { setAdmin(data); load(); toast('설정을 저장했습니다.'); })
       .catch(err => { $('#sOk').disabled = false; $('#sErr').textContent = err.message || String(err); $('#sErr').hidden = false; });
@@ -4999,13 +5007,18 @@
     const row = (onclick, tag, label, chip) => `<button type="button" class="wk-row" onclick="${onclick}">
         <span class="wk-row-main"><span class="wk-row-top"><b>${tag}</b><span class="wk-row-lbl">${esc(label)}</span>${chip}</span></span>
         ${ic('chev', 'sm')}</button>`;
-    const rows = [
-      row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>'),
+    const doneChip = m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">작성 전</span>';
+    // 회의 전(월·화): 이번 주(= 아직 넘기기 전의 다음 주 칸) · 지난주(회의 때까지 고칠 수 있음)
+    const rows = weekGap() ? [
+      row("setTab('weekly','pre')", '이번 주', D.week.nextLabel, pre ? '<span class="chip ok">작성함</span>' : '<span class="chip no">작성 전</span>'),
+      row("setTab('weekly','mine')", '지난주', D.week.thisLabel, doneChip),
+    ] : [
+      row("setTab('weekly','mine')", '이번 주', D.week.thisLabel, doneChip),
       row("setTab('weekly','pre')", '다음 주', D.week.nextLabel, pre ? '<span class="chip ok">미리 써둠</span>' : '<span class="chip plain">미리 쓰기</span>'),
     ];
     const past = (D.pastWeeks || []).map((w, i) => {
       const r = pastData[w.key], me = r && r.members.find(x => x.name === weekWriter());
-      return row(`myPastPick('${esc(w.key)}')`, i === 0 ? '지난주' : '지난 주', w.label, me ? (me.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>') : '');
+      return row(`myPastPick('${esc(w.key)}')`, esc(w.label), '', me ? (me.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>') : ''); // 지난 주간업무: 주차만
     });
     return `<div class="head"><div><h1>${weeklyAs ? `${esc(weeklyAs)}님 주간업무` : '내 주간업무'}</h1><p>주차를 누르면 입력 화면이 열립니다.</p></div><div class="head-actions">${weekAsPick()}</div></div>
       <section class="panel wk-rows">${rows.join('')}</section>

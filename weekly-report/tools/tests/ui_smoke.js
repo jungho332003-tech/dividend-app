@@ -442,6 +442,18 @@ const { chromium } = require('playwright');
   await asUser(minji.email);
   await page.evaluate(() => go('dash'));
 
+  // 22) 회의 전(월·화): 이번 주 · 지난주(고칠 수 있음), 지난 주간업무는 주차만
+  await page.evaluate(() => { D.__wk = D.week.key; D.week.key = '2026-09-21'; go('weekly'); setTab('weekly', 'my'); });
+  await idle();
+  ok(await page.evaluate(() => { const r = [...document.querySelectorAll('.wk-rows')[0].querySelectorAll('.wk-row b')].map(b => b.textContent); return r.join('/') === '이번 주/지난주'; }), '회의 전: 이번 주 · 지난주');
+  await page.click('.wk-rows .wk-row >> nth=1');
+  await idle();
+  ok(await page.evaluate(() => /지난주 주간업무/.test(document.querySelector('#main h1').textContent) && !!document.querySelector('#saveMine')), '회의 전: 지난주도 고칠 수 있음');
+  await page.evaluate(() => { D.week.key = D.__wk; setTab('weekly', 'my'); });
+  await idle();
+  ok(await page.evaluate(() => { const b = [...document.querySelectorAll('.wk-rows')[1].querySelectorAll('.wk-row b')].map(x => x.textContent); return b.length && b.every(t => /월 \d주/.test(t) && !/지난/.test(t)); }), '지난 주간업무: "지난주" 없이 주차만');
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

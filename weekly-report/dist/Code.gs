@@ -34,6 +34,7 @@ const CFG = {
   EXTRA_CAL: '함께 볼 캘린더 ID(쉼표로 여러 개)',
   RECRUIT_CAL: '채용 캘린더 ID(채용담당만)',
   DRIVE_FOLDER: '첨부 폴더 ID(구글 드라이브)',
+  MEETING_DAY: '주간보고 회의 요일(다음 날 아침 새 주차)',
 };
 
 // 팀원 입력시트 레이아웃
@@ -84,6 +85,25 @@ function addDays(d, n) {
   const x = new Date(d.getTime());
   x.setDate(x.getDate() + n);
   return x;
+}
+
+/**
+ * 주간보고 회의 요일: 회의가 끝난 다음 날 아침 6시에 새 주차로 넘긴다 (그때까지는 지난주 보고가 보인다).
+ * 1=월 … 5=금, 0=없음(월요일 아침 7시에 넘김). 설정이 아직 없으면 화요일.
+ */
+const MEET_DAY_NAMES = ['월', '화', '수', '목', '금'];
+function meetingDayIdx_(cfg) {
+  const raw = cfg[CFG.MEETING_DAY];
+  if (raw === undefined || raw === null) return 2;
+  const i = MEET_DAY_NAMES.indexOf(String(raw).trim().replace('요일', ''));
+  return i < 0 ? 0 : i + 1;
+}
+/** monday 주차로 넘어가는 시각 */
+function rolloverAt_(monday, cfg) {
+  const i = meetingDayIdx_(cfg);
+  const d = addDays(monday, i);
+  d.setHours(i ? 6 : 7, 0, 0, 0);
+  return d;
 }
 
 function mondayOf(date) {
@@ -927,11 +947,17 @@ function menuStartNewWeek() {
   ui.alert(`[${label}] 주차로 넘어갔습니다.`);
 }
 
-/** 트리거: 매주 월요일 아침 자동 실행 */
+/** 트리거: 매주 월요일 아침 (회의 요일이 정해져 있으면 그다음 날 아침에 매시간 점검이 넘긴다) */
 function weeklyStart() {
+  rolloverIfDue_(new Date());
+}
+
+/** 새 주차로 넘길 때가 됐으면 넘긴다: 주간보고 회의 다음 날 아침 (설정 없으면 화요일 회의 → 수요일 6시) */
+function rolloverIfDue_(now) {
   const ctx = getContext();
-  const monday = mondayOf(new Date());
-  if (monday > ctx.thisWeek.monday) startNewWeek_(monday);
+  const monday = mondayOf(now);
+  if (monday > ctx.thisWeek.monday && now >= rolloverAt_(monday, ctx.cfg)) { startNewWeek_(monday); return true; }
+  return false;
 }
 
 function startNewWeek_(targetMonday) {
@@ -1074,6 +1100,7 @@ function sendClosingMail_(ctx) {
  */
 function hourlyCheck() {
   const now = new Date();
+  try { rolloverIfDue_(now); } catch (e) { /* 다음 시간에 다시 */ }
   const ctx = getContext();
   const props = PropertiesService.getDocumentProperties();
   const key = ctx.thisWeek.key;
@@ -3265,12 +3292,16 @@ function carryMinutes_(ctx) {
   const ss = ctx.ss;
   const list = readMinutes_(ss);
   if (!list.length) return null;
-  const mon = ctx.thisWeek.monday, from = ymd(mon), to = ymd(addDays(mon, 6));
+  const mon = ctx.thisWeek.monday, to = ymd(addDays(mon, 6));
   const last = list[0];
-  if (last.date >= from) return null; // 이번 주(또는 그 뒤) 회의록이 이미 있다
   const ld = dateOfKey_(last.date);
   if (!ld) return null;
-  const date = ymd(addDays(mon, (ld.getDay() + 6) % 7));
+  // 다음 회의 날: 이번 주의 같은 요일, 이미 지났으면(회의 다음 날 주차를 넘긴 경우) 그다음 주
+  let md = addDays(mon, (ld.getDay() + 6) % 7);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (md < today) md = addDays(md, 7);
+  const date = ymd(md);
+  if (last.date >= date) return null; // 그 회의(또는 그 뒤) 회의록이 이미 있다
   const items = (last.items || []).filter(x => x.status !== '완료');
   const json = JSON.stringify(items);
   if (json.length > MINUTES.MAX_JSON) return null;
@@ -4311,6 +4342,7 @@ function adminData_(ctx, useCache) {
       extraCalendars: extraCalendarIds_(cfg).join('\n'),
       recruitCalendarId: recruitCalendarId_(cfg),
       folderId: String(cfg[CFG.DRIVE_FOLDER] || ''),
+      meetingDay: meetingDayIdx_(cfg), // 0=없음, 1=월 … 5=금
     },
     webAppUrl: ScriptApp.getService().getUrl() || '',
     mailPrefs: adminMailPrefs_(ctx),
@@ -4507,6 +4539,8 @@ function apiSaveSettings(s) {
     [CFG.RECRUIT_CAL]: String(s.recruitCalendarId || '').trim(),
     [CFG.DRIVE_FOLDER]: String(s.folderId || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, ''),
   });
+  // 회의 요일: 화면에서 보낸 경우에만 바꾼다 (예전 화면이 보낸 저장은 그대로 둔다)
+  if (s.meetingDay !== undefined && s.meetingDay !== null && s.meetingDay !== '') setConfigValues_({ [CFG.MEETING_DAY]: MEET_DAY_NAMES[Number(s.meetingDay) - 1] || '없음' });
   bumpCalendar_(); // 달력을 새로 읽게
   clearCaches_(ctx);
   return adminData_(getContext(), false);

@@ -25,6 +25,7 @@ const CFG = {
   EXTRA_CAL: '함께 볼 캘린더 ID(쉼표로 여러 개)',
   RECRUIT_CAL: '채용 캘린더 ID(채용담당만)',
   DRIVE_FOLDER: '첨부 폴더 ID(구글 드라이브)',
+  MEETING_DAY: '주간보고 회의 요일(다음 날 아침 새 주차)',
 };
 
 // 팀원 입력시트 레이아웃
@@ -75,6 +76,25 @@ function addDays(d, n) {
   const x = new Date(d.getTime());
   x.setDate(x.getDate() + n);
   return x;
+}
+
+/**
+ * 주간보고 회의 요일: 회의가 끝난 다음 날 아침 6시에 새 주차로 넘긴다 (그때까지는 지난주 보고가 보인다).
+ * 1=월 … 5=금, 0=없음(월요일 아침 7시에 넘김). 설정이 아직 없으면 화요일.
+ */
+const MEET_DAY_NAMES = ['월', '화', '수', '목', '금'];
+function meetingDayIdx_(cfg) {
+  const raw = cfg[CFG.MEETING_DAY];
+  if (raw === undefined || raw === null) return 2;
+  const i = MEET_DAY_NAMES.indexOf(String(raw).trim().replace('요일', ''));
+  return i < 0 ? 0 : i + 1;
+}
+/** monday 주차로 넘어가는 시각 */
+function rolloverAt_(monday, cfg) {
+  const i = meetingDayIdx_(cfg);
+  const d = addDays(monday, i);
+  d.setHours(i ? 6 : 7, 0, 0, 0);
+  return d;
 }
 
 function mondayOf(date) {

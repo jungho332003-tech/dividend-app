@@ -17,11 +17,17 @@ function menuStartNewWeek() {
   ui.alert(`[${label}] 주차로 넘어갔습니다.`);
 }
 
-/** 트리거: 매주 월요일 아침 자동 실행 */
+/** 트리거: 매주 월요일 아침 (회의 요일이 정해져 있으면 그다음 날 아침에 매시간 점검이 넘긴다) */
 function weeklyStart() {
+  rolloverIfDue_(new Date());
+}
+
+/** 새 주차로 넘길 때가 됐으면 넘긴다: 주간보고 회의 다음 날 아침 (설정 없으면 화요일 회의 → 수요일 6시) */
+function rolloverIfDue_(now) {
   const ctx = getContext();
-  const monday = mondayOf(new Date());
-  if (monday > ctx.thisWeek.monday) startNewWeek_(monday);
+  const monday = mondayOf(now);
+  if (monday > ctx.thisWeek.monday && now >= rolloverAt_(monday, ctx.cfg)) { startNewWeek_(monday); return true; }
+  return false;
 }
 
 function startNewWeek_(targetMonday) {
@@ -164,6 +170,7 @@ function sendClosingMail_(ctx) {
  */
 function hourlyCheck() {
   const now = new Date();
+  try { rolloverIfDue_(now); } catch (e) { /* 다음 시간에 다시 */ }
   const ctx = getContext();
   const props = PropertiesService.getDocumentProperties();
   const key = ctx.thisWeek.key;
