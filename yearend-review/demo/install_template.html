@@ -114,6 +114,14 @@
     </div>
     <div class="progress" aria-live="polite"><div class="bar"><i id="bar"></i></div><b id="count">0 / 0</b></div>
   </header>
+  <details class="tip" style="margin:0 0 16px;font-size:13.5px;line-height:1.6">
+    <summary style="cursor:pointer;font-weight:600">(선택·한 번만) 아침 첫 접속도 빠르게: 캐시 미리 채우기</summary>
+    <ol style="margin:8px 0 0">
+      <li>Apps Script 편집기 왼쪽 <b>⏰ 트리거</b> → 오른쪽 아래 <b>트리거 추가</b></li>
+      <li>실행할 함수 <code>warmCaches</code> · 이벤트 소스 <b>시간 기반</b> · <b>시간 단위 타이머</b> · <b>1시간마다</b> → 저장 (권한 승인)</li>
+    </ol>
+    <p class="note" style="margin:6px 0 0">업무 시간(7~21시)에 한 시간마다 캐시를 다시 채워, 캐시가 비어 첫 사람이 시트를 다 읽느라 몇 초 기다리는 일이 없어집니다. 코드를 새로 붙여넣어도 트리거는 그대로 남습니다.</p>
+  </details>
 
   <div class="layout">
     <nav class="list" id="list" aria-label="파일 목록"></nav>

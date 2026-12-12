@@ -563,6 +563,7 @@
   .subtabs button[aria-selected="true"] .tab-n { background: var(--accent-soft); color: var(--accent-2); }
   .filters button { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; cursor: pointer; padding: 3px 11px; font-size: 12.5px; }
   .sheet-grid td { text-align: center; white-space: nowrap; }
+  .sheet-grid td.note { min-width: 160px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: left; color: var(--ink-2); }
 
   /* 공지 알림 (한 줄) */
   .alerts { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -934,8 +935,9 @@
       if (el) el.textContent = '';
       const d = text ? JSON.parse(text) : null;
       info.ok = !!(d && (d.me || d.bootError));
+      if (!info.ok) console.info('[연말정산] 첫 화면 데이터가 없어 서버에 따로 묻습니다.');
       return info.ok ? d : null;
-    } catch (e) { info.err = e.message; return null; }
+    } catch (e) { info.err = e.message; console.info('[연말정산] 첫 화면 데이터를 읽지 못해 서버에 따로 묻습니다:', e.message); return null; }
   }
 
   function load() {
@@ -1022,7 +1024,7 @@
 
   /* ================= 공통 계산 ================= */
   const STATUS = {
-    none: ['서류 미도착', 'plain'],
+    none: ['미제출', 'plain'],
     review: ['1차 검토중', 'info'],
     supp: ['미비서류', 'no'],
     wait2: ['2차 검토 대기', 'pend'],
@@ -1150,7 +1152,7 @@
     const stat = (label, value, sub, onclick, cls) => `<button class="stat ${cls || ''}" onclick="${onclick}"><span class="stat-l">${label}</span><span class="stat-v">${value}</span><span class="stat-s">${sub}</span></button>`;
     const kpis = `
       <div class="stats">
-        ${stat('검토 대상', `${P.length}<small>명</small>`, [leave ? `휴직 ${leave}명` : '', gone ? `퇴사 ${gone}명 제외` : ''].filter(Boolean).join(' · ') || '전체', "reviewTab='all';reviewStatus='all';reviewEmp='';go('review')")}
+        ${stat('검토 대상', `${P.length}<small>명</small>`, [cnt('none') ? `미제출 ${cnt('none')}명` : '', leave ? `휴직 ${leave}명` : '', gone ? `퇴사 ${gone}명 제외` : ''].filter(Boolean).join(' · ') || '전체', "reviewTab='all';reviewStatus='all';reviewEmp='';go('review')")}
         ${stat('미비서류', `${cnt('supp')}<small>명</small>`, '보완 요청', "reviewTab='all';reviewStatus='supp';go('review')", cnt('supp') ? 'warn' : '')}
         ${stat('2차 대기', `${cnt('wait2')}<small>명</small>`, '1차 완료', "reviewTab='all';reviewStatus='wait2';go('review')")}
         <button class="stat done" onclick="reviewTab='all';reviewStatus='done';go('review')"><span class="stat-l">검토완료</span><span class="stat-v">${pct}<small>%</small></span><span class="stat-s">${done} / ${P.length}명</span><span class="meter"><i style="width:${pct}%"></i></span></button>
@@ -1380,7 +1382,10 @@
   // 열 제목을 누르면 오름차순 → 내림차순 → 원래 순서(No.). 빈 칸은 방향과 관계없이 맨 아래
   let reviewSort = { k: null, dir: 1 };
   const EMP_ORDER = { 재직: 0, 휴직: 1, 퇴사: 2 };
-  const sortVal = (p, k) => k === 'leave' ? String(EMP_ORDER[empState(p)]) : String(p[k] == null ? '' : p[k]).trim();
+  const STATUS_ORDER = Object.keys(STATUS);
+  /** 명단의 특이사항 칸: 미비서류가 있으면 먼저, 없으면 특이사항·수정사항 */
+  const noteOf = p => { const m = String(p.missing || '').trim(); return m ? `미비: ${m}` : String(p.note1 || p.fix1 || (show2nd(p) ? p.note2 || p.fix2 : '') || '').trim(); };
+  const sortVal = (p, k) => k === 'leave' ? String(EMP_ORDER[empState(p)]) : k === 'status' ? String(STATUS_ORDER.indexOf(pStatus(p))) : k === 'note' ? noteOf(p) : String(p[k] == null ? '' : p[k]).trim();
   const KO = new Intl.Collator('ko', { numeric: true });
   const cmpText = (a, b) => KO.compare(a, b);
   function reviewCompare(a, b) {
@@ -1399,16 +1404,19 @@
     const list = reviewFiltered();
     // 명단: 시트와 같은 기본 정보 10개 열을 한 줄씩 보여주고, 줄을 누르면 수정 화면이 뜬다
     // 대상자가 많으면 처음에는 앞 200명만 그리고 「더 보기」로 늘린다 (검색·필터는 전체 대상)
-    const BASIC = ['no', 'dept', 'empNo', 'name', 'subgroup', 'payArea', 'rank', 'phone', 'email', 'leave'];
+    // 검토 상태·특이사항은 성명 바로 옆 (가로로 밀지 않아도 보이게), 나머지 기본 정보는 그 뒤
+    const BASIC = ['no', 'dept', 'empNo', 'name', 'status', 'note', 'subgroup', 'payArea', 'rank', 'phone', 'email', 'leave'];
+    const cell = (p, k) => k === 'leave' ? `<td>${empChip(p)}</td>` : k === 'status' ? `<td>${statusChip(p)}</td>`
+      : k === 'note' ? `<td class="note" title="${esc(noteOf(p))}">${esc(noteOf(p))}</td>` : `<td class="${k === 'name' ? 'nm' : ''}">${esc(p[k])}</td>`;
     const shown = list.slice(0, reviewLimit);
     const pick = isLead() && !ro();
     const rows = shown.map(p => `
       <tr class="${p.retired ? 'gone' : ''} ${pick && picked.has(p.id) ? 'picked' : ''}" onclick="openPerson('${esc(p.id)}')" title="눌러서 ${esc(p.name)}님 정보 수정">
         ${pick ? `<td class="pick" onclick="event.stopPropagation()"><label><input type="checkbox" class="check" ${picked.has(p.id) ? 'checked' : ''} onchange="pickPerson('${esc(p.id)}',this.checked)" aria-label="${esc(p.name)} 선택"></label></td>` : ''}
-        ${BASIC.map(k => `<td class="${k === 'name' ? 'nm' : ''}">${k === 'leave' ? empChip(p) : esc(p[k])}</td>`).join('')}
+        ${BASIC.map(k => cell(p, k)).join('')}
       </tr>`).join('');
     return rows
-      ? `${pick ? bulkBarHtml() : ''}<div class="table-wrap"><table class="sheet-grid"><thead><tr>${pick ? `<th class="pick"><label><input type="checkbox" class="check" ${list.length && list.every(p => picked.has(p.id)) ? 'checked' : ''} onchange="pickAll(this.checked)" aria-label="목록 전체 선택" title="검색·필터된 ${list.length}명 전체 선택"></label></th>` : ''}${BASIC.map(k => { const on = reviewSort.k === k; return `<th class="sortable ${on ? 'sorted' : ''}" aria-sort="${on ? (reviewSort.dir > 0 ? 'ascending' : 'descending') : 'none'}" onclick="sortReview('${k}')" title="${!on ? '눌러서 오름차순 정렬' : reviewSort.dir > 0 ? '눌러서 내림차순 정렬' : '눌러서 원래 순서로'}">${k === 'leave' ? '휴직·퇴사' : esc(col(k).l)}${on ? `<span class="sort-ic">${reviewSort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`; }).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+      ? `${pick ? bulkBarHtml() : ''}<div class="table-wrap"><table class="sheet-grid"><thead><tr>${pick ? `<th class="pick"><label><input type="checkbox" class="check" ${list.length && list.every(p => picked.has(p.id)) ? 'checked' : ''} onchange="pickAll(this.checked)" aria-label="목록 전체 선택" title="검색·필터된 ${list.length}명 전체 선택"></label></th>` : ''}${BASIC.map(k => { const on = reviewSort.k === k; return `<th class="sortable ${on ? 'sorted' : ''}" aria-sort="${on ? (reviewSort.dir > 0 ? 'ascending' : 'descending') : 'none'}" onclick="sortReview('${k}')" title="${!on ? '눌러서 오름차순 정렬' : reviewSort.dir > 0 ? '눌러서 내림차순 정렬' : '눌러서 원래 순서로'}">${k === 'leave' ? '휴직·퇴사' : k === 'status' ? '검토 상태' : k === 'note' ? '특이사항' : esc(col(k).l)}${on ? `<span class="sort-ic">${reviewSort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`; }).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
         ${list.length > shown.length ? `<button class="btn small more-rows" onclick="reviewLimit+=${PAGE_ROWS};$('#reviewList').innerHTML=reviewListHtml()">${PAGE_ROWS}명 더 보기 (남은 ${list.length - shown.length}명)</button>` : ''}
         <p class="hint" style="margin-top:8px">${list.length > shown.length ? `${list.length}명 중 ${shown.length}명 표시` : `${list.length}명`}</p>`
       : `<div class="empty">${reviewTab === 'mine' ? (D.me.name ? '내 담당 대상자가 없습니다.' : '[담당자] 시트에 등록되어야 합니다.') : '조건에 맞는 대상자가 없습니다.'}</div>`;
@@ -1559,7 +1567,7 @@
     const id = 'pf_' + c.k;
     const off = !canEdit(p, c, draftOwner);
     if (c.t === 'bool') return `<label class="${off ? 'off' : ''}"><input type="checkbox" class="check" id="${id}" ${p[c.k] ? 'checked' : ''} ${off ? 'disabled' : ''}> ${esc(c.l)}</label>`;
-    if (c.t === 'long') return `<div class="fld"><label for="${id}">${esc(c.l)}</label><textarea class="field-in" id="${id}" ${off ? 'disabled' : ''} style="min-height:64px">${esc(p[c.k])}</textarea></div>`;
+    if (c.t === 'long') return `<div class="fld"><label for="${id}">${esc(c.l)}</label><textarea class="field-in" id="${id}" ${off ? 'disabled' : ''} style="min-height:64px">${esc(p[c.k])}</textarea>${c.k === 'missing' && !ro() ? '<button type="button" class="linkish" style="align-self:flex-start;font-weight:600;font-size:12.5px" onclick="copySupp()">보완 요청 문구 복사</button>' : ''}</div>`;
     if (c.who === 'assign') {
       const opts = [''].concat(D.staff.map(s => s.name));
       if (p[c.k] && opts.indexOf(p[c.k]) < 0) opts.push(p[c.k]);
@@ -1713,6 +1721,16 @@
     }).catch(e => { const box = $('#pHist'); if (box) box.textContent = e.message || String(e); el.dataset.loaded = ''; });
   }
 
+  /** 미비서류로 직원에게 보낼 보완 요청 문구를 만들어 복사하고, 응대기록 칸에 「보완요청」으로 채워 둔다 (「기록」을 누르면 남는다) */
+  function copySupp() {
+    const p = curPerson, items = ($('#pf_missing').value || '').split(/[\n,]+/).map(x => x.trim()).filter(Boolean);
+    if (!items.length) return toast('미비서류를 먼저 적어 주세요.');
+    const text = `[연말정산 보완 요청] ${p.name}님, 제출하신 연말정산 자료를 검토한 결과 아래 자료가 더 필요합니다.\n${items.map(x => `- ${x}`).join('\n')}\n연말정산 시스템에 추가로 올려 주신 뒤 회신 부탁드립니다.${D.me.name ? `\n(담당: ${D.me.name})` : ''}`;
+    const fillLog = () => { if ($('#logKind')) { $('#logKind').value = '보완요청'; $('#logBody').value = `보완 요청 안내: ${items.join(', ')}`; } };
+    try { navigator.clipboard.writeText(text).then(() => { fillLog(); toast('복사했습니다. 메신저·메일에 붙여넣고, 아래 응대기록 「기록」을 누르면 요청한 기록이 남습니다.'); }, () => toast('복사하지 못했습니다.')); }
+    catch (e) { toast('복사하지 못했습니다.'); }
+  }
+
   function savePerson(next) {
     const p = curPerson;
     const patch = {};
@@ -1831,9 +1849,9 @@
     const hdr = h >= 0 ? rows[h].map(matchCol) : null;
     const map = hdr || D.cols.slice(0, rows[0].length);
     const unknown = hdr ? rows[h].filter((x, i) => x.trim() && !hdr[i]) : [];
-    if (!map.some(c => c && c.k === 'name')) return { err: '「성명」 열을 찾지 못했습니다. 제목 행이 있는지 확인해 주세요.' };
+    if (!map.some(c => c && (c.k === 'name' || c.k === 'empNo'))) return { err: '「성명」이나 「사원번호」 열을 찾지 못했습니다. 제목 행이 있는지 확인해 주세요.' };
     // 빈 칸은 보내지 않는다: 이미 있는 대상자의 값이 빈 칸으로 지워지지 않게 (체크를 풀려면 X)
-    const data = rows.slice(h + 1).map(r => { const o = {}; map.forEach((c, i) => { const v = (r[i] || '').trim(); if (c && v) o[c.k] = v; }); return o; }).filter(o => o.name);
+    const data = rows.slice(h + 1).map(r => { const o = {}; map.forEach((c, i) => { const v = (r[i] || '').trim(); if (c && v) o[c.k] = v; }); return o; }).filter(o => o.name || o.empNo);
     const emps = data.map(o => o.empNo).filter(Boolean);
     const dupInFile = emps.filter((e, i) => emps.indexOf(e) !== i);
     return { data, cols: map.filter(Boolean).length, unknown, dupInFile: [...new Set(dupInFile)] };
@@ -1943,11 +1961,12 @@
   }
 
   function openImport() {
+    loadXlsx().catch(() => {}); // 엑셀 읽기 도구를 미리 받아 둔다 (파일을 고르면 바로 읽게)
     let src = 'file';      // file | paste
     let fileResult = null; // 파일에서 읽은 결과
     openModal(`
       <h3>대상자 업로드</h3>
-      <p class="sub">열 이름으로 자동 매칭합니다. 같은 사원번호는 갱신 · <b>빈 칸은 기존 값 유지</b> · 체크 O / 풀기 X · <button type="button" class="linkish" onclick="openTemplate()">양식 다운로드</button></p>
+      <p class="sub">열 이름으로 자동 매칭합니다. 같은 사원번호는 갱신 · <b>빈 칸은 기존 값 유지</b> · 체크 O / 풀기 X · <button type="button" class="linkish" onclick="openTemplate()">양식 다운로드</button><br>다른 시스템에서 받은 제출 명단은 「사원번호」와 「시스템 등록」(O) 열만 있어도 됩니다.</p>
       <div class="subtabs" role="tablist" style="margin-bottom:12px">
         <button type="button" role="tab" id="imTabFile" aria-selected="true">파일 올리기</button>
         <button type="button" role="tab" id="imTabPaste" aria-selected="false">붙여넣기</button>
@@ -1969,17 +1988,20 @@
       const r = current();
       $('#imOk').disabled = !!r.err || !r.data;
       if (r.err !== undefined && !r.data) { $('#imHint').innerHTML = r.err ? `<span style="color:var(--warn-ink)">${esc(r.err)}</span>` : ''; $('#imPreview').innerHTML = ''; return; }
-      const isNew = o => !o.empNo || !D.people.some(p => p.empNo === o.empNo);
-      // 파일 안에서 같은 사원번호는 한 사람으로 센다 (아래쪽 줄이 위쪽을 갱신)
+      const have = new Set(D.people.map(p => p.empNo).filter(Boolean));
+      const isNew = o => !o.empNo || !have.has(o.empNo);
+      // 파일 안에서 같은 사원번호는 한 사람으로 센다 (아래쪽 줄이 위쪽을 갱신). 성명 없는 새 사람은 건너뛴다
       const uniq = r.data.filter((o, i) => !o.empNo || r.data.findIndex(x => x.empNo === o.empNo) === i);
-      const add = uniq.filter(isNew).length;
-      $('#imHint').innerHTML = `인식된 열 ${r.cols}개 · 대상자 <b>${uniq.length}명</b> (새로 추가 ${add}명 · 갱신 ${uniq.length - add}명)`
+      const skip = uniq.filter(o => isNew(o) && !o.name).length;
+      const add = uniq.filter(o => isNew(o) && o.name).length;
+      $('#imHint').innerHTML = `인식된 열 ${r.cols}개 · 대상자 <b>${uniq.length - skip}명</b> (새로 추가 ${add}명 · 갱신 ${uniq.length - add - skip}명)`
+        + (skip ? `<br><span style="color:var(--warn-ink)">명단에 없는 사원번호 ${skip}명은 성명이 없어 건너뜁니다.</span>` : '')
         + (r.unknown.length ? `<br>무시되는 열: ${r.unknown.map(esc).join(', ')}` : '')
         + (r.dupInFile.length ? `<br><span style="color:var(--warn-ink)">파일 안에서 사원번호가 겹칩니다: ${r.dupInFile.map(esc).join(', ')} (아래쪽 줄 내용이 남습니다)</span>` : '');
       // 앞 5명 미리 보기
-      const keys = ['no', 'dept', 'empNo', 'name', 'rank', 'owner', 'owner2'];
+      const keys = D.cols.map(c => c.k).filter(k => r.data.some(o => k in o)).slice(0, 8);
       $('#imPreview').innerHTML = `<div class="table-wrap"><table class="sheet-grid" style="min-width:0"><thead><tr>${keys.map(k => `<th>${esc(col(k).l)}</th>`).join('')}<th></th></tr></thead>
-        <tbody>${r.data.slice(0, 5).map(o => `<tr style="cursor:default">${keys.map(k => `<td>${esc(o[k] || '')}</td>`).join('')}<td>${isNew(o) ? '<span class="chip info">추가</span>' : '<span class="chip plain">갱신</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <tbody>${r.data.slice(0, 5).map(o => `<tr style="cursor:default">${keys.map(k => `<td>${esc(o[k] || '')}</td>`).join('')}<td>${!isNew(o) ? '<span class="chip plain">갱신</span>' : o.name ? '<span class="chip info">추가</span>' : '<span class="chip no">건너뜀</span>'}</td></tr>`).join('')}</tbody></table></div>
         ${r.data.length > 5 ? `<p class="hint" style="margin:6px 0 0">외 ${r.data.length - 5}명</p>` : ''}`;
     };
     const setSrc = v => {
@@ -2019,7 +2041,7 @@
       r.data.forEach(o => { if (o.empNo && at[o.empNo] !== undefined) Object.assign(merged[at[o.empNo]], o); else { if (o.empNo) at[o.empNo] = merged.length; merged.push(Object.assign({}, o)); } });
       $('#imOk').disabled = true;
       $('#imOk').textContent = `${merged.length}명 저장 중…`;
-      call('apiImportPeople', merged).then(data => { applyData(data); closeModal(); reviewTab = 'all'; reviewStatus = 'all'; render(); toast(`${data.added}명 추가 · ${data.updated}명 갱신했습니다.`); })
+      call('apiImportPeople', merged).then(data => { applyData(data); closeModal(); reviewTab = 'all'; reviewStatus = 'all'; render(); toast([`${data.added}명 추가`, `${data.updated}명 갱신`, data.unchanged ? `변경 없음 ${data.unchanged}명` : '', data.skipped ? `건너뜀 ${data.skipped}명` : ''].filter(Boolean).join(' · ')); })
         .catch(err => { $('#imOk').disabled = false; $('#imOk').textContent = '가져오기'; fail(err); });
     };
   }

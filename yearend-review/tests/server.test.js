@@ -874,6 +874,47 @@ function withDefaults(api) {
   });
 }
 
+// 페이퍼리스: 제출 명단으로 시스템 등록만 갱신, 캐시 미리 채우기, 첫 화면 데이터에 // 없음
+{
+  const { api, ss, state, cacheStore } = makeEnv();
+  state.user = 'owner@x.com'; api.initialize();
+  const mem = ss.getSheetByName('담당자'); mem.getRange(2, 1, 5, 6).clearContent();
+  mem.getRange(2, 1, 2, 6).setValues([[1, '정해린', 'lead@x.com', '총괄', 'N', ''], [2, '김도현', 'kim@x.com', '응대담당', 'N', '']]);
+  state.user = 'lead@x.com';
+  api.apiImportPeople([{ empNo: '1', name: '가', owner: '김도현' }, { empNo: '2', name: '나', owner: '김도현' }]);
+  ok('제출 명단(사원번호 + 시스템 등록)만 올려도 이미 있는 사람은 갱신, 없는 사원번호는 건너뜀, 안 바뀐 사람은 최종 수정자 유지', () => {
+    state.user = 'kim@x.com';
+    api.apiSavePerson('2', { note1: '김도현이 고침' }, { __name: '나', note1: '' });
+    state.user = 'lead@x.com';
+    const r = api.apiImportPeople([{ empNo: '1', ehr: 'O' }, { empNo: '2', ehr: 'X' }, { empNo: '999', ehr: 'O' }]);
+    assert.strictEqual(r.updated, 1); assert.strictEqual(r.unchanged, 1); assert.strictEqual(r.skipped, 1); assert.strictEqual(r.added, 0);
+    const list = api.decodePeople_(api.apiBootstrap().people);
+    const p1 = list.find(p => p.id === '1'), p2 = list.find(p => p.id === '2');
+    assert.strictEqual(p1.ehr, true); assert.strictEqual(p1.name, '가', '성명은 그대로');
+    assert.strictEqual(p2.editor, '김도현', '바뀐 게 없으면 최종 수정자 그대로');
+    assert(!list.some(p => p.id === '999'));
+  });
+  ok('캐시 미리 채우기: 비어 있던 캐시를 기본 연도 기준으로 채운다', () => {
+    Object.keys(cacheStore).forEach(k => delete cacheStore[k]);
+    api.warmCaches(true);
+    const Y = String(ss.getSheetByName('설정').get(3, 2));
+    ['ctx', 'menus', 'owner', 'people:' + Y, 'logs:' + Y, 'notices:' + Y, 'rules:' + Y, 'files:' + Y, 'events:' + Y].forEach(k => assert(cacheStore[k] !== undefined, k));
+    state.user = 'kim@x.com';
+    const O = require('./gas_sim').OPS, before = O.read;
+    api.apiBootstrap();
+    assert.strictEqual(O.read, before, '채운 뒤 첫 화면은 시트를 읽지 않음');
+  });
+  ok("첫 화면 데이터에 '//'가 없다 (배포된 웹앱이 // 뒤를 주석처럼 지워도 잘리지 않게)", () => {
+    state.user = 'owner@x.com';
+    api.apiSaveNotice({ category: '공지', title: '링크', body: '자세한 내용 https://www.nts.go.kr/ 참고 /* 별표 */' });
+    api.doGet();
+    const boot = state.lastTemplate.boot;
+    assert(boot.indexOf('//') < 0 && boot.indexOf('/*') < 0);
+    const b = JSON.parse(boot);
+    assert(b.sheetUrl && b.notices.some(n => n.body.indexOf('https://www.nts.go.kr/') >= 0), '읽으면 원래 글자');
+  });
+}
+
 // script.google.com에서 따로 만든 프로젝트: 연결된 시트·문서 캐시·문서 잠금이 없다
 {
   const { api, ss, state, scriptProps } = makeEnv({ standalone: true });

@@ -242,7 +242,7 @@ function getContext() {
   });
   const baseYear = String(base.cfg[CFG.YEAR] || defaultYear_());
   return {
-    ss: book_(),
+    get ss() { return book_(); },           // 시트가 필요할 때만 연다 (캐시가 찬 첫 화면·자동 새로고침은 시트를 열지 않는다)
     cfg: base.cfg,
     baseYear: baseYear,                     // 관리자가 정한 기본(진행 중) 연도
     years: yearsWith_(base.years, baseYear), // 관리하는 연도 목록 (최근 연도 먼저)
@@ -300,8 +300,8 @@ const LOCK_BUSY_MSG = '다른 담당자의 저장이 몰려 있습니다. 잠시
 function withLock_(fn) {
   const lock = docLock_();
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  // 잠금을 풀기 전에 시트에 쓴 내용을 내보낸다 (다음 실행이 잠금을 얻은 뒤 예전 값을 읽지 않게)
-  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
+  // 잠금을 풀기 전에 시트에 쓴 내용을 내보낸다 (다음 실행이 잠금을 얻은 뒤 예전 값을 읽지 않게). 시트를 열지 않은 요청은 건너뛴다
+  try { return fn(); } finally { if (BOOK_) SpreadsheetApp.flush(); lock.releaseLock(); }
 }
 
 /* ---------- 연도 마감 ---------- */
@@ -339,8 +339,11 @@ function yearsWith_(years, baseYear) {
  * 한 번 실행하는 동안은 같은 값을 쓴다 (접속자가 바뀌면 다시 읽는다).
  */
 let VIEW_MEMO_ = null;
+let MY_EMAIL_ = null;
+/** 접속자 이메일 (한 번 실행하는 동안 한 번만 묻는다) */
+const myEmail_ = () => MY_EMAIL_ !== null ? MY_EMAIL_ : (MY_EMAIL_ = (Session.getActiveUser().getEmail() || '').toLowerCase());
 function viewYear_() {
-  const email = Session.getActiveUser().getEmail();
+  const email = myEmail_();
   if (VIEW_MEMO_ && VIEW_MEMO_.email === email) return VIEW_MEMO_.year;
   const base = peekCache_(CK.ctx);
   const baseYear = baseYear_();
@@ -1177,7 +1180,7 @@ function apiImportPeople(rows) {
 
   const lock = docLock_();
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  let added = 0, updated = 0;
+  let added = 0, updated = 0, unchanged = 0, skipped = 0;
   try {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const map = colMap_(sh);
@@ -1192,11 +1195,13 @@ function apiImportPeople(rows) {
     let noId = false;
 
     (rows || []).forEach(src => {
-      if (!String(src.name || '').trim()) return;
+      // 이미 있는 사람(같은 사원번호)은 사원번호만으로 갱신한다 (예: 다른 시스템의 제출 명단으로 「시스템 등록」만 체크). 새 사람은 성명이 있어야 한다
       const emp = String(src.empNo || '').trim();
+      const isNew = !(emp && byEmp[emp] !== undefined);
+      const name = String(src.name || '').trim();
+      if (isNew && !name) { skipped++; return; }
       if (emp) ids.push(emp); else noId = true;
       let r;
-      const isNew = !(emp && byEmp[emp] !== undefined);
       if (!isNew) { r = data[byEmp[emp]]; updated++; }
       else { r = new Array(width).fill(''); data.push(r); if (emp) byEmp[emp] = data.length - 1; added++; }
       let changed = 0;
@@ -1206,7 +1211,8 @@ function apiImportPeople(rows) {
         r[map[c.k] - 1] = c.t === 'bool' ? cellValue_(c, old, boolOf_(c, src[c.k])) : String(src[c.k] == null ? '' : src[c.k]).trim();
         if (histVal_(c, old) !== histVal_(c, r[map[c.k] - 1])) changed++;
       });
-      if (isNew || changed) hist.push([now, emp, String(src.name).trim(), '업로드', '', isNew ? '추가' : `${changed}칸 갱신`, me.name || me.email]);
+      if (!isNew && !changed) { unchanged++; return; } // 바뀐 게 없으면 최종 수정자도 그대로 둔다
+      hist.push([now, emp, name || (map.name ? cellText_(r[map.name - 1]) : ''), '업로드', '', isNew ? '추가' : `${changed}칸 갱신`, me.name || me.email]);
       if (map.updated) r[map.updated - 1] = now;
       if (map.editor) r[map.editor - 1] = me.name || me.email;
     });
@@ -1216,7 +1222,7 @@ function apiImportPeople(rows) {
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people', true), { added: added, updated: updated });
+  return Object.assign(refreshPart_('people', true), { added: added, updated: updated - unchanged, unchanged: unchanged, skipped: skipped });
 }
 
 /**
@@ -1401,7 +1407,7 @@ function apiTemplateLink(withPeople) {
 /** 화면의 검토 상태와 같은 규칙 */
 function statusOf_(p) {
   if (String(p.missing || '').trim()) return '미비서류';
-  if (!p.ehr) return '서류 미도착';
+  if (!p.ehr) return '미제출';
   if (!p.verified) return '1차 검토중';
   if (!p.review2) return '2차 검토 대기';
   return '검토완료';
@@ -1423,7 +1429,7 @@ function apiExportStatus() {
   }
   if (!ss) { ss = SpreadsheetApp.create('연말정산 현황'); setUserProp_('EXPORT_ID', ss.getId()); }
 
-  const STATES = ['서류 미도착', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'];
+  const STATES = ['미제출', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'];
   const header = COLS.map(c => c.l).concat('검토 상태', '최종수정', '수정자');
   const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]).concat(statusOf_(p), p.updated, p.editor));
   const sh = ss.getSheetByName('현황') || ss.getSheets()[0].setName('현황');
@@ -2592,7 +2598,8 @@ function doGet() {
   }
   // 템플릿(createTemplateFromFile)은 큰 파일을 매번 컴파일해 느리므로, 파일 내용에서 자리표시만 바꿔 끼운다.
   // <script type="application/json"> 안에 넣으므로 '<'는 \u003c로 바꿔 태그가 끊기지 않게 한다
-  const json = JSON.stringify(boot).replace(/</g, '\\u003c');
+  // '/'도 \u002f로 쓴다 (같은 뜻): 배포된 웹앱은 스크립트 안 '//'·'/*'를 주석처럼 지우는 경우가 있어, 주소(https://)가 든 첫 화면 데이터가 잘리지 않게
+  const json = JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\//g, '\\u002f');
   const html = HtmlService.createHtmlOutputFromFile('App').getContent().replace('<?!= boot ?>', () => json);
   return HtmlService.createHtmlOutput(html)
     .setTitle(team)
@@ -2665,7 +2672,12 @@ const DELTAS_ = {
     });
     return list.filter(Boolean);
   },
-  logs: (list, d) => (d.add || []).concat(list),
+  logs: (list, d) => {
+    // 목록을 다시 읽은 직후 붙는 변경분이 이미 목록에 있는 기록이면 빼고 붙인다 (겹쳐 보이지 않게)
+    const key = l => `${l.row}|${l.date}|${l.author}|${l.body}`;
+    const have = new Set(list.map(key));
+    return (d.add || []).filter(l => !have.has(key(l))).concat(list);
+  },
 };
 const HEAD_RE = /^CHUNKS:(\d+)(?:\|(.+))?$/;
 
@@ -2900,6 +2912,28 @@ function refreshPart_(part, bumped) {
 }
 
 /**
+ * (선택) 캐시 미리 채우기. Apps Script 편집기 왼쪽 「트리거」(시계 모양) → 「트리거 추가」 →
+ * 실행할 함수 warmCaches · 이벤트 소스 「시간 기반」 · 「시간 단위 타이머」 · 「1시간마다」로 저장하면,
+ * 업무 시간(7~21시)에는 캐시가 늘 차 있어 아침 첫 접속이나 캐시 만료(6시간) 때도 첫 사람이 시트를 다 읽느라 기다리지 않는다.
+ */
+function warmCaches(now) {
+  const h = Number(fmt(new Date(), 'HH'));
+  if (now !== true && (h < 7 || h > 21)) return; // 트리거는 이벤트 객체를 넘긴다. 시험·수동 실행은 warmCaches(true)
+  [CK.ctx, CK.owner, 'menus'].forEach(k => removeCache_(k));
+  const ctx = getContext();
+  ownerEmail_();
+  getMenuAccess_();
+  VIEW_MEMO_ = { email: myEmail_(), year: ctx.baseYear }; // 기본 연도 기준 (트리거를 만든 사람이 보던 연도와 상관없이)
+  Object.keys(READERS).forEach(part => {
+    const key = CK[part];
+    const v0 = verOf_(key, true);
+    const value = READERS[part](ctx.ss);
+    putCache_(key, value);
+    if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 저장이 있었으면 버린다 (다음 조회 때 새로 읽음)
+  });
+}
+
+/**
  * 접속자에게 보낼 만큼만 거른다 (캐시는 전체를 두고, 보낼 때마다 거른다)
  *  - 대상자·응대기록·대상자 증빙: 열람범위 안의 대상자만
  *  - 첨부: 메뉴 권한이 있는 구분만
@@ -3023,7 +3057,7 @@ function apiBootstrap() {
   const ctx = getContext();
   // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
   warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));
-  const ss = ctx.ss;
+  const ss = () => ctx.ss; // 캐시가 없을 때만 시트를 연다
   const me = currentMember_(ctx.members);
   const can = k => me.menus.indexOf(k) >= 0;
   const seesPeople = can('review') || can('dash');
@@ -3037,7 +3071,7 @@ function apiBootstrap() {
     closedYears: ctx.closed,
     closed: ctx.closed.indexOf(ctx.year) >= 0,
     eventKinds: EVENT_KINDS,
-    events: can('dash') ? cached_(CK.events, () => readEvents_(ss)) : [],
+    events: can('dash') ? cached_(CK.events, () => readEvents_(ss())) : [],
     sheetUrl: me.isAdmin ? ctx.url : '', // 원본 시트 단추는 관리자에게만
     me: me,
     staff: ctx.members.map(m => ({ name: m.name, role: m.role })),
@@ -3048,12 +3082,12 @@ function apiBootstrap() {
     noticeTemplates: ctx.noticeTpl,
     ruleCategories: RULES.CATEGORIES,
     fileAreas: FILES.AREAS,
-    people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss)), me) : [],
-    logs: can('review') ? forMe_('logs', cached_(CK.logs, () => readLogs_(ss)), me) : [],
-    notices: can('notice') || can('dash') ? forMe_('notices', cached_(CK.notices, () => readNotices_(ss)), me) : [],
+    people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss())), me) : [],
+    logs: can('review') ? forMe_('logs', cached_(CK.logs, () => readLogs_(ss())), me) : [],
+    notices: can('notice') || can('dash') ? forMe_('notices', cached_(CK.notices, () => readNotices_(ss())), me) : [],
     reads: getReads_(),
-    rules: can('rules') ? cached_(CK.rules, () => readRules_(ss)) : [],
-    files: can('files') || can('review') ? forMe_('files', cached_(CK.files, () => readFiles_(ss)), me) : [],
+    rules: can('rules') ? cached_(CK.rules, () => readRules_(ss())) : [],
+    files: can('files') || can('review') ? forMe_('files', cached_(CK.files, () => readFiles_(ss())), me) : [],
   };
 }
 
@@ -3069,7 +3103,7 @@ function apiSetYear(year) {
 
 /** 접속자 → 담당자 정보 */
 function currentMember_(members) {
-  const email = (Session.getActiveUser().getEmail() || '').toLowerCase();
+  const email = myEmail_();
   const m = members.find(x => x.email && x.email.toLowerCase() === email);
   const owner = ownerEmail_();
   const isAdmin = (!!owner && owner === email) || !!(m && m.admin);

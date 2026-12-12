@@ -534,7 +534,7 @@ function apiImportPeople(rows) {
 
   const lock = docLock_();
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  let added = 0, updated = 0;
+  let added = 0, updated = 0, unchanged = 0, skipped = 0;
   try {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const map = colMap_(sh);
@@ -549,11 +549,13 @@ function apiImportPeople(rows) {
     let noId = false;
 
     (rows || []).forEach(src => {
-      if (!String(src.name || '').trim()) return;
+      // 이미 있는 사람(같은 사원번호)은 사원번호만으로 갱신한다 (예: 다른 시스템의 제출 명단으로 「시스템 등록」만 체크). 새 사람은 성명이 있어야 한다
       const emp = String(src.empNo || '').trim();
+      const isNew = !(emp && byEmp[emp] !== undefined);
+      const name = String(src.name || '').trim();
+      if (isNew && !name) { skipped++; return; }
       if (emp) ids.push(emp); else noId = true;
       let r;
-      const isNew = !(emp && byEmp[emp] !== undefined);
       if (!isNew) { r = data[byEmp[emp]]; updated++; }
       else { r = new Array(width).fill(''); data.push(r); if (emp) byEmp[emp] = data.length - 1; added++; }
       let changed = 0;
@@ -563,7 +565,8 @@ function apiImportPeople(rows) {
         r[map[c.k] - 1] = c.t === 'bool' ? cellValue_(c, old, boolOf_(c, src[c.k])) : String(src[c.k] == null ? '' : src[c.k]).trim();
         if (histVal_(c, old) !== histVal_(c, r[map[c.k] - 1])) changed++;
       });
-      if (isNew || changed) hist.push([now, emp, String(src.name).trim(), '업로드', '', isNew ? '추가' : `${changed}칸 갱신`, me.name || me.email]);
+      if (!isNew && !changed) { unchanged++; return; } // 바뀐 게 없으면 최종 수정자도 그대로 둔다
+      hist.push([now, emp, name || (map.name ? cellText_(r[map.name - 1]) : ''), '업로드', '', isNew ? '추가' : `${changed}칸 갱신`, me.name || me.email]);
       if (map.updated) r[map.updated - 1] = now;
       if (map.editor) r[map.editor - 1] = me.name || me.email;
     });
@@ -573,7 +576,7 @@ function apiImportPeople(rows) {
   } finally {
     lock.releaseLock();
   }
-  return Object.assign(refreshPart_('people', true), { added: added, updated: updated });
+  return Object.assign(refreshPart_('people', true), { added: added, updated: updated - unchanged, unchanged: unchanged, skipped: skipped });
 }
 
 /**
@@ -758,7 +761,7 @@ function apiTemplateLink(withPeople) {
 /** 화면의 검토 상태와 같은 규칙 */
 function statusOf_(p) {
   if (String(p.missing || '').trim()) return '미비서류';
-  if (!p.ehr) return '서류 미도착';
+  if (!p.ehr) return '미제출';
   if (!p.verified) return '1차 검토중';
   if (!p.review2) return '2차 검토 대기';
   return '검토완료';
@@ -780,7 +783,7 @@ function apiExportStatus() {
   }
   if (!ss) { ss = SpreadsheetApp.create('연말정산 현황'); setUserProp_('EXPORT_ID', ss.getId()); }
 
-  const STATES = ['서류 미도착', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'];
+  const STATES = ['미제출', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'];
   const header = COLS.map(c => c.l).concat('검토 상태', '최종수정', '수정자');
   const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]).concat(statusOf_(p), p.updated, p.editor));
   const sh = ss.getSheetByName('현황') || ss.getSheets()[0].setName('현황');

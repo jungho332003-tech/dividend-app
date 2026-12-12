@@ -233,7 +233,7 @@ function getContext() {
   });
   const baseYear = String(base.cfg[CFG.YEAR] || defaultYear_());
   return {
-    ss: book_(),
+    get ss() { return book_(); },           // 시트가 필요할 때만 연다 (캐시가 찬 첫 화면·자동 새로고침은 시트를 열지 않는다)
     cfg: base.cfg,
     baseYear: baseYear,                     // 관리자가 정한 기본(진행 중) 연도
     years: yearsWith_(base.years, baseYear), // 관리하는 연도 목록 (최근 연도 먼저)
@@ -291,8 +291,8 @@ const LOCK_BUSY_MSG = '다른 담당자의 저장이 몰려 있습니다. 잠시
 function withLock_(fn) {
   const lock = docLock_();
   if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  // 잠금을 풀기 전에 시트에 쓴 내용을 내보낸다 (다음 실행이 잠금을 얻은 뒤 예전 값을 읽지 않게)
-  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
+  // 잠금을 풀기 전에 시트에 쓴 내용을 내보낸다 (다음 실행이 잠금을 얻은 뒤 예전 값을 읽지 않게). 시트를 열지 않은 요청은 건너뛴다
+  try { return fn(); } finally { if (BOOK_) SpreadsheetApp.flush(); lock.releaseLock(); }
 }
 
 /* ---------- 연도 마감 ---------- */
@@ -330,8 +330,11 @@ function yearsWith_(years, baseYear) {
  * 한 번 실행하는 동안은 같은 값을 쓴다 (접속자가 바뀌면 다시 읽는다).
  */
 let VIEW_MEMO_ = null;
+let MY_EMAIL_ = null;
+/** 접속자 이메일 (한 번 실행하는 동안 한 번만 묻는다) */
+const myEmail_ = () => MY_EMAIL_ !== null ? MY_EMAIL_ : (MY_EMAIL_ = (Session.getActiveUser().getEmail() || '').toLowerCase());
 function viewYear_() {
-  const email = Session.getActiveUser().getEmail();
+  const email = myEmail_();
   if (VIEW_MEMO_ && VIEW_MEMO_.email === email) return VIEW_MEMO_.year;
   const base = peekCache_(CK.ctx);
   const baseYear = baseYear_();

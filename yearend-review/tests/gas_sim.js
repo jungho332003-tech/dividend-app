@@ -16,7 +16,7 @@ function a1ToRC(a1) {
 // 시트 크기를 넘는 범위를 막을지 (예전 코드로 설치하는 업데이트 재현 때만 잠깐 끈다)
 let STRICT = true;
 // 시트 호출 횟수 (최적화 측정용)
-const OPS = { read: 0, write: 0, meta: 0, cache: 0, cacheBytes: 0, props: 0 };
+const OPS = { read: 0, write: 0, meta: 0, cache: 0, cacheBytes: 0, props: 0, open: 0, session: 0 };
 class Sheet {
   constructor(name, id) { this.name = name; this.id = id; this.d = []; this.prot = []; this.maxRows = 1000; this.maxCols = 26; this.frozen = 0; }
   getName() { return this.name; }
@@ -140,12 +140,12 @@ function makeEnv(opts = {}) {
     console,
     SpreadsheetApp: {
       // standalone: script.google.com에서 따로 만든 프로젝트 (연결된 시트·문서 캐시·문서 잠금이 없다)
-      getActive: () => (opts.standalone ? null : ss), getUi: () => ({ alert() {}, createMenu: () => chain, showModalDialog() {} }),
+      getActive: () => { OPS.open++; return opts.standalone ? null : ss; }, getUi: () => ({ alert() {}, createMenu: () => chain, showModalDialog() {} }),
       newDataValidation: () => chain, ProtectionType: { SHEET: 'S', RANGE: 'R' }, BorderStyle: {}, flush() {},
       create: n => { if (opts.standalone && !scriptProps.SHEET_ID) return ss; const id = 'BOOK' + (Object.keys(books).length + 1); books[id] = makeBook(n, id); return books[id]; },
       openById: id => (id === 'SSID' ? ss : books[id]),
     },
-    Session: { getActiveUser: () => ({ getEmail: () => state.user }), getEffectiveUser: () => ({ getEmail: () => state.user }) },
+    Session: { getActiveUser: () => ({ getEmail: () => { OPS.session++; return state.user; } }), getEffectiveUser: () => ({ getEmail: () => state.user }) },
     CacheService: { getDocumentCache: () => (opts.standalone ? null : cacheObj), getScriptCache: () => cacheObj },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => scriptProps[k] ?? null, setProperty: (k, v) => { scriptProps[k] = v; } }), getUserProperties: () => ({ getProperty: k => { OPS.props++; return (userProps[state.user] || {})[k] ?? null; }, getProperties: () => { OPS.props++; return Object.assign({}, userProps[state.user] || {}); }, setProperty: (k, v) => { OPS.props++; (userProps[state.user] = userProps[state.user] || {})[k] = v; } }) },
     LockService: { getDocumentLock: () => (opts.standalone ? null : lockObj), getScriptLock: () => lockObj },
@@ -162,7 +162,7 @@ function makeEnv(opts = {}) {
       createHtmlOutput: html => { if (String(html).charAt(0) === '\u0001') state.lastTemplate = { boot: html.slice(1) }; return chain; }, createTemplateFromFile: () => { const t = { evaluate: () => { state.lastTemplate = t; return chain; } }; return t; } },
   };
   // 코드를 실어 api를 만든다. codePath를 바꿔 실으면 같은 시트·캐시·속성 위에서 다른 버전 코드를 돌릴 수 있다 (업데이트 재현)
-  const NAMES = ["COLS", "initialize", "apiBootstrap", "apiSavePerson", "apiLockPerson", "apiUnlockPerson", "apiImportPeople", "apiBulkUpdate", "apiAddPerson", "apiDeletePerson", "apiDeletePeople", "apiAddLog", "apiSaveNotice", "apiDeleteNotice", "apiAddNoticeComment", "apiMarkRead", "apiMarkUnread", "apiSaveRule", "apiDeleteRule", "apiUploadFile", "apiDeleteFile", "apiAdminData", "apiSaveMembers", "apiSaveMenuAccess", "apiSaveSettings", "apiApplyPermissions", "apiRevokeAccess", "putCache_", "cached_", "peekCache_", "decodePeople_", "setupProtections", "apiTemplateLink", "apiSaveEvent", "apiDeleteEvent", "apiStartYear", "apiCloseYear", "apiSetYear", "apiPoll", "doGet", "apiPersonHistory", "apiEditLog", "apiDeleteLog", "apiExportStatus", "onEdit", "refreshWebAppData", "apiSaveNoticeTemplates"];
+  const NAMES = ["COLS", "initialize", "apiBootstrap", "apiSavePerson", "apiLockPerson", "apiUnlockPerson", "apiImportPeople", "apiBulkUpdate", "apiAddPerson", "apiDeletePerson", "apiDeletePeople", "apiAddLog", "apiSaveNotice", "apiDeleteNotice", "apiAddNoticeComment", "apiMarkRead", "apiMarkUnread", "apiSaveRule", "apiDeleteRule", "apiUploadFile", "apiDeleteFile", "apiAdminData", "apiSaveMembers", "apiSaveMenuAccess", "apiSaveSettings", "apiApplyPermissions", "apiRevokeAccess", "putCache_", "cached_", "peekCache_", "decodePeople_", "setupProtections", "apiTemplateLink", "apiSaveEvent", "apiDeleteEvent", "apiStartYear", "apiCloseYear", "apiSetYear", "apiPoll", "doGet", "apiPersonHistory", "apiEditLog", "apiDeleteLog", "apiExportStatus", "onEdit", "refreshWebAppData", "apiSaveNoticeTemplates", "warmCaches"];
   let ctxG = null;
   const load = codePath => {
     ctxG = Object.assign({}, g);
@@ -173,12 +173,12 @@ function makeEnv(opts = {}) {
   };
   const raw = load(opts.codePath);
   // 실제 Apps Script는 요청마다 새로 실행된다: 실행 하나 동안만 쓰는 기억(읽어 둔 캐시·사용자 설정)을 요청마다 비운다
-  const fresh = ['RAW_', 'VAL_'].map(n => `if (typeof ${n} !== 'undefined') for (const k in ${n}) delete ${n}[k];`).join(' ') + ['UPROPS_', 'VIEW_MEMO_', 'BOOK_'].map(n => ` if (typeof ${n} !== 'undefined') ${n} = null;`).join('');
+  const fresh = ['RAW_', 'VAL_'].map(n => `if (typeof ${n} !== 'undefined') for (const k in ${n}) delete ${n}[k];`).join(' ') + ['UPROPS_', 'VIEW_MEMO_', 'BOOK_', 'MY_EMAIL_'].map(n => ` if (typeof ${n} !== 'undefined') ${n} = null;`).join('');
   const wrap = rawApi => {
     const api = {};
     Object.keys(rawApi).forEach(k => {
       const fn = rawApi[k];
-      api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections|onEdit|refreshWebAppData)/.test(k) ? (...args) => { vm.runInContext(fresh, ctxG); return fn(...args); } : fn;
+      api[k] = typeof fn === 'function' && /^(api|initialize|doGet|setupProtections|onEdit|refreshWebAppData|warmCaches)/.test(k) ? (...args) => { vm.runInContext(fresh, ctxG); return fn(...args); } : fn;
     });
     return api;
   };

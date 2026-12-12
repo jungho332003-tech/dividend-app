@@ -18,7 +18,7 @@ const rows = [];
 const measure = (label, fn) => {
   const o = Object.assign({}, OPS);
   const r = fn();
-  rows.push([label, OPS.read - o.read, OPS.write - o.write, OPS.meta - o.meta, OPS.cache - o.cache, Math.round((OPS.cacheBytes - o.cacheBytes) / 1024), OPS.props - o.props, r ? Math.round(JSON.stringify(r).length / 1024) : 0]);
+  rows.push([label, OPS.read - o.read, OPS.write - o.write, OPS.meta - o.meta, OPS.cache - o.cache, Math.round((OPS.cacheBytes - o.cacheBytes) / 1024), OPS.props - o.props, OPS.open - o.open, r ? Math.round(JSON.stringify(r).length / 1024) : 0]);
   return r;
 };
 state.user = 'u0@x.com';
@@ -33,5 +33,5 @@ measure('대상자 저장', () => api.apiSavePerson('30000', { verified: true, n
 measure('응대기록 추가', () => api.apiAddLog('30005', '전화', '새 기록', 7));
 measure('자동 새로고침 (대상자 바뀜)', () => api.apiPoll(b.stamp));
 console.log(`대상자 ${N}명`);
-console.log('요청'.padEnd(22), '시트읽기 시트쓰기 크기조회  캐시호출 캐시KB 사용자속성 응답KB');
+console.log('요청'.padEnd(22), '시트읽기 시트쓰기 크기조회  캐시호출 캐시KB 사용자속성 시트열기 응답KB');
 rows.forEach(r => console.log(String(r[0]).padEnd(22), r.slice(1).map(x => String(x).padStart(7)).join(' ')));

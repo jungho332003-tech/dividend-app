@@ -19,7 +19,8 @@ function doGet() {
   }
   // 템플릿(createTemplateFromFile)은 큰 파일을 매번 컴파일해 느리므로, 파일 내용에서 자리표시만 바꿔 끼운다.
   // <script type="application/json"> 안에 넣으므로 '<'는 \u003c로 바꿔 태그가 끊기지 않게 한다
-  const json = JSON.stringify(boot).replace(/</g, '\\u003c');
+  // '/'도 \u002f로 쓴다 (같은 뜻): 배포된 웹앱은 스크립트 안 '//'·'/*'를 주석처럼 지우는 경우가 있어, 주소(https://)가 든 첫 화면 데이터가 잘리지 않게
+  const json = JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\//g, '\\u002f');
   const html = HtmlService.createHtmlOutputFromFile('App').getContent().replace('<?!= boot ?>', () => json);
   return HtmlService.createHtmlOutput(html)
     .setTitle(team)
@@ -92,7 +93,12 @@ const DELTAS_ = {
     });
     return list.filter(Boolean);
   },
-  logs: (list, d) => (d.add || []).concat(list),
+  logs: (list, d) => {
+    // 목록을 다시 읽은 직후 붙는 변경분이 이미 목록에 있는 기록이면 빼고 붙인다 (겹쳐 보이지 않게)
+    const key = l => `${l.row}|${l.date}|${l.author}|${l.body}`;
+    const have = new Set(list.map(key));
+    return (d.add || []).filter(l => !have.has(key(l))).concat(list);
+  },
 };
 const HEAD_RE = /^CHUNKS:(\d+)(?:\|(.+))?$/;
 
@@ -327,6 +333,28 @@ function refreshPart_(part, bumped) {
 }
 
 /**
+ * (선택) 캐시 미리 채우기. Apps Script 편집기 왼쪽 「트리거」(시계 모양) → 「트리거 추가」 →
+ * 실행할 함수 warmCaches · 이벤트 소스 「시간 기반」 · 「시간 단위 타이머」 · 「1시간마다」로 저장하면,
+ * 업무 시간(7~21시)에는 캐시가 늘 차 있어 아침 첫 접속이나 캐시 만료(6시간) 때도 첫 사람이 시트를 다 읽느라 기다리지 않는다.
+ */
+function warmCaches(now) {
+  const h = Number(fmt(new Date(), 'HH'));
+  if (now !== true && (h < 7 || h > 21)) return; // 트리거는 이벤트 객체를 넘긴다. 시험·수동 실행은 warmCaches(true)
+  [CK.ctx, CK.owner, 'menus'].forEach(k => removeCache_(k));
+  const ctx = getContext();
+  ownerEmail_();
+  getMenuAccess_();
+  VIEW_MEMO_ = { email: myEmail_(), year: ctx.baseYear }; // 기본 연도 기준 (트리거를 만든 사람이 보던 연도와 상관없이)
+  Object.keys(READERS).forEach(part => {
+    const key = CK[part];
+    const v0 = verOf_(key, true);
+    const value = READERS[part](ctx.ss);
+    putCache_(key, value);
+    if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 저장이 있었으면 버린다 (다음 조회 때 새로 읽음)
+  });
+}
+
+/**
  * 접속자에게 보낼 만큼만 거른다 (캐시는 전체를 두고, 보낼 때마다 거른다)
  *  - 대상자·응대기록·대상자 증빙: 열람범위 안의 대상자만
  *  - 첨부: 메뉴 권한이 있는 구분만
@@ -450,7 +478,7 @@ function apiBootstrap() {
   const ctx = getContext();
   // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
   warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));
-  const ss = ctx.ss;
+  const ss = () => ctx.ss; // 캐시가 없을 때만 시트를 연다
   const me = currentMember_(ctx.members);
   const can = k => me.menus.indexOf(k) >= 0;
   const seesPeople = can('review') || can('dash');
@@ -464,7 +492,7 @@ function apiBootstrap() {
     closedYears: ctx.closed,
     closed: ctx.closed.indexOf(ctx.year) >= 0,
     eventKinds: EVENT_KINDS,
-    events: can('dash') ? cached_(CK.events, () => readEvents_(ss)) : [],
+    events: can('dash') ? cached_(CK.events, () => readEvents_(ss())) : [],
     sheetUrl: me.isAdmin ? ctx.url : '', // 원본 시트 단추는 관리자에게만
     me: me,
     staff: ctx.members.map(m => ({ name: m.name, role: m.role })),
@@ -475,12 +503,12 @@ function apiBootstrap() {
     noticeTemplates: ctx.noticeTpl,
     ruleCategories: RULES.CATEGORIES,
     fileAreas: FILES.AREAS,
-    people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss)), me) : [],
-    logs: can('review') ? forMe_('logs', cached_(CK.logs, () => readLogs_(ss)), me) : [],
-    notices: can('notice') || can('dash') ? forMe_('notices', cached_(CK.notices, () => readNotices_(ss)), me) : [],
+    people: seesPeople ? forMe_('people', cached_(CK.people, () => readPeople_(ss())), me) : [],
+    logs: can('review') ? forMe_('logs', cached_(CK.logs, () => readLogs_(ss())), me) : [],
+    notices: can('notice') || can('dash') ? forMe_('notices', cached_(CK.notices, () => readNotices_(ss())), me) : [],
     reads: getReads_(),
-    rules: can('rules') ? cached_(CK.rules, () => readRules_(ss)) : [],
-    files: can('files') || can('review') ? forMe_('files', cached_(CK.files, () => readFiles_(ss)), me) : [],
+    rules: can('rules') ? cached_(CK.rules, () => readRules_(ss())) : [],
+    files: can('files') || can('review') ? forMe_('files', cached_(CK.files, () => readFiles_(ss())), me) : [],
   };
 }
 
@@ -496,7 +524,7 @@ function apiSetYear(year) {
 
 /** 접속자 → 담당자 정보 */
 function currentMember_(members) {
-  const email = (Session.getActiveUser().getEmail() || '').toLowerCase();
+  const email = myEmail_();
   const m = members.find(x => x.email && x.email.toLowerCase() === email);
   const owner = ownerEmail_();
   const isAdmin = (!!owner && owner === email) || !!(m && m.admin);
