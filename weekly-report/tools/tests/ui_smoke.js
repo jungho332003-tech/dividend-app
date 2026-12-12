@@ -480,6 +480,19 @@ const { chromium } = require('playwright');
   ok(await page.evaluate(() => !document.querySelector('#main .head p')), '이번 주 주간업무: 주차·마감 문구 없음');
   await page.evaluate(() => go('dash'));
 
+  // 25) 회의록: 장소·참석자 안 보임 (보기·수정·회의 모드)
+  await page.evaluate(() => { minSel = '1'; go('weekly'); setTab('weekly', 'min'); });
+  await idle();
+  ok(await page.evaluate(() => !/장 소|참석자/.test(document.querySelector('.min-side').textContent)), '회의록 보기: 장소·참석자 없음');
+  await page.evaluate(() => minEdit(false));
+  await idle();
+  ok(await page.evaluate(() => !document.querySelector('.m-top[data-f="place"], .m-top[data-f="attendees"]')), '회의록 수정: 장소·참석자 칸 없음');
+  await page.evaluate(() => { minDraft = null; openMeeting(D.members.length + 1); });
+  await idle();
+  ok(await page.evaluate(() => !/장소|참석자/.test(document.querySelector('#meet .mm-info').textContent)), '회의 모드 회의록: 장소·참석자 없음');
+  await page.evaluate(() => closeMeeting());
+  await page.evaluate(() => go('dash'));
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

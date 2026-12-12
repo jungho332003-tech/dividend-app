@@ -696,7 +696,7 @@
   .m-st.done { color: var(--accent); }
   .m-st.plan { color: var(--ink-2); }
   .m-st.hold { color: var(--warn-ink); }
-  .m-grid { display: grid; grid-template-columns: 180px 160px minmax(0, 1fr); gap: 12px; }
+  .m-grid { display: grid; grid-template-columns: 180px 160px; gap: 12px; }
   .m-edit td { padding: 5px 6px; vertical-align: middle; }
   .m-edit .m-chk { text-align: center; padding-left: 4px; padding-right: 4px; }
   .m-edit tr.m-picked td { background: color-mix(in srgb, var(--warn-ink) 7%, transparent); }
@@ -2097,7 +2097,6 @@
     const list = minList(), cur = minCur();
     const items = list.map(x => `<button class="min-li ${cur && x.id === cur.id ? 'on' : ''}" onclick="minSel='${esc(x.id)}';render()">
         <b>${esc(minDateText(x.date, x.time))}</b>
-        ${x.place ? `<span>${esc(x.place)}</span>` : ''}
         <small>항목 ${(x.items || []).length}개 · ${esc(x.editor || '')}</small>
       </button>`).join('');
     return `<div class="min-page">
@@ -2130,7 +2129,7 @@
   }
   function minPanelHtml() {
     const m = minCur();
-    const opts = minList().map(x => `<option value="${esc(x.id)}" ${m && x.id === m.id ? 'selected' : ''}>${esc(minDateText(x.date, ''))}${x.place ? ' · ' + esc(x.place) : ''}</option>`).join('');
+    const opts = minList().map(x => `<option value="${esc(x.id)}" ${m && x.id === m.id ? 'selected' : ''}>${esc(minDateText(x.date, ''))}</option>`).join('');
     const head = `
       <div class="panel-head min-top">
         <h2>■ 회의록</h2>
@@ -2154,9 +2153,8 @@
       || '<tr><td colspan="6" class="empty">항목이 없습니다.</td></tr>';
     return `<section class="panel min-side">${head}
         <table class="report minutes-head">
-          <colgroup><col style="width:64px"><col><col style="width:64px"><col></colgroup>
-          <tr><th>일 시</th><td>${esc(minDateText(m.date, m.time))}</td><th>장 소</th><td>${esc(m.place)}</td></tr>
-          <tr><th>참석자</th><td colspan="3">${esc(m.attendees)}</td></tr>
+          <colgroup><col style="width:64px"><col></colgroup>
+          <tr><th>일 시</th><td>${esc(minDateText(m.date, m.time))}</td></tr>
         </table>
         ${m.vision ? `<div class="m-vision">${esc(m.vision)}</div>` : ''}
         ${minCardsHtml(m)}
@@ -2479,9 +2477,7 @@
           <div class="m-grid">
             <div class="fld"><label>일자</label><input class="field-in m-top" type="text" data-date inputmode="numeric" maxlength="10" autocomplete="off" data-f="date" value="${esc(d.date)}"></div>
             <div class="fld"><label>시간</label><input class="field-in m-top" data-f="time" value="${esc(d.time)}" placeholder="예) 13:30~"></div>
-            <div class="fld"><label>장소</label><input class="field-in m-top" data-f="place" value="${esc(d.place)}" placeholder="예) 10층 1번 회의실"></div>
           </div>
-          <div class="fld"><label>참석자</label><input class="field-in m-top" data-f="attendees" value="${esc(d.attendees)}" placeholder="예) 오세진, 김민지, 이준호"></div>
           <div class="fld"><label>방향성 / 공지 (선택)</label><textarea class="field-in m-top" data-f="vision" rows="3" placeholder="예) 인사팀의 방향성&#10;- 내부: …&#10;- 외부: …">${esc(d.vision)}</textarea></div>
         </div>
       </section>
@@ -4892,7 +4888,7 @@
       <div class="meet-min-head"><h2>■ 회의록</h2>${others}
         ${D.me.name ? `<button class="btn small" onclick="minItemEdit('${esc(m.id)}', -1)">${ic('plus', 'sm')}항목 추가</button>
         <button class="btn small mm-grid-btn" onclick="meetMinMode(true)">${ic('pencil', 'sm')}표로 고치기</button>` : ''}</div>
-      <p class="mm-info"><b>일시</b> ${esc(minDateText(m.date, m.time))}${m.place ? ` <b>장소</b> ${esc(m.place)}` : ''}${m.attendees ? ` <b>참석자</b> ${esc(m.attendees)}` : ''}</p>
+      <p class="mm-info"><b>일시</b> ${esc(minDateText(m.date, m.time))}</p>
       ${m.vision ? `<div class="m-vision">${esc(m.vision)}</div>` : ''}
       ${minCardsHtml(m)}
       <div class="table-wrap min-tbl"><table class="report team mm-view ${D.me.name ? 'dbl-edit' : ''}" data-id="${esc(m.id)}">
@@ -4929,8 +4925,6 @@
         <button class="btn small primary" onclick="meetMinMode(false)">${ic('check', 'sm')}보기로</button></div>
       <div class="mm-top">
         <label>일시 <input class="field-in mm-top" type="text" data-date inputmode="numeric" maxlength="10" autocomplete="off" data-f="date" value="${esc(m.date)}"><input class="field-in mm-top" data-f="time" value="${esc(m.time)}" placeholder="13:30~" style="width:110px"></label>
-        <label>장소 <input class="field-in mm-top" data-f="place" value="${esc(m.place)}" placeholder="장소"></label>
-        <label class="wide">참석자 <input class="field-in mm-top" data-f="attendees" value="${esc(m.attendees)}" placeholder="참석자"></label>
       </div>
       <div class="table-wrap"><table class="t m-edit mm-table">
         <colgroup><col style="width:13%"><col style="width:11%"><col><col style="width:12%"><col style="width:14%"><col style="width:12%"><col style="width:96px"></colgroup>
@@ -5396,8 +5390,8 @@
         kind: 'task', title: `${m.name} · ${w === 'this' ? '금주' : '차주'}`, text: it.task, meta: it.due || '', act: `showMember('${esc(m.name)}')`,
       }))));
       minList().forEach(m => out.push({
-        kind: 'min', title: `${minDateText(m.date, m.time)}${m.place ? ' · ' + m.place : ''}`,
-        text: [m.vision, m.attendees].concat((m.items || []).map(x => [x.cat, x.sub, x.content, x.owner].filter(Boolean).join(' '))).join(' / '),
+        kind: 'min', title: `${minDateText(m.date, m.time)}`,
+        text: [m.vision].concat((m.items || []).map(x => [x.cat, x.sub, x.content, x.owner].filter(Boolean).join(' '))).join(' / '),
         meta: `항목 ${(m.items || []).length}개`, act: `minSel='${esc(m.id)}';setTab('weekly','min',true)`,
       }));
       const h = hrData();
