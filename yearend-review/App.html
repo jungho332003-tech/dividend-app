@@ -1025,9 +1025,9 @@
   /* ================= 공통 계산 ================= */
   const STATUS = {
     none: ['미제출', 'plain'],
-    review: ['1차 검토중', 'info'],
+    review: ['1차검토', 'info'],
     supp: ['미비서류', 'no'],
-    wait2: ['2차 검토 대기', 'pend'],
+    wait2: ['2차검토', 'pend'],
     done: ['검토완료', 'ok'],
   };
   /** 상태는 시트 체크 항목으로 자동 판정 (시트에 상태 열을 따로 두지 않는다) */
@@ -1154,7 +1154,7 @@
       <div class="stats">
         ${stat('검토 대상', `${P.length}<small>명</small>`, [cnt('none') ? `미제출 ${cnt('none')}명` : '', leave ? `휴직 ${leave}명` : '', gone ? `퇴사 ${gone}명 제외` : ''].filter(Boolean).join(' · ') || '전체', "reviewTab='all';reviewStatus='all';reviewEmp='';go('review')")}
         ${stat('미비서류', `${cnt('supp')}<small>명</small>`, '보완 요청', "reviewTab='all';reviewStatus='supp';go('review')", cnt('supp') ? 'warn' : '')}
-        ${stat('2차 대기', `${cnt('wait2')}<small>명</small>`, '1차 완료', "reviewTab='all';reviewStatus='wait2';go('review')")}
+        ${stat('2차검토', `${cnt('wait2')}<small>명</small>`, '1차검토 완료', "reviewTab='all';reviewStatus='wait2';go('review')")}
         <button class="stat done" onclick="reviewTab='all';reviewStatus='done';go('review')"><span class="stat-l">검토완료</span><span class="stat-v">${pct}<small>%</small></span><span class="stat-s">${done} / ${P.length}명</span><span class="meter"><i style="width:${pct}%"></i></span></button>
       </div>`;
 

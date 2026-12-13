@@ -1408,8 +1408,8 @@ function apiTemplateLink(withPeople) {
 function statusOf_(p) {
   if (String(p.missing || '').trim()) return '미비서류';
   if (!p.ehr) return '미제출';
-  if (!p.verified) return '1차 검토중';
-  if (!p.review2) return '2차 검토 대기';
+  if (!p.verified) return '1차검토';
+  if (!p.review2) return '2차검토';
   return '검토완료';
 }
 
@@ -1429,7 +1429,7 @@ function apiExportStatus() {
   }
   if (!ss) { ss = SpreadsheetApp.create('연말정산 현황'); setUserProp_('EXPORT_ID', ss.getId()); }
 
-  const STATES = ['미제출', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'];
+  const STATES = ['미제출', '1차검토', '미비서류', '2차검토', '검토완료'];
   const header = COLS.map(c => c.l).concat('검토 상태', '최종수정', '수정자');
   const rows = people.map(p => COLS.map(c => c.t === 'bool' ? (p[c.k] ? 'O' : '') : p[c.k]).concat(statusOf_(p), p.updated, p.editor));
   const sh = ss.getSheetByName('현황') || ss.getSheets()[0].setName('현황');

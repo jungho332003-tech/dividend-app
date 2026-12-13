@@ -764,7 +764,7 @@ function withDefaults(api) {
     const sh = book.getSheetByName('현황');
     const head = sh.d[0];
     assert(head.includes('검토 상태'));
-    assert(sh.d.slice(1).every(row => ['서류 미도착', '1차 검토중', '미비서류', '2차 검토 대기', '검토완료'].includes(row[head.indexOf('검토 상태')])));
+    assert(sh.d.slice(1).every(row => ['미제출', '1차검토', '미비서류', '2차검토', '검토완료'].includes(row[head.indexOf('검토 상태')])));
     const sum = book.getSheetByName('담당자별').d;
     assert.strictEqual(sum[sum.length - 1][0], '합계'); assert.strictEqual(sum[sum.length - 1][1], 2);
     assert.strictEqual(api.apiExportStatus().sheetUrl, r.sheetUrl, '다음부터는 같은 파일');
