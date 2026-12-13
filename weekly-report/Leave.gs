@@ -111,7 +111,8 @@ function leaveText_(l) {
 function combineNote_(leaves, note) {
   const n = String(note || '').trim();
   const auto = (leaves || []).map(l => l.text).filter(t => n.indexOf(t) < 0);
-  return auto.concat(n ? [n] : []).join(', ');
+  // 휴무 일정(쉼표로 이어서) 한 줄, 직접 쓴 특이사항은 다음 줄에
+  return [auto.join(', '), n].filter(Boolean).join('\n');
 }
 
 /* ---------- 등록 / 삭제 ---------- */

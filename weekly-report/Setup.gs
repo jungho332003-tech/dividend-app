@@ -177,7 +177,7 @@ function setupInputSheet_(ss, name, ctx) {
 
   sh = ss.insertSheet(title);
   sh.getRange('A1').setValue(`${name} 주간업무 입력`).setFontSize(14).setFontWeight('bold');
-  sh.getRange('A2:A3').setValues([['작성완료 체크'], ['휴무계획/특이사항']]).setFontWeight('bold');
+  sh.getRange('A2:A3').setValues([['작성완료 체크'], ['특이사항']]).setFontWeight('bold');
   sh.getRange(INPUT.DONE_CELL).insertCheckboxes();
   sh.getRange('B3:E3').merge().setBackground('#fffbea').setNote('예) 10/2(금) 연차');
 

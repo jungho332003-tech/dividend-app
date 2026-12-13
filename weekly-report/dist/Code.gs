@@ -588,7 +588,7 @@ function setupInputSheet_(ss, name, ctx) {
 
   sh = ss.insertSheet(title);
   sh.getRange('A1').setValue(`${name} 주간업무 입력`).setFontSize(14).setFontWeight('bold');
-  sh.getRange('A2:A3').setValues([['작성완료 체크'], ['휴무계획/특이사항']]).setFontWeight('bold');
+  sh.getRange('A2:A3').setValues([['작성완료 체크'], ['특이사항']]).setFontWeight('bold');
   sh.getRange(INPUT.DONE_CELL).insertCheckboxes();
   sh.getRange('B3:E3').merge().setBackground('#fffbea').setNote('예) 10/2(금) 연차');
 
@@ -708,7 +708,7 @@ function restrictEditors_(p, editors) {
 /**
  * 주간보고 시트 생성 (보고 양식 그대로 조립)
  *
- *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 휴무계획/특이사항
+ *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 특이사항
  *  그 아래에 인사현황 표 (Personnel.gs)
  */
 
@@ -783,7 +783,7 @@ function buildReport_(ctx, onlyIfChanged) {
   // 헤더 (2줄)
   const h = REPORT.HEADER_ROW;
   sh.getRange(h, 1, 2, REPORT.COLS).setValues([
-    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '휴무계획/특이사항'],
+    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '특이사항'],
     ['', '금주 주요업무', '기한', '차주 주요업무', '기한', ''],
   ]);
   ['A', 'F'].forEach(c => sh.getRange(`${c}${h}:${c}${h + 1}`).merge());
@@ -3476,7 +3476,8 @@ function leaveText_(l) {
 function combineNote_(leaves, note) {
   const n = String(note || '').trim();
   const auto = (leaves || []).map(l => l.text).filter(t => n.indexOf(t) < 0);
-  return auto.concat(n ? [n] : []).join(', ');
+  // 휴무 일정(쉼표로 이어서) 한 줄, 직접 쓴 특이사항은 다음 줄에
+  return [auto.join(', '), n].filter(Boolean).join('\n');
 }
 
 /* ---------- 등록 / 삭제 ---------- */

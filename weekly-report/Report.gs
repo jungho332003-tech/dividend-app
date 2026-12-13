@@ -1,7 +1,7 @@
 /**
  * 주간보고 시트 생성 (보고 양식 그대로 조립)
  *
- *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 휴무계획/특이사항
+ *  이 름 | 금주 주요업무 | 기한 | 차주 주요업무 | 기한 | 특이사항
  *  그 아래에 인사현황 표 (Personnel.gs)
  */
 
@@ -76,7 +76,7 @@ function buildReport_(ctx, onlyIfChanged) {
   // 헤더 (2줄)
   const h = REPORT.HEADER_ROW;
   sh.getRange(h, 1, 2, REPORT.COLS).setValues([
-    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '휴무계획/특이사항'],
+    ['이 름', ctx.thisWeek.label, '', ctx.nextWeek.label, '', '특이사항'],
     ['', '금주 주요업무', '기한', '차주 주요업무', '기한', ''],
   ]);
   ['A', 'F'].forEach(c => sh.getRange(`${c}${h}:${c}${h + 1}`).merge());

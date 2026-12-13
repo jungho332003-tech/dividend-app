@@ -353,6 +353,7 @@
   .report.team td.nm b { display: inline; font-size: 15.5px; }
   .report.team td.nm .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn-ink); margin: 0 6px 0 -14px; vertical-align: 1px; }
   .report.team td.note { color: var(--ink); font-weight: 500; }
+  .report td.note, .mnote span, .meet-note span { white-space: pre-line; } /* 휴무 일정 / 특이사항 줄 나눔 */
   .dot-inline { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn-ink); vertical-align: 1px; }
   .due-late { color: inherit; } /* 기한이 지나도 빨간색으로 표시하지 않는다 */
   .report td.task.mk, li.mk > span, .meet li.mk .t { font-weight: 800; color: var(--ink); }
@@ -1671,10 +1672,11 @@
         ${list.filter(m => m.name !== D.me.name).map(m => `<option value="${esc(m.name)}" ${weeklyAs === m.name ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
       </select></label>`;
   }
-  /** 휴무계획/특이사항 = 캘린더·휴가 등록에서 온 휴무 + 직접 쓴 내용 */
+  /** 특이사항 = 캘린더·휴가 등록에서 온 휴무 + 직접 쓴 내용 */
   function noteOf(m) {
     const n = String(m.note || '').trim();
-    return (m.leaves || []).map(l => l.text).filter(t => n.indexOf(t) < 0).concat(n ? [n] : []).join(', ');
+    // 휴무 일정(쉼표로 이어서) 한 줄, 직접 쓴 특이사항은 다음 줄에
+    return [(m.leaves || []).map(l => l.text).filter(t => n.indexOf(t) < 0).join(', '), n].filter(Boolean).join('\n');
   }
 
   /* ================= 렌더링 ================= */
@@ -1986,8 +1988,8 @@
           </section>
         </div>
         ${leaveStrip(m.leaves, '이번 주·다음 주')}
-        <section class="panel note-panel"><label class="note-lbl" for="noteIn">휴무계획/특이사항</label>
-          <input class="field-in note-in" id="noteIn" placeholder="${(m.leaves || []).length ? '그 밖의 특이사항' : '휴무계획/특이사항'}" value="${esc(draft.note)}"></section>`;
+        <section class="panel note-panel"><label class="note-lbl" for="noteIn">특이사항</label>
+          <input class="field-in note-in" id="noteIn" placeholder="${(m.leaves || []).length ? '그 밖의 특이사항' : '특이사항'}" value="${esc(draft.note)}"></section>`;
     },
 
     pre() {
@@ -2022,7 +2024,7 @@
         ${leaveStrip(m.preLeaves, '다음 주·다다음 주')}
         <div class="save-bar">
           <div class="left">
-            <input class="field-in note-in" id="noteIn" placeholder="다음 주 휴무계획/특이사항" value="${esc(draft.note)}">
+            <input class="field-in note-in" id="noteIn" placeholder="다음 주 특이사항" value="${esc(draft.note)}">
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${p.exists ? '<button class="btn danger" id="clearPre">미리 쓴 내용 지우기</button>' : ''}
@@ -2067,7 +2069,7 @@
             <table class="report team">
               <colgroup><col style="width:92px"><col><col style="width:96px"><col><col style="width:96px"><col style="width:15%"></colgroup>
               <thead>
-                <tr><th rowspan="2">이 름</th><th colspan="2" class="th-this"><span class="wk this">금주</span>${esc(D.week.thisLabel)}</th><th colspan="2" class="th-next split"><span class="wk next">차주</span>${esc(D.week.nextLabel)}</th><th rowspan="2" class="split">휴무계획/특이사항</th></tr>
+                <tr><th rowspan="2">이 름</th><th colspan="2" class="th-this"><span class="wk this">금주</span>${esc(D.week.thisLabel)}</th><th colspan="2" class="th-next split"><span class="wk next">차주</span>${esc(D.week.nextLabel)}</th><th rowspan="2" class="split">특이사항</th></tr>
                 <tr><th class="th-this">금주 주요업무</th><th class="th-this">기한</th><th class="th-next split">차주 주요업무</th><th class="th-next">기한</th></tr>
               </thead>
               <tbody id="reportBody">${rows}</tbody>
@@ -5388,7 +5390,7 @@
       return rows;
     }).join('');
     return `<table class="report team"><colgroup><col style="width:92px"><col><col style="width:96px"><col><col style="width:96px"><col style="width:15%"></colgroup>
-      <thead><tr><th rowspan="2">이 름</th><th colspan="2" class="th-this"><span class="wk this">금주</span>${esc(r.thisLabel)}</th><th colspan="2" class="th-next split"><span class="wk next">차주</span>${esc(r.nextLabel)}</th><th rowspan="2" class="split">휴무계획/특이사항</th></tr>
+      <thead><tr><th rowspan="2">이 름</th><th colspan="2" class="th-this"><span class="wk this">금주</span>${esc(r.thisLabel)}</th><th colspan="2" class="th-next split"><span class="wk next">차주</span>${esc(r.nextLabel)}</th><th rowspan="2" class="split">특이사항</th></tr>
       <tr><th class="th-this">금주 주요업무</th><th class="th-this">기한</th><th class="th-next split">차주 주요업무</th><th class="th-next">기한</th></tr></thead>
       <tbody>${body || '<tr><td colspan="6" class="empty">작성 대상 팀원이 없습니다.</td></tr>'}</tbody></table>`;
   }
