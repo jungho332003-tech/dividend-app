@@ -543,6 +543,37 @@ const { chromium } = require('playwright');
   await page.evaluate(() => { for (const k of ['apiAddPost', 'apiSaveRule', 'apiDeletePost', 'apiDeleteRule']) delete MockApi.delay[k]; go('dash'); });
   await idle();
 
+  // 27) 서버 캐시가 비어 데이터 없이 온 첫 화면: 같은 계정의 마지막 화면을 먼저(읽기만), 최신 데이터가 오면 바꿔 그림
+  await page.evaluate(() => snapSave());
+  ok(await page.evaluate(e => { const ks = Object.keys(localStorage).filter(k => k.indexOf('snap:') === 0); return ks.length === 1 && ks[0] === 'snap:' + e; }, minji.email), '마지막 화면 보관: 지금 계정 것 하나만');
+  await page.evaluate(() => {
+    MockApi.delay.apiBootstrap = 1500;
+    MockApi.apiAddPost({ category: '일반', title: '새로 올라온 글 (예시)', body: '다른 사람이 쓴 글', link: '' });
+    window.__WHO__ = D.me.email; D = null; page = 'board'; load();
+  });
+  await page.waitForTimeout(150);
+  ok(await page.evaluate(() => stale && !document.querySelector('#staleBar').hidden && document.querySelector('#main').classList.contains('stale') && D && !D.board.some(p => p.title === '새로 올라온 글 (예시)') && !!document.querySelector('#main .post')), '첫 화면: 마지막으로 본 화면을 바로 보여줌 (불러오는 중 표시)');
+  await page.click('#main .head-actions button');
+  ok(await page.evaluate(() => document.querySelector('#scrim').hidden && /불러오는 중/.test(document.querySelector('#toast').textContent)), '마지막 화면에서는 눌러도 아무것도 안 함 (안내만)');
+  await page.waitForTimeout(1700);
+  ok(await page.evaluate(() => !stale && document.querySelector('#staleBar').hidden && !document.querySelector('#main').classList.contains('stale') && D.board.some(p => p.title === '새로 올라온 글 (예시)') && !!document.querySelector('#main .post')), '최신 데이터가 오면 바꿔 그림');
+  await page.waitForTimeout(3300);
+  ok(await page.evaluate(e => JSON.parse(localStorage.getItem('snap:' + e)).d.board.some(p => p.title === '새로 올라온 글 (예시)'), minji.email), '마지막 화면 보관도 새 내용으로');
+  // 불러오기 실패: 마지막 화면은 그대로, [다시 시도]
+  await page.evaluate(() => { window.__boot = MockApi.apiBootstrap; MockApi.apiBootstrap = () => { throw new Error('서버 오류 (예시)'); }; D = null; load(); });
+  await page.waitForTimeout(1700);
+  ok(await page.evaluate(() => stale && /불러오지 못했습니다/.test(document.querySelector('#staleBar').textContent) && !!document.querySelector('#staleBar button')), '불러오기 실패: 마지막 화면 유지 + 다시 시도 단추');
+  await page.evaluate(() => { MockApi.apiBootstrap = window.__boot; MockApi.delay.apiBootstrap = 200; });
+  await page.click('#staleBar button');
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(() => !stale && document.querySelector('#staleBar').hidden), '다시 시도 → 최신 데이터');
+  // 다른 계정이면 보관한 화면을 쓰지 않는다
+  await page.evaluate(() => { window.__WHO__ = 'someone.else@example.com'; D = null; load(); });
+  ok(await page.evaluate(() => !stale && D === null), '다른 계정: 마지막 화면을 보여주지 않음');
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { window.__WHO__ = ''; delete MockApi.delay.apiBootstrap; go('dash'); });
+  await idle();
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

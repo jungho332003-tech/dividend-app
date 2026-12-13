@@ -4694,13 +4694,17 @@ function apiRevokeAccess(email) {
  */
 
 function doGet() {
-  // 첫 화면 데이터를 페이지에 같이 실어 보낸다 (화면이 뜬 뒤 서버를 한 번 더 부르지 않도록)
-  let boot = 'null';
+  // 첫 화면 데이터를 페이지에 같이 실어 보낸다 (화면이 뜬 뒤 서버를 한 번 더 부르지 않도록).
+  // 단, 캐시가 비어 시트를 여러 번 읽어야 하면 기다리지 않고 페이지부터 보낸다 →
+  // 화면은 이 기기에 남겨 둔 마지막 화면(같은 계정일 때만)을 먼저 보여주고, 최신 데이터는 따로 받는다
+  let boot = 'null', who = '';
+  try { who = (Session.getActiveUser().getEmail() || '').toLowerCase(); } catch (e) { /* 모르면 마지막 화면을 쓰지 않는다 */ }
   try {
-    boot = JSON.stringify(apiBootstrap())
-      .replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    if (bootReady_()) boot = inlineJson_(apiBootstrap());
   } catch (e) { /* 실패하면 화면이 열린 뒤 다시 불러온다 */ }
-  const html = HtmlService.createHtmlOutputFromFile('App').getContent().replace('/*BOOT*/null', () => boot);
+  const html = HtmlService.createHtmlOutputFromFile('App').getContent()
+    .replace('/*BOOT*/null', () => boot)
+    .replace("/*WHO*/''", () => inlineJson_(who));
   return HtmlService.createHtmlOutput(html)
     .setTitle('인사팀 업무관리')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
@@ -4709,10 +4713,34 @@ function doGet() {
     .addMetaTag('apple-mobile-web-app-capable', 'yes');
 }
 
+/** <script> 안에 그대로 넣어도 안전한 JSON */
+function inlineJson_(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * 첫 화면에 필요한 캐시가 (거의) 다 있는지. 접속자 확인용 값(설정·팀원·메뉴 권한·소유자)이 비었거나
+ * 화면 데이터가 두 부분 넘게 비었으면 false → 페이지부터 보낸다 (한두 부분은 그냥 읽는 편이 빠르다)
+ */
+function bootReady_() {
+  cachePrefetch_([CTX_KEY, CK.owner, 'menus', CK.budget, CK.board, CK.rules, CK.minutes, CK.pastWeeks]);
+  if (!cacheGet_(CTX_KEY) || !cacheGet_('menus') || !cacheGet_(CK.owner)) return false;
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  const can = k => me.menus.indexOf(k) >= 0;
+  const keys = [];
+  if (can('weekly')) keys.push(CK.members(ctx), CK.hr(ctx), CK.minutes, CK.pastWeeks);
+  if (can('budget')) keys.push(CK.budget);
+  if (can('board')) keys.push(CK.board);
+  if (can('rules')) keys.push(CK.rules);
+  cachePrefetch_(keys);
+  return keys.filter(k => !cacheGet_(k)).length <= 1;
+}
+
 /* ---------- 캐시 ----------
- * 화면을 열 때마다 시트 전체를 다시 읽지 않도록 30분간 캐시한다 (팀 전체가 공유).
- * 웹앱에서 저장하면 해당 부분 캐시를 바로 갱신하고, 시트를 직접 고친 내용은 최대 30분 뒤 반영된다.
- * (매시간 자동 실행이 캐시를 미리 채워 두어, 아침 첫 접속도 빠르다)
+ * 화면을 열 때마다 시트 전체를 다시 읽지 않도록 캐시한다 (팀 전체가 공유). 첫 화면에 쓰는 값은 2시간, 나머지는 30분.
+ * 웹앱에서 저장하면 해당 부분 캐시를 바로 갱신하고, 시트를 직접 고친 내용은 매시간 자동 실행 때(최대 1시간 뒤) 반영된다.
+ * (매시간 자동 실행이 캐시를 미리 채워 두어, 낮에는 첫 접속도 시트를 읽지 않는다)
  * 캐시 한 칸은 100KB까지라, 팀원·게시글·예산 내역이 쌓여 커지면 여러 칸에 나눠 담는다.
  * 한 번 실행하는 동안 읽은 값은 CACHE_MEMO 에 기억하고, 여러 칸은 cachePrefetch_ 로 한 번에 읽는다 (캐시 왕복을 줄인다).
  */
@@ -4864,6 +4892,7 @@ function warmCaches_(ctx) {
   ].forEach(([key, read]) => {
     try { putCache_(key, read(), ttl); } catch (e) { /* 한 부분이 실패해도 나머지는 채운다 */ }
   });
+  try { putCache_(CK.pastWeeks, listPastWeeks_(ctx), PAST_TTL); } catch (e) { /* 다음 시간에 다시 */ }
 }
 
 /* ---------- 조회 ---------- */

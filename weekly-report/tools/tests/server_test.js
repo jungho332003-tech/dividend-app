@@ -58,8 +58,18 @@ const boot2 = call('첫 화면 (캐시 있음)', 'apiBootstrap', [], MINJI, { me
 ok(JSON.stringify(boot2.members) === JSON.stringify(boot.members), '캐시에서 같은 내용');
 const bootLeader = call('첫 화면 (팀장)', 'apiBootstrap', [], LEADER);
 ok(bootLeader.me.isLeader && !bootLeader.me.writer, '팀장');
-const html = rt.exec('doGet', [], { user: MINJI }).result;
-ok(html === undefined || html !== null, 'doGet 실행');
+// 캐시가 차 있으면 첫 화면 데이터를 페이지에 실어 보내고, 비었으면 시트를 읽지 않고 페이지부터 보낸다
+const page = (label, prep) => { if (prep) prep(); const r = rt.exec('doGet', [], { user: MINJI }); return { html: r.result.getContent(), m: r.metrics }; };
+const warmPage = page();
+ok(/window\.__BOOT__ = \{/.test(warmPage.html) && warmPage.html.indexOf('window.__WHO__ = "minji@x.com"') >= 0 && warmPage.m.sheetReads === 0, '페이지 열기 (캐시 있음): 첫 화면 데이터를 같이 보냄, 접속자 이메일 포함');
+ok(warmPage.html.indexOf('/*BOOT*/') < 0 && warmPage.html.indexOf('/*WHO*/') < 0, '페이지 열기: 자리표시 모두 바뀜');
+const onePart = page('한 부분만 빔', () => rt.state.docCache.delete('board'));
+ok(/window\.__BOOT__ = \{/.test(onePart.html), '페이지 열기 (한 부분만 빔): 그냥 읽어서 같이 보냄');
+const coldPage = page('캐시 없음', () => rt.state.docCache.clear());
+ok(/window\.__BOOT__ = null;/.test(coldPage.html) && coldPage.html.indexOf('window.__WHO__ = "minji@x.com"') >= 0 && coldPage.m.sheetReads === 0, '페이지 열기 (캐시 없음): 시트를 읽지 않고 페이지부터 (데이터는 화면이 따로 받음)');
+const twoParts = page('두 부분 빔', () => { call('캐시 채우기', 'apiBootstrap', [], MINJI); rt.state.docCache.delete('board'); rt.state.docCache.delete('rules'); });
+ok(/window\.__BOOT__ = null;/.test(twoParts.html), '페이지 열기 (두 부분 넘게 빔): 페이지부터');
+call('캐시 다시 채우기', 'apiBootstrap', [], MINJI);
 
 /* ---------- 내 주간업무 ---------- */
 const week = { thisWeek: [{ task: '연말정산 안내문 작성', due: '2026-12-03', imp: true }, { task: '급여 마감', due: '지속' }], nextWeek: [{ task: '1월 급여 변동 취합', due: '2026-12-10' }], note: '12/4 반차', done: true };

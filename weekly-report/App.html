@@ -1009,6 +1009,19 @@
     font-size: 13.5px; font-weight: 500;
   }
 
+  /* 마지막으로 본 화면을 먼저 보여주는 동안 (최신 데이터를 받기 전) */
+  .stale-bar {
+    position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 65;
+    display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px);
+    background: var(--panel); color: var(--ink-2); border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 8px 6px 14px; box-shadow: var(--shadow); font-size: 13px; font-weight: 500; white-space: nowrap;
+  }
+  .stale-bar > span:not(.spin) { overflow: hidden; text-overflow: ellipsis; }
+  .stale-bar .spin { flex: none; width: 13px; height: 13px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  .stale-bar:not(:has(button)) { padding-right: 14px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #main.stale { opacity: .72; }
+
   /* ===== 반응형 ===== */
   @media (max-width: 1180px) {
     .grid-2 { grid-template-columns: minmax(0, 1fr); }
@@ -1272,8 +1285,9 @@
 <div class="meet" id="meet" hidden role="dialog" aria-label="회의 모드"></div>
 <div class="scrim" id="scrim" hidden><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" hidden></div>
+<div class="stale-bar" id="staleBar" hidden role="status"></div>
 
-<script>window.__BOOT__ = /*BOOT*/null;</script>
+<script>window.__BOOT__ = /*BOOT*/null; window.__WHO__ = /*WHO*/'';</script>
 <!-- MOCK -->
 
 <script>
@@ -1310,8 +1324,10 @@
   /* ================= 서버 호출 ================= */
   let lastWriteAt = 0; // 자동 갱신이 저장 직전 데이터로 덮어쓰지 않게
   let writing = 0;     // 아직 끝나지 않은 저장 (끝나기 전에 받은 자동 갱신은 버린다)
+  // 읽기만 하는 호출 (나머지는 모두 저장으로 본다. 첫 화면 전체를 바꾸는 apiBootstrap 도 저장 쪽)
+  const READ_CALLS = /^api(Refresh|Calendar|Memos|PastReport|HrHistory|LeaveStats|MyCalendarChoices|AdminData|AdminStatus)$/;
   function call(fn, ...args) {
-    const write = fn !== 'apiRefresh';
+    const write = !READ_CALLS.test(fn);
     if (write) { lastWriteAt = Date.now(); writing++; }
     const done = () => { if (write) { writing--; lastWriteAt = Date.now(); } };
     return new Promise((resolve, reject) => {
@@ -1419,15 +1435,73 @@
       if (i >= 0) D.members[i] = data.memberPatch; else D.members.push(data.memberPatch);
     }
     ['members', 'hr', 'budget', 'board', 'rules', 'minutes', 'me', 'week', 'mail'].forEach(k => { if (data[k]) D[k] = data[k]; });
+    snapSoon();
   }
 
   const fmtDue = iso => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} (${DAY[d.getDay()]})`; };
 
   function load() {
     // 웹앱은 첫 화면 데이터를 페이지에 실어 보낸다 → 바로 그린다
-    if (window.__BOOT__) { D = window.__BOOT__; window.__BOOT__ = null; render(); prefetchCalendar(); return Promise.resolve(); }
-    return call('apiBootstrap').then(data => { D = data; render(); prefetchCalendar(); }).catch(fail);
+    if (window.__BOOT__) { D = window.__BOOT__; window.__BOOT__ = null; render(); prefetchCalendar(); snapSoon(); return Promise.resolve(); }
+    // 서버 캐시가 비어 데이터 없이 온 첫 화면: 같은 계정으로 이 기기에서 마지막으로 본 화면이 있으면 먼저 보여준다
+    // (읽기만 된다. 최신 데이터가 오면 바꿔 그린다)
+    if (!D && window.__WHO__) {
+      const snap = snapLoad(window.__WHO__);
+      if (snap) {
+        try { D = snap.d; setStale(true); render(); }
+        catch (e) { D = null; setStale(false); $('#main').innerHTML = '<div class="loading">불러오는 중…</div>'; }
+      }
+    }
+    return call('apiBootstrap').then(data => {
+      if (stale) { draft = draftMine = draftPre = null; minDraft = null; weeklyLeaderInit = false; setStale(false); }
+      D = data; render(); prefetchCalendar(); snapSoon();
+    }).catch(e => { if (stale) setStale('error'); else fail(e); });
   }
+
+  /* ---------- 마지막으로 본 화면 보관 (이 기기, 같은 계정일 때만) ----------
+   * 서버 캐시가 비어 첫 화면 데이터 없이 페이지가 오면, 시트를 다 읽을 때까지 빈 화면 대신 이걸 먼저 보여준다.
+   * 지금 계정 것 하나만 남기고(다른 계정 것은 지운다), 7일 지난 것은 쓰지 않는다. 팀원으로 등록된 사람만. */
+  const SNAP_V = 1, SNAP_DAYS = 7;
+  let stale = false; // 마지막 화면을 보여주는 중 (최신 데이터를 받기 전): 본문은 읽기만
+  let snapT = 0;
+  const snapKey = email => `snap:${email}`;
+  function snapSoon() { clearTimeout(snapT); snapT = setTimeout(snapSave, 3000); }
+  function snapFlush() { if (snapT) { clearTimeout(snapT); snapSave(); } }
+  function snapSave() {
+    snapT = 0;
+    if (!D || stale || !D.me || !D.me.email) return;
+    if (writing) return snapSoon(); // 저장 중인 임시 내용은 남기지 않는다
+    try {
+      const key = snapKey(D.me.email);
+      Object.keys(localStorage).forEach(k => { if (k.indexOf('snap:') === 0 && k !== key) localStorage.removeItem(k); });
+      if (!D.me.name) { localStorage.removeItem(key); return; }
+      localStorage.setItem(key, JSON.stringify({ v: SNAP_V, at: Date.now(), d: D }));
+    } catch (e) { /* 저장소 없음·가득 참: 다음에 */ }
+  }
+  function snapLoad(email) {
+    try {
+      const st = JSON.parse(localStorage.getItem(snapKey(String(email).toLowerCase())) || 'null');
+      if (st && st.v === SNAP_V && st.d && st.d.me && st.d.week && String(st.d.me.email).toLowerCase() === String(email).toLowerCase() && Date.now() - st.at < SNAP_DAYS * 864e5) return st;
+    } catch (e) { /* 깨진 값은 쓰지 않는다 */ }
+    return null;
+  }
+  function setStale(on) {
+    stale = !!on;
+    $('#main').classList.toggle('stale', stale);
+    const bar = $('#staleBar');
+    bar.hidden = !on;
+    if (on === 'error') bar.innerHTML = `${ic('alert', 'sm')}<span>최신 내용을 불러오지 못했습니다</span><button type="button" class="btn small" onclick="load()">다시 시도</button>`;
+    else if (on) bar.innerHTML = '<span class="spin" aria-hidden="true"></span><span><span class="desk-only">마지막으로 본 화면 · </span>최신 내용을 불러오는 중…</span>';
+  }
+  // 마지막 화면을 보여주는 동안 본문은 누르거나 입력할 수 없다 (옛 내용을 고쳐 저장하지 않게). 메뉴 이동·검색은 된다
+  ['click', 'focusin', 'keydown', 'submit'].forEach(t => $('#main').addEventListener(t, e => {
+    if (!stale) return;
+    e.preventDefault(); e.stopPropagation();
+    if (t === 'focusin' && e.target.blur) e.target.blur();
+    if (t === 'click') toast('최신 내용을 불러오는 중입니다. 잠시만 기다려 주세요.');
+  }, true));
+  window.addEventListener('pagehide', snapFlush);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) snapFlush(); });
 
   /* ---------- 자동 갱신: 화면을 열어 둔 동안 다른 사람이 저장한 내용을 가져온다 ----------
    * 가진 데이터의 지문(D.ver)을 보내면 서버는 바뀐 부분만 보낸다 (안 바뀌면 지문만 와서 가볍다) */
@@ -1440,7 +1514,7 @@
     return (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) || !$('#scrim').hidden || !!$('#ownPop');
   }
   function liveRefresh(force) {
-    if (!D || liveBusy || writing || document.hidden) return;
+    if (!D || stale || liveBusy || writing || document.hidden) return;
     if (!force && Date.now() - liveAt < LIVE_EVERY / 2) return;
     liveBusy = true; liveAt = Date.now();
     const started = Date.now();
@@ -1450,7 +1524,7 @@
       const changed = LIVE_KEYS.some(k => data[k] && JSON.stringify(data[k]) !== JSON.stringify(D[k]));
       if (!changed) return;
       LIVE_KEYS.forEach(k => { if (data[k]) D[k] = data[k]; });
-      livePending = true; liveRender();
+      livePending = true; liveRender(); snapSoon();
     }).catch(() => { /* 다음 주기에 다시 */ }).finally(() => { liveBusy = false; });
   }
   function liveRender() {

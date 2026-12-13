@@ -339,7 +339,7 @@ function createRuntime(opts) {
       MailApp: { sendEmail: m => { M.mails++; state.mails.push(Object.assign({ at: new FakeDate() }, m)); } },
       ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/APP/exec' }), getProjectTriggers: () => [], newTrigger: () => chain(), deleteTrigger: () => {}, WeekDay: { MONDAY: 'MONDAY' } },
       HtmlService: {
-        createHtmlOutputFromFile: () => ({ getContent: () => opts.html || '<script>window.__BOOT__ = /*BOOT*/null;</script>' }),
+        createHtmlOutputFromFile: () => ({ getContent: () => opts.html || "<script>window.__BOOT__ = /*BOOT*/null; window.__WHO__ = /*WHO*/'';</script>" }),
         createHtmlOutput: html => chain({ getContent: () => html }),
       },
       Utilities: {
