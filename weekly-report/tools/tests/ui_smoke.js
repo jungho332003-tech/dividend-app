@@ -630,6 +630,55 @@ const { chromium } = require('playwright');
   await page.evaluate(() => go('dash'));
   await idle();
 
+  // 29) 주간업무 쓰기: 손잡이를 끌거나 Alt+↑↓로 순서 바꾸기, 금주↔차주로 옮기기
+  await asUser(minji.email);
+  await page.evaluate(() => { draft = draftMine = null; go('weekly'); setTab('weekly', 'mine'); });
+  await idle();
+  const wTasks = k => page.evaluate(k => draft[k].map(x => x.task), k);
+  const wShown = k => page.evaluate(k => [...document.querySelectorAll(`#list-${k} .item textarea.task-in`)].map(t => t.value), k);
+  const wt0 = await wTasks('thisWeek'), wn0 = await wTasks('nextWeek');
+  ok(wt0.length >= 3 && wn0.length >= 2 && await page.evaluate(() => document.querySelectorAll('#list-thisWeek .item .drag-h').length === draft.thisWeek.length), '업무마다 순서 바꾸기 손잡이');
+  await page.click('#list-thisWeek .item:nth-child(1) textarea.task-in');
+  await page.keyboard.press('Alt+ArrowDown');
+  ok(JSON.stringify(await wTasks('thisWeek')) === JSON.stringify([wt0[1], wt0[0]].concat(wt0.slice(2))) && await page.evaluate(() => document.activeElement.dataset.i === '1' && document.activeElement.dataset.k === 'thisWeek'), 'Alt+↓: 한 칸 아래로 (쓰던 칸에 그대로)');
+  await page.keyboard.press('Alt+ArrowUp');
+  ok(JSON.stringify(await wTasks('thisWeek')) === JSON.stringify(wt0), 'Alt+↑: 다시 위로');
+  const wlast = wt0.length - 1;
+  await page.click(`#list-thisWeek .item:nth-child(${wlast + 1}) textarea.task-in`);
+  await page.keyboard.press('Alt+ArrowDown');
+  ok((await wTasks('nextWeek'))[0] === wt0[wlast] && (await wTasks('thisWeek')).length === wt0.length - 1 && await page.evaluate(() => document.activeElement.dataset.k === 'nextWeek' && document.activeElement.dataset.i === '0'), 'Alt+↓ (금주 맨 아래): 차주 맨 위로');
+  await page.keyboard.press('Alt+ArrowUp');
+  ok(JSON.stringify(await wTasks('thisWeek')) === JSON.stringify(wt0) && JSON.stringify(await wTasks('nextWeek')) === JSON.stringify(wn0), 'Alt+↑ (차주 맨 위): 금주 맨 아래로');
+  // 마우스로 끌기: 첫 줄을 둘째 줄 아래로
+  const dragItem = async (from, to, frac) => {
+    const h = await (await page.$(from)).boundingBox(), r = await (await page.$(to)).boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + 2, r.y + r.height * frac, { steps: 10 });
+    await page.mouse.move(r.x + 30, r.y + r.height * frac, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+  };
+  await dragItem('#list-thisWeek .item:nth-child(1) .drag-h', '#list-thisWeek .item:nth-child(2)', 0.8);
+  ok(JSON.stringify(await wTasks('thisWeek')) === JSON.stringify([wt0[1], wt0[0]].concat(wt0.slice(2))) && JSON.stringify(await wShown('thisWeek')) === JSON.stringify(await wTasks('thisWeek')), '끌어서 순서 바꾸기');
+  await dragItem('#list-thisWeek .item:nth-child(1) .drag-h', '#list-nextWeek .item:nth-child(2)', 0.2);
+  ok((await wTasks('nextWeek'))[1] === wt0[1] && !(await wTasks('thisWeek')).includes(wt0[1]) && (await wTasks('nextWeek')).length === wn0.length + 1, '끌어서 차주로 옮기기');
+  ok(await page.evaluate(() => !document.querySelector('.item.dragging') && !document.body.classList.contains('item-dragging')), '놓으면 끌기 표시 사라짐');
+  // 빈 줄 하나뿐인 목록으로 옮기면 그 빈 줄은 빠진다
+  await page.evaluate(() => { draft.nextWeek = [blank()]; redrawItems(['nextWeek']); });
+  const wtw = await wTasks('thisWeek');
+  await page.click('#list-thisWeek .item:nth-child(1) .drag-h'); // 손잡이를 누르면 ↑↓만으로 옮긴다
+  ok(await page.evaluate(() => document.activeElement.classList.contains('drag-h')), '손잡이를 누르면 키보드로 옮길 수 있게 포커스');
+  for (let i = 0; i < wtw.length; i++) await page.keyboard.press('ArrowDown');
+  ok(JSON.stringify(await wTasks('nextWeek')) === JSON.stringify([wtw[0]]) && JSON.stringify(await wTasks('thisWeek')) === JSON.stringify(wtw.slice(1)), '빈 줄뿐인 목록으로 옮기면 빈 줄 대신 들어감');
+  // 저장하면 그 순서대로
+  const wantOrder = { thisWeek: (await wTasks('thisWeek')).filter(Boolean), nextWeek: (await wTasks('nextWeek')).filter(Boolean) };
+  await page.click('#saveMine');
+  await page.waitForTimeout(1500);
+  ok(await page.evaluate(w => { const m = D.members.find(x => x.name === D.me.name); return JSON.stringify(m.thisWeek.map(x => x.task)) === JSON.stringify(w.thisWeek) && JSON.stringify(m.nextWeek.map(x => x.task)) === JSON.stringify(w.nextWeek); }, wantOrder), '저장: 바꾼 순서 그대로');
+  await page.evaluate(() => go('dash'));
+  await idle();
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

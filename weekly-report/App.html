@@ -478,7 +478,14 @@
   /* ===== 내 주간업무 ===== */
   .edit-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .items { display: flex; flex-direction: column; gap: 8px; }
-  .item { display: grid; grid-template-columns: auto minmax(0, 1fr) 142px auto auto; gap: 6px; align-items: start; }
+  .item { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 142px auto auto; gap: 6px; align-items: start; }
+  /* 끌어서 순서 바꾸기 손잡이 (금주↔차주로도 옮길 수 있다) */
+  .drag-h { width: 22px; height: 42px; margin-right: -2px; padding: 0; border: 0; background: none; color: var(--muted); opacity: .55; cursor: grab; touch-action: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
+  .drag-h:hover, .drag-h:focus-visible { opacity: 1; background: var(--panel-2); }
+  .item.dragging { position: relative; z-index: 2; background: var(--panel); border-radius: 10px; box-shadow: 0 8px 24px rgba(17, 24, 39, .18); outline: 2px solid var(--accent); outline-offset: 2px; }
+  .item.dragging .drag-h { opacity: 1; cursor: grabbing; color: var(--accent); }
+  .items.drop-to { outline: 2px dashed var(--line-strong); outline-offset: 6px; border-radius: 10px; }
+  body.item-dragging, body.item-dragging * { user-select: none; -webkit-user-select: none; cursor: grabbing !important; }
   /* 내 메모 메뉴 */
   .hist-bar select { width: auto; flex: 1 1 140px; }
   .memo-none { text-align: center; padding: 18px 8px; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -1045,9 +1052,9 @@
   }
   @media (max-width: 520px) {
     .kpi .value { font-size: 24px; }
-    .item { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-    .item .task-in { grid-column: 2 / -1; }
-    .item .date-in { grid-column: 1 / 3; }
+    .item { grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
+    .item .task-in { grid-column: 3 / -1; }
+    .item .date-in { grid-column: 1 / 4; }
     .form .two { grid-template-columns: 1fr; }
     .list-row { grid-template-columns: 60px auto; }
     .list-row .meta { grid-column: 1 / -1; }
@@ -1160,8 +1167,6 @@
     .mcards { display: flex; flex-direction: column; gap: 10px; }
     .desk { display: none; }
 
-    .item { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-    .item > input[data-f="task"] { grid-column: 1 / -1; }
     .save-bar { position: static; box-shadow: var(--shadow-sm); padding: 14px; gap: 10px; }
     .desk-only { display: none; }
     .save-bar .left { flex: 1 1 100%; }
@@ -4769,7 +4774,8 @@
 
   function itemsHtml(key) {
     return draft[key].map((it, i) => `
-      <div class="item">
+      <div class="item" data-src="${key}:${i}">
+        <button type="button" class="drag-h" data-k="${key}" data-i="${i}" data-f="drag" title="끌어서 순서 바꾸기 · 금주↔차주로 옮기기 (Alt+↑↓)" aria-label="순서 바꾸기 (위아래 화살표)">${ic('move', 'sm')}</button>
         <button class="toggle imp-btn" data-k="${key}" data-i="${i}" data-f="imp" aria-pressed="${!!it.imp}" title="중요 업무 (팀 주간보고에 굵게 표시)" aria-label="중요 업무">${it.imp ? '★' : '☆'}</button>
         <textarea class="field-in task-in" rows="1" data-k="${key}" data-i="${i}" data-f="task" placeholder="업무 내용" aria-label="업무 내용">${esc(it.task)}</textarea>
         <input class="field-in date-in" type="text" data-date inputmode="numeric" maxlength="10" autocomplete="off" data-k="${key}" data-i="${i}" data-f="dueIso" value="${esc(it.dueIso)}" ${it.cont ? 'disabled' : ''} aria-label="기한">
@@ -4797,6 +4803,12 @@
     let lastAlt = 0;
     main.onkeydown = e => {
       const t = e.target;
+      // Alt+↑↓ (손잡이에서는 ↑↓만): 이 업무를 한 칸 위·아래로 (금주 맨 끝 ↔ 차주 맨 앞도 넘나든다)
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && t.dataset.k && (e.altKey || t.dataset.f === 'drag') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        moveItem(t.dataset.k, Number(t.dataset.i), e.key === 'ArrowUp' ? -1 : 1, t.dataset.f);
+        return;
+      }
       if (e.key !== 'Enter' || !e.altKey || !t.dataset.k) return;
       e.preventDefault();
       // 한글 입력 중 Enter는 (입력 중 1번 + 확정 후 1번) 두 번 들어오기도 해서, 바로 뒤따르는 1번은 건너뛴다
@@ -4848,6 +4860,88 @@
       }
     };
   }
+
+  /* ---------- 업무 순서 바꾸기: 손잡이를 끌거나 Alt+↑↓. 금주 ↔ 차주로도 옮길 수 있다 ---------- */
+  const ITEM_LISTS = ['thisWeek', 'nextWeek'];
+  const isBlankItem = x => !(x.task.trim() || x.dueIso || x.raw || x.cont || x.imp);
+  /** 빈 줄 하나만 있던 목록에 업무가 들어오면 그 빈 줄은 뺀다 (사용자가 일부러 추가한 빈 줄은 그대로) */
+  const dropPlaceholder = (list, was) => (was.length === 1 && isBlankItem(was[0]) && list.length > 1 ? list.filter(x => x !== was[0]) : list);
+  function redrawItems(keys) {
+    keys.forEach(k => { if (!draft[k].length) draft[k].push(blank()); const el = $(`#list-${k}`); if (el) el.innerHTML = itemsHtml(k); fitTasks(k); });
+  }
+  /** 키보드: 한 칸 위(-1)·아래(+1). 목록 끝에서는 옆 목록으로 넘어간다 (금주 맨 아래 → 차주 맨 위) */
+  function moveItem(k, i, dir, focusF) {
+    const list = draft[k], it = list[i];
+    if (!it) return;
+    let k2 = k, j = i + dir;
+    if (j < 0 || j >= list.length) {
+      k2 = ITEM_LISTS[ITEM_LISTS.indexOf(k) + dir];
+      if (!k2) return; // 금주 맨 위·차주 맨 아래
+    }
+    list.splice(i, 1);
+    if (k2 === k) list.splice(j, 0, it);
+    else {
+      const was = draft[k2].slice();
+      j = dir > 0 ? 0 : draft[k2].length;
+      draft[k2].splice(j, 0, it);
+      draft[k2] = dropPlaceholder(draft[k2], was);
+      j = draft[k2].indexOf(it);
+    }
+    redrawItems(k2 === k ? [k] : [k, k2]);
+    const el = document.querySelector(`#list-${k2} [data-f="${focusF || 'task'}"][data-i="${j}"]`);
+    if (el) {
+      el.focus(); el.scrollIntoView({ block: 'nearest' });
+      if (el.tagName === 'TEXTAREA') el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }
+  // 끌어서 옮기기: 마우스·손가락 모두 (pointer 이벤트). 줄을 바로바로 옮겨 보여주고, 놓으면 그 순서로 정한다
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('#main .items .drag-h');
+    if (!h || (e.pointerType === 'mouse' && e.button !== 0) || !draft || stale) return;
+    e.preventDefault();
+    const row = h.closest('.item');
+    const lists = ITEM_LISTS.map(k => $(`#list-${k}`)).filter(Boolean);
+    h.focus({ preventScroll: true }); // 눌러만 두면 ↑↓ 키로도 옮길 수 있게 (쓰던 칸 내용은 이미 draft 에 있다)
+    row.classList.add('dragging'); document.body.classList.add('item-dragging');
+    try { h.releasePointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+    const startY = e.clientY;
+    let moved = false, scrollT = null;
+    const place = ev => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      if (!el || !el.closest) return;
+      const over = el.closest('.items .item');
+      const box = over ? over.parentNode : (el.closest('.panel') && el.closest('.panel').querySelector('.items'));
+      if (!box || lists.indexOf(box) < 0) return;
+      if (over && over !== row) {
+        const r = over.getBoundingClientRect();
+        if (ev.clientY > r.top + r.height / 2) { if (over.nextSibling !== row) box.insertBefore(row, over.nextSibling); } else if (over.previousSibling !== row) box.insertBefore(row, over);
+      } else if (!over && row.parentNode !== box) {
+        box.appendChild(row); // 옆 목록의 빈 곳(업무 추가 단추 근처)으로 끌면 그 목록 맨 끝에
+      }
+      lists.forEach(l => l.classList.toggle('drop-to', l === row.parentNode && l !== lists[ITEM_LISTS.indexOf(row.dataset.src.split(':')[0])]));
+    };
+    const move = ev => {
+      if (!moved && Math.abs(ev.clientY - startY) < 4) return;
+      moved = true;
+      place(ev);
+      clearInterval(scrollT); scrollT = null;
+      const edge = 70, dy = ev.clientY < edge ? -12 : ev.clientY > window.innerHeight - edge ? 12 : 0;
+      if (dy) scrollT = setInterval(() => { window.scrollBy(0, dy); place(ev); }, 16); // 화면 끝으로 끌면 저절로 넘어간다
+    };
+    const up = () => {
+      clearInterval(scrollT);
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      row.classList.remove('dragging'); document.body.classList.remove('item-dragging');
+      lists.forEach(l => l.classList.remove('drop-to'));
+      if (!moved) return;
+      // 화면에 놓인 순서대로 draft 를 다시 짠다
+      const old = { thisWeek: draft.thisWeek.slice(), nextWeek: draft.nextWeek.slice() };
+      const pick = el => { const [k, i] = el.dataset.src.split(':'); return old[k][Number(i)]; };
+      ITEM_LISTS.forEach((k, n) => { if (lists[n]) draft[k] = dropPlaceholder([...lists[n].querySelectorAll(':scope > .item')].map(pick).filter(Boolean), old[k]); });
+      redrawItems(ITEM_LISTS);
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
 
   /** 누르자마자 화면에 반영하고, 서버 저장은 뒤에서 한다. 실패하면 되돌리고 작성 내용을 살려둔다. */
   function saveMine() {
