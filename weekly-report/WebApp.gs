@@ -226,7 +226,11 @@ function screenParts_(ctx, me, have) {
     if (text && have && have[name] && have[name] === digest_(text)) { out.ver[name] = have[name]; return; }
     const value = cached_(key, build);
     out.ver[name] = cacheVer_(key);
-    if (!have || have[name] !== out.ver[name]) out[name] = value;
+    if (!have || have[name] !== out.ver[name]) {
+      const t = trimPart_(name, value); // 회의록·게시판·예산 내역은 최근 것만
+      out[name] = t.value;
+      (out.more = out.more || {})[name] = t.more;
+    }
   };
   if (can('weekly')) {
     part('members', CK.members(ctx), () => readMembers_(ctx));
@@ -400,8 +404,58 @@ function refreshPart_(part) {
   const readers = { budget: readBudget_, board: readBoard_, rules: readRules_ };
   const value = readers[part](ss);
   putCache_(CK[part], value);
-  const out = {};
-  out[part] = value;
+  const t = trimPart_(part, value);
+  const out = { more: {}, ver: {} };
+  out[part] = t.value;
+  out.more[part] = t.more;
+  out.ver[part] = cacheVer_(CK[part]); // 방금 읽은 최신 → 화면은 다음 자동 갱신 때 이 부분을 다시 받지 않는다
+  return out;
+}
+
+/* ---------- 첫 화면에는 최근 것만 ----------
+ * 회의록·게시판·예산 신청 내역은 쓸수록 쌓인다. 첫 화면·자동 갱신·저장 결과에는 최근 것만 보내고
+ * (more: 덜 보낸 개수 등), 화면에서 [더 보기]·검색·이전 달을 고르면 apiOlder 로 전체를 받는다.
+ *  - 회의록: 최근 12개  - 게시판: 상단 고정 글 + 최근 40개  - 예산: 최근 6개월(이번 달 포함)과 그 뒤 달
+ */
+const TRIM = { minutes: 12, board: 40, budgetMonths: 6 };
+function trimPart_(name, value) {
+  if (name === 'minutes' && value.length > TRIM.minutes) {
+    return { value: value.slice(0, TRIM.minutes), more: { n: value.length - TRIM.minutes } };
+  }
+  if (name === 'board') {
+    let n = 0;
+    const keep = value.filter(p => p.pinned || n++ < TRIM.board);
+    if (keep.length === value.length) return { value: value, more: null };
+    const kept = {};
+    keep.forEach(p => { kept[p.id] = true; });
+    const by = {}; // 분류별로 덜 보낸 개수 (분류 단추의 숫자용)
+    value.forEach(p => { if (!kept[p.id]) by[p.category] = (by[p.category] || 0) + 1; });
+    return { value: keep, more: { n: value.length - keep.length, by: by } };
+  }
+  if (name === 'budget') {
+    const now = new Date();
+    const cut = fmt(new Date(now.getFullYear(), now.getMonth() - (TRIM.budgetMonths - 1), 1), 'yyyy-MM');
+    const reqs = value.requests || [];
+    const keep = reqs.filter(r => !r.month || r.month >= cut);
+    if (keep.length === reqs.length) return { value: value, more: null };
+    const months = {}; // 덜 보낸 달별 건수 (달 고르기 목록용)
+    reqs.forEach(r => { if (r.month && r.month < cut) months[r.month] = (months[r.month] || 0) + 1; });
+    return { value: Object.assign({}, value, { requests: keep }), more: { n: reqs.length - keep.length, months: months, cut: cut } };
+  }
+  return { value: value, more: null };
+}
+
+/** [더 보기]·검색·이전 달: 첫 화면에서 뺀 이전 것까지 전부 (minutes | board | budget) */
+function apiOlder(part) {
+  const menu = { minutes: 'weekly', board: 'board', budget: 'budget' }[part];
+  if (!menu) throw new Error('알 수 없는 목록입니다.');
+  const ctx = warmContext_();
+  requireMenu_(currentMember_(ctx.members), menu);
+  const ss = ctx.ss;
+  const read = { minutes: () => readMinutes_(ss), board: () => readBoard_(ss), budget: () => readBudget_(ss) }[part];
+  const out = { ver: {} };
+  out[part] = cached_(CK[part], read);
+  out.ver[part] = cacheVer_(CK[part]);
   return out;
 }
 

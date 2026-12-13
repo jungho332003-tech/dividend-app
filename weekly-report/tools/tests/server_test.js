@@ -172,7 +172,7 @@ const ruleE = call('회사 기준 수정', 'apiSaveRule', [{ id: rule.savedId, c
 ok(ruleE.savedId === rule.savedId && ruleE.rules.find(r => r.id === rule.savedId).history[0].note === '횟수 변경', '회사 기준 수정: 같은 번호, 개정 이력');
 expectError('apiDeleteRule', [ruleM.rules.find(r => r.title === '팀원 등록 기준').id], MINJI, /팀장 또는 관리자/, '회사 기준 삭제는 팀장·관리자만');
 const mins = call('회의록', 'apiSaveMinutes', [{ date: '2026-12-01', time: '13:30', place: '회의실', attendees: '오세진, 김민지', vision: '', items: [{ cat: '채용', sub: '', content: '공고', owner: '김민지', due: '2026-12-05', status: '진행중' }, { cat: '노사', sub: '', content: '보고', owner: '', due: '', status: '완료' }] }], MINJI);
-ok(mins.minutes.length === 1 && mins.savedId, '회의록 저장');
+ok(mins.minutesPatch && mins.minutesPatch.put.id === mins.savedId && mins.minutesPatch.put.items.length === 2 && !mins.minutes, '회의록 저장: 바뀐 한 건만 돌려줌');
 // 예산: 편성 예산 없이 코스트센터·계정과목 목록의 조합으로 신청 (금액 한도 없음)
 const bd = call('예산전용 신청', 'apiSubmitBudget', [{ month: '2026-12', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '채용비', amount: '50,000', reason: '채용 행사' }], MINJI, { measure: true });
 ok(bd.budget.requests.length === 1 && /^BT-2026-001$/.test(bd.newId), '예산전용 신청');
@@ -183,6 +183,48 @@ ok(big.budget.requests.length === 2 && !('current' in (big.budget.accounts[0] ||
 expectError('apiSubmitBudget', [{ month: '2026-12', fromCost: '1100', from: '없는계정', toCost: '1100', to: '채용비', amount: '1', reason: 'x' }], MINJI, /목록에 없습니다/, '목록에 없는 계정과목은 신청 못 함');
 const lists = call('예산 설정 (목록만)', 'apiSaveAccounts', [{ costs: [{ code: '1100', name: '인사팀' }], accts: [{ code: '52100', name: '복리후생비' }, { code: '52300', name: '채용비' }, { code: '52900', name: '새계정' }] }], ADMIN);
 ok(lists.budget.accounts.some(a => a.cost === '1100' && a.name === '새계정') && lists.budget.accounts.length === 3, '목록만 저장하면 조합으로 바로 신청 가능');
+
+/* ---------- 첫 화면에는 최근 것만 (회의록 12 · 게시판 고정+40 · 예산 6개월), 나머지는 apiOlder ---------- */
+{
+  const pad = n => String(n).padStart(2, '0');
+  for (let i = 0; i < 13; i++) {
+    const d = new Date(2025, 0, 7 + 7 * i);
+    call('지난 회의록', 'apiSaveMinutes', [{ date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: '', vision: '', items: [{ cat: '지난', sub: '', content: '지난 항목 ' + i, owner: '', due: '', status: '완료' }] }], MINJI);
+  }
+  for (let i = 0; i < 41; i++) call('글 여러 개', 'apiAddPost', [{ title: '글 ' + i, body: '내용', category: '일반' }], MINJI);
+  call('고정 공지', 'apiAddPost', [{ title: '필독 공지', body: '내용', category: '공지', pinned: true }], LEADER);
+  call('지난 달 예산', 'apiSubmitBudget', [{ month: '2026-03', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '채용비', amount: '1000', reason: '지난 달 1' }], MINJI);
+  call('지난 달 예산', 'apiSubmitBudget', [{ month: '2026-03', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '채용비', amount: '2000', reason: '지난 달 2' }], MINJI);
+  call('지난 달 예산', 'apiSubmitBudget', [{ month: '2026-05', fromCost: '1100', from: '복리후생비', toCost: '1100', to: '채용비', amount: '3000', reason: '지난 달 3' }], MINJI);
+
+  const b = call('첫 화면 (쌓인 뒤)', 'apiBootstrap', [], MINJI, { measure: true });
+  ok(b.minutes.length === 12 && b.more.minutes.n === 2 && b.minutes[0].date === '2026-12-01', '첫 화면 회의록: 최근 12개만 (덜 보낸 개수 같이)');
+  ok(b.board.length === 41 && b.board[0].pinned && b.more.board.n === 2 && b.more.board.by['일반'] === 2, '첫 화면 게시판: 고정 글 + 최근 40개 (분류별 덜 보낸 개수)');
+  ok(b.budget.requests.length > 0 && b.budget.requests.every(r => r.month >= '2026-07') && b.more.budget.n === 3 && b.more.budget.months['2026-03'] === 2 && b.more.budget.cut === '2026-07' && b.budget.accounts.length > 0, '첫 화면 예산: 최근 6개월만 (달별 덜 보낸 건수)');
+  const om = call('이전 회의록', 'apiOlder', ['minutes'], MINJI, { measure: true });
+  ok(om.minutes.length === 14 && om.ver.minutes === b.ver.minutes, 'apiOlder: 회의록 전부 (지문 같음)');
+  const ob = call('이전 글', 'apiOlder', ['board'], MINJI);
+  ok(ob.board.length === 43 && ob.board.some(p => p.title === '연말 일정'), 'apiOlder: 게시판 전부');
+  const obu = call('이전 예산', 'apiOlder', ['budget'], MINJI);
+  ok(obu.budget.requests.length === b.budget.requests.length + 3, 'apiOlder: 예산 신청 내역 전부');
+  expectError('apiOlder', ['members'], MINJI, /알 수 없는/, 'apiOlder: 정해진 목록만');
+  const rAll = call('자동 갱신 (처음부터)', 'apiRefresh', [{}], MINJI);
+  ok(rAll.minutes.length === 12 && rAll.more.minutes.n === 2 && rAll.board.length === 41, '자동 갱신도 최근 것만');
+
+  // 회의록 저장: 시트를 다시 읽지 않고 한 건만 고쳐 돌려준다 (지문 전·후)
+  const latest = b.minutes[0];
+  const s1 = call('회의록 고치기', 'apiSaveMinutes', [Object.assign({}, latest, { vision: '방향 수정' })], MINJI, { measure: true });
+  ok(s1.minutesPatch.put.id === latest.id && s1.minutesPatch.put.vision === '방향 수정' && s1.minutesVer.before === b.ver.minutes && s1.minutesVer.after !== b.ver.minutes, '회의록 고치기: 바뀐 한 건 + 지문(전·후)');
+  const rAfter = call('저장 뒤 자동 갱신', 'apiRefresh', [Object.assign({}, b.ver, { minutes: s1.minutesVer.after })], MINJI);
+  ok(!rAfter.minutes, '지문을 맞추면 회의록 전체를 다시 받지 않음');
+  const fresh = rt.exec(c => c.readMinutes_(c.SpreadsheetApp.getActive()), [], { user: MINJI }).result;
+  ok(JSON.stringify(fresh.find(x => x.id === latest.id)) === JSON.stringify(s1.minutesPatch.put), '고친 한 건 = 시트에서 새로 읽은 것과 같음');
+  const del = call('회의록 지우기', 'apiDeleteMinutes', [om.minutes[13].id], MINJI);
+  ok(del.minutesPatch.remove === om.minutes[13].id && del.minutesVer.before === s1.minutesVer.after, '회의록 지우기: 지운 번호만');
+  const p2 = call('글 쓰기 (지문)', 'apiAddPost', [{ title: '지문 확인', body: '내용', category: '일반' }], MINJI);
+  const rBoard = call('글 쓴 뒤 자동 갱신', 'apiRefresh', [Object.assign({}, rAll.ver, { board: p2.ver.board, minutes: del.minutesVer.after })], MINJI);
+  ok(p2.board.length === 41 && p2.more.board.n === 3 && !rBoard.board && !rBoard.minutes, '저장 결과도 최근 것만 + 지문 → 다음 자동 갱신 때 다시 받지 않음');
+}
 
 /* ---------- 알림 메일 설정 ---------- */
 const mp = call('알림 메일 설정', 'apiSaveMailPrefs', [['remind'], ['junho@company.co.kr', 'jh@naver.com'], ['jh@naver.com']], JUNHO);

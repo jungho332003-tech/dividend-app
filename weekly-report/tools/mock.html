@@ -416,20 +416,51 @@ window.MockApi = (function () {
   const LIVE_PARTS = ['members', 'hr', 'minutes', 'budget', 'board', 'rules'];
   const verOf = v => { const t = JSON.stringify(v); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h >>> 0); };
   const withVer = b => { b.ver = {}; LIVE_PARTS.forEach(k => { b.ver[k] = verOf(b[k]); }); return b; };
+  // 서버처럼 회의록·게시판·예산 내역은 최근 것만 보내고 덜 보낸 것을 more 에 적는다 (지문은 전체 기준)
+  function trimPart(name, value) {
+    const T = api.TRIM;
+    if (name === 'minutes' && value.length > T.minutes) return { value: value.slice(0, T.minutes), more: { n: value.length - T.minutes } };
+    if (name === 'board') {
+      let n = 0;
+      const keep = value.filter(p => p.pinned || n++ < T.board);
+      if (keep.length === value.length) return { value, more: null };
+      const by = {};
+      value.forEach(p => { if (keep.indexOf(p) < 0) by[p.category] = (by[p.category] || 0) + 1; });
+      return { value: keep, more: { n: value.length - keep.length, by } };
+    }
+    if (name === 'budget') {
+      const d = api.now(), c = new Date(d.getFullYear(), d.getMonth() - (T.budgetMonths - 1), 1);
+      const cut = `${c.getFullYear()}-${pad(c.getMonth() + 1)}`;
+      const reqs = value.requests || [];
+      const keep = reqs.filter(r => !r.month || r.month >= cut);
+      if (keep.length === reqs.length) return { value, more: null };
+      const months = {};
+      reqs.forEach(r => { if (r.month && r.month < cut) months[r.month] = (months[r.month] || 0) + 1; });
+      return { value: Object.assign({}, value, { requests: keep }), more: { n: reqs.length - keep.length, months, cut } };
+    }
+    return { value, more: null };
+  }
+  const withTrim = b => { b.more = {}; ['minutes', 'board', 'budget'].forEach(k => { const t = trimPart(k, b[k]); b[k] = t.value; b.more[k] = t.more; }); return b; };
   const api = {
     delay: { apiUploadFile: 1200, apiCalendar: 1200, apiAddLeave: 1200, apiDeleteLeave: 1200, apiAdminStatus: 2000, apiSaveHr: 1500, apiDeleteHr: 1500, apiSubmitBudget: 1500, apiCancelBudget: 1500, apiSaveMemo: 600, apiSaveMinutes: 1200 }, // 실제 구글 캘린더처럼 느리게
     users: () => people.map(p => ({ email: p.email, name: p.name, role: p.role })),
     setUser: email => { me = email; },
     now: () => new Date('2026-09-28T10:00:00+09:00'),
 
+    TRIM: { minutes: 12, board: 40, budgetMonths: 6 },
     apiRefresh(have) {
       const b = api.apiBootstrap();
       const out = { ver: b.ver };
-      LIVE_PARTS.forEach(k => { if (!have || have[k] !== b.ver[k]) out[k] = b[k]; });
+      LIVE_PARTS.forEach(k => { if (!have || have[k] !== b.ver[k]) { out[k] = b[k]; if (k in b.more) (out.more = out.more || {})[k] = b.more[k]; } });
       return out;
     },
-    apiBootstrap() {
-      return withVer({
+    apiOlder(part) {
+      if (['minutes', 'board', 'budget'].indexOf(part) < 0) throw new Error('알 수 없는 목록입니다.');
+      const b = api.apiBootstrap(true);
+      return { [part]: b[part], ver: { [part]: b.ver[part] } };
+    },
+    apiBootstrap(full) {
+      const b = withVer({
         team: '인사팀',
         sheetUrl: 'https://docs.google.com/spreadsheets/',
         me: meInfo(),
@@ -457,6 +488,7 @@ window.MockApi = (function () {
         recruitCalendar: !!((meInfo().recruiter || meInfo().isLeader) && settings.recruitCalendarId),
         hr: !meInfo().menus.includes('weekly') ? { thisWeek: [], nextWeek: [] } : hrOut(),
       });
+      return full ? b : withTrim(b);
     },
     apiSaveMyWeek(payload) {
       const m = meInfo();
@@ -576,14 +608,19 @@ window.MockApi = (function () {
       return changed ? { changed: true, hr: hrOut() } : { changed: false };
     },
     apiSaveMinutes(m) {
-      const me2 = meInfo();
+      const me2 = meInfo(), before = verOf(minutes);
       const x = Object.assign({}, m, { items: (m.items || []).filter(i => i.cat || i.sub || i.content), editor: me2.name, updated: '2026-09-28 16:00' });
       if (x.id) { const i = minutes.findIndex(y => y.id === x.id); if (i < 0) throw new Error('회의록을 찾을 수 없습니다.'); minutes[i] = x; }
       else { x.id = String(++minSeq); minutes.push(x); }
-      minutes.sort((a2, b2) => b2.date.localeCompare(a2.date));
-      return { minutes: JSON.parse(JSON.stringify(minutes)), savedId: x.id };
+      minutes.sort((a2, b2) => b2.date.localeCompare(a2.date) || (Number(b2.id) - Number(a2.id)) || 0);
+      // 서버처럼 바뀐 한 건 + 지문(전·후)만 돌려준다
+      return { minutesPatch: { put: JSON.parse(JSON.stringify(x)) }, minutesVer: { before, after: verOf(minutes) }, savedId: x.id };
     },
-    apiDeleteMinutes(id) { const i = minutes.findIndex(y => y.id === id); if (i >= 0) minutes.splice(i, 1); return { minutes: JSON.parse(JSON.stringify(minutes)) }; },
+    apiDeleteMinutes(id) {
+      const before = verOf(minutes);
+      const i = minutes.findIndex(y => y.id === id); if (i >= 0) minutes.splice(i, 1);
+      return { minutesPatch: { remove: id }, minutesVer: { before, after: verOf(minutes) } };
+    },
     // 내 메모 (사람마다 따로)
     apiMemos() { return Object.assign({}, memoStore[me] || {}); },
     apiSaveDash(p) { dashStore[me] = p ? { order: p.order || [], hide: p.hide || [], size: Object.assign({}, p.size), h: Object.assign({}, p.h) } : null; return dashStore[me]; },

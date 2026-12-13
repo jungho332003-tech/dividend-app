@@ -574,6 +574,62 @@ const { chromium } = require('playwright');
   await page.evaluate(() => { window.__WHO__ = ''; delete MockApi.delay.apiBootstrap; go('dash'); });
   await idle();
 
+  // 28) 첫 화면에는 최근 것만 (회의록·게시판·예산): [더 보기]·검색·이전 달에서 전체를 받아 합친다
+  await page.evaluate(() => {
+    MockApi.TRIM = { minutes: 1, board: 1, budgetMonths: 1 };
+    MockApi.apiSaveMinutes({ date: '2026-08-31', time: '', vision: '', items: [{ cat: '지난', sub: '', content: '오래된 회의 안건 (예시)', owner: '', due: '', status: '완료' }] });
+    MockApi.apiSaveMinutes({ date: '2026-09-14', time: '', vision: '', items: [{ cat: '지난', sub: '', content: '조금 지난 안건 (예시)', owner: '', due: '', status: '진행중' }] });
+    window.__full = MockApi.apiBootstrap(true);
+  });
+  await page.evaluate(() => load());
+  await page.waitForTimeout(400);
+  const full = await page.evaluate(() => ({ min: __full.minutes.length, board: __full.board.length, pinned: __full.board.filter(p => p.pinned).length, budget: __full.budget.requests.length }));
+  ok(await page.evaluate(f => D.minutes.length === 1 && D.more.minutes.n === f.min - 1 && D.board.length === f.pinned + 1 && D.more.board.n === f.board - f.pinned - 1 && D.more.budget.cut === '2026-09' && D.more.budget.months['2026-08'] >= 1, full), '첫 화면: 최근 것만 + 덜 받은 개수');
+  await page.evaluate(() => { go('weekly'); setTab('weekly', 'min'); });
+  await idle();
+  ok(await page.evaluate(f => new RegExp(`회의록\\s*${f.min}`).test(document.querySelector('.tabs, [role=tablist]').textContent) && /이전 회의록 \d+개 더 보기/.test(document.querySelector('.min-list').textContent), full), '회의록: 전체 개수 표시 + [이전 회의록 더 보기]');
+  await page.evaluate(() => openSearch());
+  await page.fill('#searchIn', '오래된 회의 안건');
+  await page.waitForTimeout(600);
+  ok(await page.evaluate(() => loadedAll.minutes && loadedAll.board && /오래된 회의 안건/.test(document.querySelector('#searchOut').textContent) && !/찾는 중/.test(document.querySelector('#searchOut').textContent)), '검색: 이전 회의록·글까지 받아서 찾음');
+  await page.evaluate(() => closeModal());
+  await page.waitForTimeout(450); // 창이 닫힌 뒤 다시 그린다
+  ok(await page.evaluate(f => D.minutes.length === f.min && !/더 보기/.test(document.querySelector('.min-list').textContent), full), '이전 회의록을 받으면 [더 보기] 사라짐');
+  await page.evaluate(() => { go('board'); boardFilter = '자료'; render(); });
+  await idle();
+  ok(await page.evaluate(f => D.board.length === f.board && D.board.filter(p => p.category === '자료').length >= 2 && document.querySelectorAll('#main .post').length === D.board.filter(p => p.category === '자료').length && !document.querySelector('#main .more-row'), full), '게시판: 받아 둔 이전 글까지 보임 (더 보기 없음)');
+  await page.evaluate(() => { MockApi.apiAddPost({ category: '일반', title: '자동 갱신 새 글 (예시)', body: '내용', link: '' }); boardFilter = 'all'; liveAt = 0; liveRefresh(true); });
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(f => D.board.length === f.board + 1 && D.board.some(p => p.title === '자동 갱신 새 글 (예시)'), full), '자동 갱신으로 최근 것만 와도 받아 둔 이전 글은 그대로');
+  // 예산: 첫 화면에서 뺀 이전 달을 고르면 그때 받는다
+  await page.evaluate(() => { go('budget'); setTab('budget', 'list'); setBudgetMonth('2026-08'); });
+  ok(await page.evaluate(() => /이전 신청 내역을 불러오는 중/.test(document.querySelector('#main').textContent) || loadedAll.budget), '예산 이전 달: 불러오는 중 표시');
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(() => loadedAll.budget && document.querySelectorAll('#main tbody tr').length >= 1 && !/불러오는 중|신청 내역이 없습니다/.test(document.querySelector('#main tbody').textContent)), '예산 이전 달: 받아서 보여줌');
+  ok(await page.evaluate(f => D.budget.requests.length === f.budget, full), '예산: 전체 내역');
+  await page.evaluate(() => { budgetMonth = null; });
+  // 회의록 한 건 고치기: 한 건만 오고 지문도 맞춘다
+  await page.evaluate(() => { const old = D.minutes.find(m => m.date === '2026-08-31'); minQuickSave(old.id, m => { m.items[0].content = '고친 지난 안건 (예시)'; }, '고쳤습니다.'); });
+  await page.waitForTimeout(1500);
+  ok(await page.evaluate(f => D.minutes.length === f.min && D.minutes.find(m => m.date === '2026-08-31').items[0].content === '고친 지난 안건 (예시)' && D.ver.minutes === MockApi.apiBootstrap(true).ver.minutes, full), '회의록 고치기: 한 건만 받아 고치고 지문 맞춤');
+  // 이전 것 불러오기가 실패해도 다시 그릴 때마다 또 부르지 않는다 (30초 동안)
+  await page.evaluate(() => {
+    window.__olderCalls = 0; window.__older = MockApi.apiOlder;
+    MockApi.apiOlder = () => { window.__olderCalls++; throw new Error('불러오기 실패 (예시)'); };
+    load();
+  });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { go('budget'); setTab('budget', 'list'); setBudgetMonth('all'); });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => { render(); openSearch(); });
+  await page.fill('#searchIn', '안건');
+  await page.waitForTimeout(800);
+  ok(await page.evaluate(() => window.__olderCalls === 3 && /불러오지 못했습니다/.test(document.querySelector('#main tbody').textContent)), '불러오기 실패: 목록마다 한 번만 부르고 안내 (반복 호출 없음)');
+  await page.evaluate(() => { closeModal(); MockApi.apiOlder = window.__older; budgetMonth = null; MockApi.TRIM = { minutes: 12, board: 40, budgetMonths: 6 }; load(); });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => go('dash'));
+  await idle();
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

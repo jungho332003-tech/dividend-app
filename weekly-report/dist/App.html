@@ -911,6 +911,7 @@
   .posts > .empty { padding: 36px 20px 40px; text-align: center; border-top: 1px solid var(--line); }
   .post { border-top: 1px solid var(--line); }
   .post.pending, .rule.pending { opacity: .6; } /* 저장 중 (서버 확인 전) */
+  .more-row { display: flex; justify-content: center; padding: 12px 0 4px; } /* [이전 ○○ 더 보기] */
   .post-head {
     width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 13px 20px;
     background: none; border: 0; cursor: pointer; text-align: left;
@@ -1325,7 +1326,7 @@
   let lastWriteAt = 0; // 자동 갱신이 저장 직전 데이터로 덮어쓰지 않게
   let writing = 0;     // 아직 끝나지 않은 저장 (끝나기 전에 받은 자동 갱신은 버린다)
   // 읽기만 하는 호출 (나머지는 모두 저장으로 본다. 첫 화면 전체를 바꾸는 apiBootstrap 도 저장 쪽)
-  const READ_CALLS = /^api(Refresh|Calendar|Memos|PastReport|HrHistory|LeaveStats|MyCalendarChoices|AdminData|AdminStatus)$/;
+  const READ_CALLS = /^api(Refresh|Older|Calendar|Memos|PastReport|HrHistory|LeaveStats|MyCalendarChoices|AdminData|AdminStatus)$/;
   function call(fn, ...args) {
     const write = !READ_CALLS.test(fn);
     if (write) { lastWriteAt = Date.now(); writing++; }
@@ -1434,8 +1435,62 @@
       const i = D.members.findIndex(m => m.name === data.memberPatch.name);
       if (i >= 0) D.members[i] = data.memberPatch; else D.members.push(data.memberPatch);
     }
-    ['members', 'hr', 'budget', 'board', 'rules', 'minutes', 'me', 'week', 'mail'].forEach(k => { if (data[k]) D[k] = data[k]; });
+    ['members', 'hr', 'budget', 'board', 'rules', 'minutes', 'me', 'week', 'mail'].forEach(k => { if (data[k]) setPart(k, data[k], data.more && data.more[k]); });
+    if (data.more) D.more = Object.assign({}, D.more, data.more);
+    // 방금 서버에서 읽은 최신 부분이면 지문도 맞춘다 (다음 자동 갱신 때 다시 받지 않게)
+    if (data.ver && D.ver) Object.keys(data.ver).forEach(k => { if (data[k]) D.ver[k] = data.ver[k]; });
+    // 회의록: 저장·삭제한 한 건만 온다. 화면이 가진 지문이 고치기 전과 같으면 고친 뒤 지문으로
+    if (data.minutesPatch) {
+      const pt = data.minutesPatch, id = pt.put ? pt.put.id : pt.remove;
+      D.minutes = (D.minutes || []).filter(x => x.id !== id).concat(pt.put ? [pt.put] : []).sort(minOrder);
+      if (data.minutesVer && D.ver && D.ver.minutes === data.minutesVer.before) D.ver.minutes = data.minutesVer.after;
+    }
     snapSoon();
+  }
+
+  /* ---------- 첫 화면에는 최근 것만 (회의록·게시판·예산 신청 내역) ----------
+   * D.more[k]: 서버가 덜 보낸 것 ({n, by?, months?, cut?}). [더 보기]·검색·이전 달을 고르면 apiOlder 로 전체를 받아
+   * D[k] 에 합쳐 둔다(loadedAll). 그 뒤 최근 것만 다시 와도 받아 둔 이전 것은 남긴다(setPart). */
+  const loadedAll = {}, olderBusy = {}, olderFailAt = {};
+  const minOrder = (a, b) => b.date.localeCompare(a.date) || (Number(b.id) - Number(a.id)) || 0;
+  const olderThan = (a, b) => a.date < b.date || (a.date === b.date && Number(a.id) < Number(b.id));
+  /** 덜 받은 것 (없거나 이미 다 받았으면 null) */
+  const moreOf = k => (D && !loadedAll[k] && D.more && D.more[k] && D.more[k].n ? D.more[k] : null);
+  function setPart(k, v, more) {
+    const prev = D[k];
+    D[k] = v;
+    if (!loadedAll[k] || !more || !prev) return; // 전부 왔거나, 이전 것을 받은 적이 없다
+    if (k === 'budget') {
+      const ids = new Set(v.requests.map(x => x.id));
+      v.requests = v.requests.concat((prev.requests || []).filter(x => !x.pending && x.month && x.month < more.cut && !ids.has(x.id)));
+    } else if (k === 'minutes' || k === 'board') {
+      const ids = new Set(v.map(x => x.id));
+      const edge = v.filter(x => !x.pinned).slice(-1)[0]; // 이번에 온 것 중 가장 오래된 것보다 오래된 것만 남긴다
+      D[k] = v.concat(prev.filter(x => !x.pinned && !x.pending && !ids.has(x.id) && (!edge || olderThan(x, edge))));
+    }
+  }
+  /** [더 보기]·검색·이전 달: 이전 것까지 전부 받아 합친다 (한 번만).
+   *  auto: 화면을 그리다가 부른 것 → 방금(30초 안) 실패했으면 다시 부르지 않는다 (실패 → 다시 그림 → 또 부름 반복 방지) */
+  function loadOlder(k, auto) {
+    if (loadedAll[k] || !moreOf(k)) return Promise.resolve();
+    if (olderBusy[k]) return olderBusy[k];
+    if (auto && olderFailAt[k] && Date.now() - olderFailAt[k] < 30000) return Promise.resolve();
+    return (olderBusy[k] = call('apiOlder', k).then(data => {
+      const full = data[k];
+      if (k === 'budget') { // 그 사이 먼저 반영한 것(접수 중)은 지킨다
+        D.budget = Object.assign({}, full, { requests: (D.budget.requests || []).filter(x => x.pending).concat(full.requests) });
+      } else {
+        const temp = (D[k] || []).filter(x => x.pending || /^tmp-/.test(x.id));
+        D[k] = temp.concat(full).sort(k === 'board' ? boardOrder : minOrder);
+      }
+      if (D.ver && data.ver) D.ver[k] = data.ver[k];
+      loadedAll[k] = true; delete olderFailAt[k];
+    }).catch(e => { olderFailAt[k] = Date.now(); fail(e); }).then(() => { delete olderBusy[k]; quietRender(); }));
+  }
+  /** 목록 끝 [이전 ○○ N개 더 보기] */
+  function moreBtn(k, label, n) {
+    if (!moreOf(k) || !n) return '';
+    return `<div class="more-row"><button type="button" class="btn small" onclick="loadOlder('${k}');render()" ${olderBusy[k] ? 'disabled' : ''}>${olderBusy[k] ? '불러오는 중…' : `${label} ${n}개 더 보기`}</button></div>`;
   }
 
   const fmtDue = iso => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} (${DAY[d.getDay()]})`; };
@@ -1448,12 +1503,13 @@
     if (!D && window.__WHO__) {
       const snap = snapLoad(window.__WHO__);
       if (snap) {
-        try { D = snap.d; setStale(true); render(); }
+        try { D = snap.d; Object.assign(loadedAll, snap.all || {}); setStale(true); render(); }
         catch (e) { D = null; setStale(false); $('#main').innerHTML = '<div class="loading">불러오는 중…</div>'; }
       }
     }
     return call('apiBootstrap').then(data => {
       if (stale) { draft = draftMine = draftPre = null; minDraft = null; weeklyLeaderInit = false; setStale(false); }
+      Object.keys(loadedAll).forEach(k => { delete loadedAll[k]; });
       D = data; render(); prefetchCalendar(); snapSoon();
     }).catch(e => { if (stale) setStale('error'); else fail(e); });
   }
@@ -1475,7 +1531,7 @@
       const key = snapKey(D.me.email);
       Object.keys(localStorage).forEach(k => { if (k.indexOf('snap:') === 0 && k !== key) localStorage.removeItem(k); });
       if (!D.me.name) { localStorage.removeItem(key); return; }
-      localStorage.setItem(key, JSON.stringify({ v: SNAP_V, at: Date.now(), d: D }));
+      localStorage.setItem(key, JSON.stringify({ v: SNAP_V, at: Date.now(), d: D, all: loadedAll }));
     } catch (e) { /* 저장소 없음·가득 참: 다음에 */ }
   }
   function snapLoad(email) {
@@ -1523,7 +1579,8 @@
       if (data.ver) D.ver = data.ver;
       const changed = LIVE_KEYS.some(k => data[k] && JSON.stringify(data[k]) !== JSON.stringify(D[k]));
       if (!changed) return;
-      LIVE_KEYS.forEach(k => { if (data[k]) D[k] = data[k]; });
+      LIVE_KEYS.forEach(k => { if (data[k]) setPart(k, data[k], data.more && data.more[k]); });
+      if (data.more) D.more = Object.assign({}, D.more, data.more);
       livePending = true; liveRender(); snapSoon();
     }).catch(() => { /* 다음 주기에 다시 */ }).finally(() => { liveBusy = false; });
   }
@@ -1562,6 +1619,14 @@
     render();
   }
   function setBudgetMonth(v) { budgetMonth = v; render(); }
+  /** 전체 기간이나 첫 화면에서 뺀 이전 달을 보려면 이전 내역을 받아야 한다 → 받기 시작하고 true (받는 동안 "불러오는 중") */
+  function budgetWaitOlder(bm) {
+    const m = moreOf('budget');
+    if (!m || !(bm === 'all' || bm < m.cut)) return '';
+    loadOlder('budget', true);
+    return olderBusy.budget ? 'busy' : 'fail'; // 방금 실패했으면 다시 부르지 않고 안내만
+  }
+  const budgetWaitText = w => (w === 'busy' ? '이전 신청 내역을 불러오는 중…' : '이전 신청 내역을 불러오지 못했습니다. 잠시 후 달을 다시 골라 주세요.');
 
   function stats() {
     const members = D.members;
@@ -1862,7 +1927,7 @@
         ${boss ? '' : `<button role="tab" aria-selected="${myTab && !boss}" onclick="setTab('weekly','my')">${weeklyAs ? `${esc(weeklyAs)} 주간업무` : '내 주간업무'} ${mine ? (mine.done ? '<span class="chip ok">완료</span>' : '<span class="chip no">작성 전</span>') : ''}</button>`}
         <button role="tab" aria-selected="${weeklyTab === 'team'}" onclick="setTab('weekly','team')">팀 주간보고 <span class="chip plain">${s.done}/${s.total}</span></button>
         <button role="tab" aria-selected="${weeklyTab === 'hr'}" onclick="setTab('weekly','hr')">인사현황 ${hrCount() ? `<span class="chip plain">${hrCount()}</span>` : ''}</button>
-        <button role="tab" aria-selected="${weeklyTab === 'min'}" onclick="setTab('weekly','min')">회의록 ${minList().length ? `<span class="chip plain">${minList().length}</span>` : ''}</button>
+        <button role="tab" aria-selected="${weeklyTab === 'min'}" onclick="setTab('weekly','min')">회의록 ${minTotal() ? `<span class="chip plain">${minTotal()}</span>` : ''}</button>
       </div>`;
       return tabs + (weeklyTab === 'my' ? myWeekList() : weeklyTab === 'mine' ? myWeekDetail(VIEWS.mine()) : weeklyTab === 'pre' ? myWeekDetail(VIEWS.pre()) : weeklyTab === 'past' ? myWeekDetail(myPastView()) : weeklyTab === 'hr' ? VIEWS.hr() : weeklyTab === 'min' ? VIEWS.minutes() : VIEWS.report());
     },
@@ -2032,7 +2097,8 @@
     budgetList() {
       const mineOnly = budgetFilter === 'mine';
       const bm = curBudgetMonth();
-      const inMonth = D.budget.requests.filter(r => bm === 'all' || reqMonth(r) === bm);
+      const waiting = budgetWaitOlder(bm);
+      const inMonth = waiting ? [] : D.budget.requests.filter(r => bm === 'all' || reqMonth(r) === bm);
       const list = inMonth.filter(r => !mineOnly || r.req === D.me.name);
       const total = list.reduce((a, r) => a + r.amount, 0);
       const monthBar = budgetMonthBar(bm);
@@ -2049,7 +2115,7 @@
           <td class="c-full">${esc(r.reason)}</td>
           ${actCol ? `<td class="nowrap c-act">${canCancel ? `<button class="btn small danger" onclick="cancelBudget(${r.row}, '${esc(r.id)}')">취소</button>` : ''}</td>` : ''}
         </tr>`;
-      }).join('') || `<tr><td colspan="5" class="empty">${bm === 'all' ? '' : monthName(bm, true) + ' '}신청 내역이 없습니다.</td></tr>`;
+      }).join('') || `<tr><td colspan="5" class="empty">${waiting ? budgetWaitText(waiting) : `${bm === 'all' ? '' : monthName(bm, true) + ' '}신청 내역이 없습니다.`}</td></tr>`;
       return `
         <div class="head">
           <div><h1>예산전용</h1></div>
@@ -2109,7 +2175,8 @@
 
     budgetCopy() {
       const bm = curBudgetMonth();
-      const list = D.budget.requests.filter(r => bm === 'all' || reqMonth(r) === bm).slice().reverse(); // 신청 순서대로
+      const waiting = budgetWaitOlder(bm);
+      const list = waiting ? [] : D.budget.requests.filter(r => bm === 'all' || reqMonth(r) === bm).slice().reverse(); // 신청 순서대로
       const doneN = list.filter(r => copied(r.id + ':done')).length;
       const cell = (r, field, value, cls) => value
         ? `<td class="${cls || ''}"><button class="cp ${copied(r.id + ':' + field) ? 'done' : ''}" onclick="copyCell(this, '${esc(r.id)}', '${field}')" data-v="${esc(value)}" title="눌러서 복사">${esc(value)}</button></td>`
@@ -2123,7 +2190,7 @@
           ${cell(r, 'amt', String(r.amount), 'num')}
           <td class="c"><input type="checkbox" class="check" ${copied(r.id + ':done') ? 'checked' : ''} onchange="markDone('${esc(r.id)}', this.checked)" aria-label="${i + 1}번 처리 완료"></td>
           <td class="reason">${esc(r.reason)}</td>
-        </tr>`).join('') || `<tr><td colspan="11" class="empty">${bm === 'all' ? '' : monthName(bm, true) + ' '}신청 내역이 없습니다.</td></tr>`;
+        </tr>`).join('') || `<tr><td colspan="11" class="empty">${waiting ? budgetWaitText(waiting) : `${bm === 'all' ? '' : monthName(bm, true) + ' '}신청 내역이 없습니다.`}</td></tr>`;
       return `
         <div class="head">
           <div><h1>월별 정리</h1><p>칸 클릭: 복사 · 다 옮긴 줄은 완료 체크</p></div>
@@ -2151,6 +2218,7 @@
   let minSel = null, minDraft = null; // 보고 있는 회의록 id / 편집 중인 회의록
   const MIN_STATUS = ['진행예정', '진행중', '완료', '보류', '-'];
   const minList = () => D.minutes || [];
+  const minTotal = () => minList().length + ((moreOf('minutes') || {}).n || 0); // 첫 화면에서 덜 받은 것까지
   const minCur = () => minList().find(m => m.id === minSel) || minList()[0] || null;
   function minDateText(d, t) {
     if (!d) return '';
@@ -2181,7 +2249,7 @@
       </button>`).join('');
     return `<div class="min-page">
         <section class="panel min-list"><div class="panel-head"><h2>회의 목록</h2></div>
-          ${items || '<div class="empty">아직 회의록이 없습니다.</div>'}</section>
+          ${items || '<div class="empty">아직 회의록이 없습니다.</div>'}${moreBtn('minutes', '이전 회의록', (moreOf('minutes') || {}).n)}</section>
         ${minPanelHtml()}
       </div>`;
   };
@@ -2209,12 +2277,13 @@
   }
   function minPanelHtml() {
     const m = minCur();
-    const opts = minList().map(x => `<option value="${esc(x.id)}" ${m && x.id === m.id ? 'selected' : ''}>${esc(minDateText(x.date, ''))}</option>`).join('');
+    const opts = minList().map(x => `<option value="${esc(x.id)}" ${m && x.id === m.id ? 'selected' : ''}>${esc(minDateText(x.date, ''))}</option>`).join('')
+      + (moreOf('minutes') ? `<option value="__more">${olderBusy.minutes ? '불러오는 중…' : `이전 회의록 ${moreOf('minutes').n}개 불러오기…`}</option>` : '');
     const head = `
       <div class="panel-head min-top">
         <h2>■ 회의록</h2>
         <div class="min-actions">
-          ${minList().length > 1 ? `<select class="field-in" onchange="minSel=this.value;render()" aria-label="회의 고르기">${opts}</select>` : ''}
+          ${minTotal() > 1 ? `<select class="field-in" onchange="if(this.value==='__more'){loadOlder('minutes')}else{minSel=this.value}render()" aria-label="회의 고르기">${opts}</select>` : ''}
           ${m ? `<button class="btn small" onclick="minEdit(false)">${ic('pencil', 'sm')}수정</button>` : ''}
           <button class="btn small" onclick="openMinPaste(false)" title="엑셀·워드·한글·메모에서 복사한 회의록을 붙여넣어 올리기">${ic('paste', 'sm')}붙여넣기</button>
           <button class="btn small primary" onclick="minEdit(true)">${ic('plus', 'sm')}새 회의록</button>
@@ -2634,7 +2703,11 @@
     D.minutes = [local].concat((D.minutes || []).filter(x => x.id !== local.id)).sort((a, b) => b.date.localeCompare(a.date));
     minSel = local.id; minDraft = null; render();
     call('apiSaveMinutes', draft)
-      .then(data => { applyData(data); minSel = data.savedId; if (page === 'weekly' && (weeklyTab === 'team' || weeklyTab === 'min') && !minDraft) render(); toast('회의록을 저장했습니다.'); })
+      .then(data => {
+        if (local.id !== data.savedId) D.minutes = D.minutes.filter(x => x.id !== local.id); // 임시 번호 → 저장된 번호
+        applyData(data); if (minSel === local.id) minSel = data.savedId;
+        if (page === 'weekly' && (weeklyTab === 'team' || weeklyTab === 'min') && !minDraft) render(); toast('회의록을 저장했습니다.');
+      })
       .catch(e => { D.minutes = JSON.parse(before); minDraft = draft; render(); fail(e); });
   }
   function minDelete() {
@@ -3993,6 +4066,7 @@
   VIEWS.board = function () {
     const cats = ['all', '공지', '자료', '일반'];
     const list = D.board.filter(p => boardFilter === 'all' || p.category === boardFilter);
+    const bm = moreOf('board'), moreN = c => (bm ? (c === 'all' ? bm.n : (bm.by && bm.by[c]) || 0) : 0);
     const rows = list.map(p => {
       const open = openPost === p.id;
       const canDel = !p.pending && (p.author === D.me.name || D.me.isLeader || D.me.isAdmin);
@@ -4016,15 +4090,15 @@
           ${canDel ? `<div><button class="btn small danger" onclick="deletePost('${esc(p.id)}')">글 삭제</button></div>` : ''}
         </div>` : ''}
       </article>`;
-    }).join('') || '<div class="empty">게시글이 없습니다.</div>';
+    }).join('') || (moreN(boardFilter) ? '' : '<div class="empty">게시글이 없습니다.</div>');
     return `
       <div class="head">
         <div><h1>공유게시판</h1></div>
         <div class="head-actions"><button class="btn primary" onclick="openPostForm()">${ic('pencil', 'sm')}글쓰기</button></div>
       </div>
       <section class="panel">
-        <div class="panel-head"><div class="filters">${cats.map(c => `<button aria-pressed="${boardFilter === c}" onclick="boardFilter='${c}';render()">${c === 'all' ? '전체' : c} ${c === 'all' ? D.board.length : D.board.filter(p => p.category === c).length}</button>`).join('')}</div></div>
-        <div class="posts">${rows}</div>
+        <div class="panel-head"><div class="filters">${cats.map(c => `<button aria-pressed="${boardFilter === c}" onclick="boardFilter='${c}';render()">${c === 'all' ? '전체' : c} ${(c === 'all' ? D.board.length : D.board.filter(p => p.category === c).length) + moreN(c)}</button>`).join('')}</div></div>
+        <div class="posts">${rows}</div>${moreBtn('board', '이전 글', moreN(boardFilter))}
       </section>`;
   };
 
@@ -4612,14 +4686,16 @@
   function budgetMonthBar(bm) {
     // 고를 수 있는 달 = 신청 가능한 달 + 신청 내역이 있는 달
     const monthSet = budgetMonths().map(m => m.value);
+    const more = moreOf('budget'); // 첫 화면에서 덜 받은 이전 달 (달별 건수만 먼저 온다)
     D.budget.requests.forEach(r => { if (monthSet.indexOf(reqMonth(r)) < 0) monthSet.push(reqMonth(r)); });
+    if (more) Object.keys(more.months || {}).forEach(v => { if (monthSet.indexOf(v) < 0) monthSet.push(v); });
     if (bm !== 'all' && monthSet.indexOf(bm) < 0) monthSet.push(bm);
     monthSet.sort().reverse();
-    const cnt = ym => D.budget.requests.filter(r => reqMonth(r) === ym).length;
+    const cnt = ym => D.budget.requests.filter(r => reqMonth(r) === ym).length + ((more && more.months && more.months[ym]) || 0);
     return `<div class="month-bar">
         <button class="icon-btn" onclick="moveBudgetMonth(-1)" aria-label="이전 달">${ic('chevL')}</button>
         <select class="field-in month-sel" onchange="setBudgetMonth(this.value)" aria-label="적용월">
-          <option value="all" ${bm === 'all' ? 'selected' : ''}>전체 기간 (${D.budget.requests.length}건)</option>
+          <option value="all" ${bm === 'all' ? 'selected' : ''}>전체 기간 (${D.budget.requests.length + (more ? more.n : 0)}건)</option>
           ${monthSet.map(v => `<option value="${v}" ${v === bm ? 'selected' : ''}>${monthName(v, true)}${v === ymNow() ? ' (이번 달)' : ''} · ${cnt(v)}건</option>`).join('')}
         </select>
         <button class="icon-btn" onclick="moveBudgetMonth(1)" aria-label="다음 달">${ic('chev')}</button>
@@ -5090,6 +5166,7 @@
     D.minutes = [local].concat((D.minutes || []).filter(x => x.id !== local.id)).sort((a, b) => b.date.localeCompare(a.date));
     minSel = local.id;
     call('apiSaveMinutes', draft).then(data => {
+      if (local.id !== data.savedId) D.minutes = D.minutes.filter(x => x.id !== local.id); // 임시 번호 → 저장된 번호
       applyData(data);
       if (meetMin && meetMin.id === local.id) { meetMin.id = data.savedId; minSel = data.savedId; }
       meetMinBusy = false;
@@ -5549,8 +5626,13 @@
   function searchResultsHtml(q) {
     const toks = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!toks.length) return `<div class="s-tip">${[can('weekly') && '이번 주 업무·회의록·인사현황', can('board') && '공유게시판(댓글·첨부 이름 포함)', can('rules') && '회사 기준'].filter(Boolean).join(', ')}에서 찾습니다.<br>낱말을 띄어 쓰면 모두 들어 있는 것만 찾습니다. 단축키: <b>Ctrl+K</b> 또는 <b>/</b></div>`;
+    // 첫 화면에서 뺀 이전 회의록·글도 찾도록 받아 온다 (받으면 결과를 다시 그린다)
+    const wait = [can('weekly') && moreOf('minutes') && 'minutes', can('board') && moreOf('board') && 'board'].filter(Boolean)
+      .filter(k => { loadOlder(k, true); return !!olderBusy[k]; }); // 받는 중인 것만 (방금 실패한 것은 다시 부르지 않는다)
+    wait.forEach(k => olderBusy[k].then(() => { const out = $('#searchOut'), inp = $('#searchIn'); if (out && inp) out.innerHTML = searchResultsHtml(inp.value); }));
+    const waitNote = wait.length ? `<div class="s-tip">이전 ${wait.map(k => k === 'minutes' ? '회의록' : '글').join('·')}도 찾는 중…</div>` : '';
     const hits = searchItems().filter(x => { const all = (x.title + ' ' + x.text + ' ' + x.meta).toLowerCase(); return toks.every(k => all.includes(k)); });
-    if (!hits.length) return `<div class="empty">"${esc(q)}"에 해당하는 내용이 없습니다.</div>`;
+    if (!hits.length) return waitNote || `<div class="empty">"${esc(q)}"에 해당하는 내용이 없습니다.</div>`;
     const MAX = 20;
     return SEARCH_GROUPS.map(([kind, label, icon]) => {
       const list = hits.filter(x => x.kind === kind);
@@ -5558,7 +5640,7 @@
       return `<div class="s-group"><h4>${ic(icon, 'xs')}${label} ${list.length}</h4>${list.slice(0, MAX).map(x => `<button type="button" class="s-hit" onclick="closeModal();${x.act}">
           <b>${markToks(x.title, toks)}</b>${kind === 'task' ? '' : `<span>${snippetOf(x.text, toks) || markToks(String(x.text).slice(0, 80), toks)}</span>`}${kind === 'task' ? `<span>${markToks(x.text, toks)}</span>` : ''}${x.meta ? `<small>${esc(x.meta)}</small>` : ''}
         </button>`).join('')}${list.length > MAX ? `<div class="s-more">… 외 ${list.length - MAX}건 (낱말을 더 넣어 좁혀 보세요)</div>` : ''}</div>`;
-    }).join('');
+    }).join('') + waitNote;
   }
   function openSearch() {
     if (!D) return;
