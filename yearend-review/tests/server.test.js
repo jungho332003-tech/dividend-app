@@ -32,13 +32,13 @@ function withDefaults(api) {
     ['설정', '담당자', '대상자_' + Y, '응대기록_' + Y, '일정_' + Y, '공지', '공지댓글', '기준', '기준개정이력', '첨부', '메뉴권한'].forEach(n => assert(ss.getSheetByName(n), n));
     assert(!ss.getSheetByName('대상자'));
     const hdr = ss.getSheetByName('대상자_' + Y).getRange('1:1').getValues()[0].filter(Boolean);
-    assert.strictEqual(hdr.length, 30);
-    assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[10], '퇴사여부'); assert.strictEqual(hdr[11], '종전근무지 여부'); assert.strictEqual(hdr[15], '시스템 등록'); assert.strictEqual(hdr[16], '확인 및 검증'); assert.strictEqual(hdr[28], '최종수정');
+    assert.strictEqual(hdr.length, 29); assert(!hdr.includes('사원하위그룹명'));
+    assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[9], '퇴사여부'); assert.strictEqual(hdr[10], '종전근무지 여부'); assert.strictEqual(hdr[14], '시스템 등록'); assert.strictEqual(hdr[15], '1차검토'); assert(hdr.includes('2차검토')); assert.strictEqual(hdr[27], '최종수정');
     assert(!hdr.includes('서류 도착여부'));
     assert(!hdr.includes('수기서류 제출') && !hdr.includes('월세액') && hdr.includes('종전근무지 여부'));
     assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7);
   });
-  ok('initialize twice is safe', () => { api.initialize(); assert.strictEqual(ss.getSheetByName('대상자_' + Y).getLastColumn(), 30); assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7); });
+  ok('initialize twice is safe', () => { api.initialize(); assert.strictEqual(ss.getSheetByName('대상자_' + Y).getLastColumn(), 29); assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7); });
 
   // 담당자 등록 (소유자 owner@x.com = 관리자)
   const mem = ss.getSheetByName('담당자');
@@ -73,7 +73,7 @@ function withDefaults(api) {
     assert.strictEqual(p.ehr, true); assert.strictEqual(p.prevWork, true); assert.strictEqual(p.verified, false);
     assert.strictEqual(p.note1, '줄1\n줄2'); assert.strictEqual(p.editor, '정해린');
     const sh = ss.getSheetByName('대상자_' + Y);
-    assert.strictEqual(sh.get(2, 16), 'O'); // 시스템 등록 열(16번째)
+    assert.strictEqual(sh.get(2, 15), 'O'); // 시스템 등록 열(15번째)
   });
   ok('re-import updates by 사원번호', () => { const r = api.apiImportPeople([{ empNo: '1002', name: '서지안', dept: '재무2팀' }]); assert.strictEqual(r.updated, 1); assert.strictEqual(r.people.length, 3); assert.strictEqual(r.people[1].dept, '재무2팀'); assert.strictEqual(r.people[1].owner, '이수민'); });
 
@@ -254,7 +254,7 @@ function withDefaults(api) {
     assert(/\/export\?format=xlsx$/.test(r1.url)); assert.strictEqual(r1.count, 0);
     const book = books[Object.keys(books)[0]];
     const sh = book.getSheetByName('대상자');
-    assert.strictEqual(sh.get(1, 1), 'No.'); assert.strictEqual(sh.get(1, 4), '성명'); assert.strictEqual(sh.getLastColumn(), 28);
+    assert.strictEqual(sh.get(1, 1), 'No.'); assert.strictEqual(sh.get(1, 4), '성명'); assert.strictEqual(sh.getLastColumn(), 27);
     assert(book.getSheetByName('작성 안내'));
     const r2 = api.apiTemplateLink(true);
     assert.strictEqual(Object.keys(books).length, 1, 'reuses the same template');
@@ -700,7 +700,7 @@ function withDefaults(api) {
     as('kim@x.com');
     h = api.apiPersonHistory('8001');
     assert(h.some(x => x.field === '2차검토 담당자' && x.to === '이수민' && x.who === '정해린'));
-    assert(h.some(x => x.field === '확인 및 검증' && x.to === '체크'));
+    assert(h.some(x => x.field === '1차검토' && x.to === '체크'));
     assert(h.some(x => x.field === '업로드' && x.to === '1칸 갱신'));
     as('lee@x.com'); // 이수민: 8002 담당. 8001은 남의 담당이지만 2차검토 담당이 되었으므로 보임
     assert(api.apiPersonHistory('8001').length > 0);

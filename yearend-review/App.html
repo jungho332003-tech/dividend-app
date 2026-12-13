@@ -1405,7 +1405,7 @@
     // 명단: 시트와 같은 기본 정보 10개 열을 한 줄씩 보여주고, 줄을 누르면 수정 화면이 뜬다
     // 대상자가 많으면 처음에는 앞 200명만 그리고 「더 보기」로 늘린다 (검색·필터는 전체 대상)
     // 검토 상태·특이사항은 성명 바로 옆 (가로로 밀지 않아도 보이게), 나머지 기본 정보는 그 뒤
-    const BASIC = ['no', 'dept', 'empNo', 'name', 'status', 'note', 'subgroup', 'payArea', 'rank', 'phone', 'email', 'leave'];
+    const BASIC = ['no', 'dept', 'empNo', 'name', 'status', 'note', 'payArea', 'rank', 'phone', 'email', 'leave'];
     const cell = (p, k) => k === 'leave' ? `<td>${empChip(p)}</td>` : k === 'status' ? `<td>${statusChip(p)}</td>`
       : k === 'note' ? `<td class="note" title="${esc(noteOf(p))}">${esc(noteOf(p))}</td>` : `<td class="${k === 'name' ? 'nm' : ''}">${esc(p[k])}</td>`;
     const shown = list.slice(0, reviewLimit);
