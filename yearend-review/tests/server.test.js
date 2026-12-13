@@ -33,7 +33,7 @@ function withDefaults(api) {
     assert(!ss.getSheetByName('대상자'));
     const hdr = ss.getSheetByName('대상자_' + Y).getRange('1:1').getValues()[0].filter(Boolean);
     assert.strictEqual(hdr.length, 29); assert(!hdr.includes('사원하위그룹명'));
-    assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[9], '퇴사여부'); assert.strictEqual(hdr[10], '종전근무지 여부'); assert.strictEqual(hdr[14], '시스템 등록'); assert.strictEqual(hdr[15], '1차검토'); assert(hdr.includes('2차검토')); assert.strictEqual(hdr[27], '최종수정');
+    assert.strictEqual(hdr[0], 'No.'); assert.strictEqual(hdr[9], '퇴사여부'); assert.strictEqual(hdr[10], '종전근무지 여부'); assert.strictEqual(hdr[13], '시스템 등록'); assert.strictEqual(hdr[14], '1차검토'); assert.strictEqual(hdr[15], '2차검토'); assert(hdr.includes('2차검토')); assert.strictEqual(hdr[27], '최종수정');
     assert(!hdr.includes('서류 도착여부'));
     assert(!hdr.includes('수기서류 제출') && !hdr.includes('월세액') && hdr.includes('종전근무지 여부'));
     assert.strictEqual(ss.getSheetByName('기준').getLastRow(), 7);
@@ -73,7 +73,7 @@ function withDefaults(api) {
     assert.strictEqual(p.ehr, true); assert.strictEqual(p.prevWork, true); assert.strictEqual(p.verified, false);
     assert.strictEqual(p.note1, '줄1\n줄2'); assert.strictEqual(p.editor, '정해린');
     const sh = ss.getSheetByName('대상자_' + Y);
-    assert.strictEqual(sh.get(2, 15), 'O'); // 시스템 등록 열(15번째)
+    assert.strictEqual(sh.get(2, 14), 'O'); // 시스템 등록 열(14번째)
   });
   ok('re-import updates by 사원번호', () => { const r = api.apiImportPeople([{ empNo: '1002', name: '서지안', dept: '재무2팀' }]); assert.strictEqual(r.updated, 1); assert.strictEqual(r.people.length, 3); assert.strictEqual(r.people[1].dept, '재무2팀'); assert.strictEqual(r.people[1].owner, '이수민'); });
 

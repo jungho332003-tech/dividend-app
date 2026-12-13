@@ -1592,11 +1592,11 @@
    * 2차 검토 칸을 보여줄지: 총괄·관리자는 항상, 1차 담당자(응대담당)는 안 보임,
    * 2차 검토 담당자는 1차 검증이 끝난 뒤부터 (이미 2차 내용이 있으면 계속 보임)
    */
-  function show2nd(p) {
-    if (isLead()) return true;
-    if (D.me.role === '응대담당') return false;
-    return !!(p.verified || p.review2 || String(p.note2 || '').trim() || String(p.fix2 || '').trim());
-  }
+  /** 2차 검토 칸(특이사항·수정사항 2차)을 볼 수 있는 사람: 총괄·관리자와 2차 검토 담당자 (응대담당은 안 보임) */
+  const can2nd = () => isLead() || D.me.role !== '응대담당';
+  function show2nd(p) { return can2nd(); }
+  /** 대상자 화면에서 2차 검토 칸을 펼칠지: 2차검토를 체크했거나 이미 2차 내용이 있으면 */
+  const open2nd = p => !!(p.review2 || String(p.note2 || '').trim() || String(p.fix2 || '').trim());
 
 
   function openPerson(id, force) {
@@ -1655,9 +1655,7 @@
     const editable = D.cols.some(c => canEdit(p, c, draftOwner) && c.who !== 'assign') || (isLead() && !ro());
     const canTake = !p.owner && D.me.name && !isLead() && !draftOwner && !ro();
     // 응대담당에게는 담당(담당자·2차검토 담당자) 칸을 보여주지 않는다
-    const show2 = show2nd(p);
-    const wait2 = !show2 && !isLead() && D.me.role !== '응대담당';
-    const groups = GROUP_ORDER.filter(g => D.cols.some(c => c.g === g) && !(g === '담당' && D.me.role === '응대담당' && !isLead()) && (g !== '2차 검토' || show2 || wait2));
+    const groups = GROUP_ORDER.filter(g => D.cols.some(c => c.g === g) && !(g === '담당' && D.me.role === '응대담당' && !isLead()) && (g !== '2차 검토' || can2nd()));
     const logs = D.logs.filter(l => l.empNo === p.empNo);
     const nav = personNav(p);
     $('#modal').classList.add('wide');
@@ -1680,7 +1678,7 @@
         ${ro() ? `<div class="notice">🔒 ${esc(D.year)}년 귀속은 마감되어 조회만 할 수 있습니다.</div>` : ''}
         ${!ro() && !editable && !canTake ? `<div class="notice">보기만 할 수 있습니다 (1차 ${esc(p.owner || '미지정')} · 2차 ${esc(p.owner2 || '미지정')}). 응대기록은 남길 수 있습니다.</div>` : ''}
         ${groupHtml(p, '기본 정보')}
-        ${groups.map(g => g === '2차 검토' && !show2 ? '<div class="sec">2차 검토<span>1차 검증 후 열림</span></div>' : groupHtml(p, g)).join('')}
+        ${groups.map(g => g === '2차 검토' ? `<div id="sec2" class="form" ${open2nd(p) ? '' : 'hidden'}>${groupHtml(p, g)}</div>` : groupHtml(p, g)).join('')}
 
       </form>
       <div class="sec" style="margin-top:18px">응대기록<span>${logs.length}건 · 누구나 작성</span></div>
@@ -1693,6 +1691,12 @@
       <details class="hist" ontoggle="loadHistory(this, '${esc(p.id)}')"><summary>변경 이력</summary><div id="pHist" class="hint">불러오는 중…</div></details>`, true);
 
     $('#personForm').onsubmit = e => { e.preventDefault(); savePerson(); };
+    // 진행 칸의 2차검토를 체크하면 2차 검토 칸이 열린다 (2차 내용이 있으면 계속 열려 있음)
+    const r2 = $('#pf_review2'), s2 = $('#sec2');
+    if (r2 && s2) r2.onchange = () => {
+      s2.hidden = !r2.checked && !['#pf_note2', '#pf_fix2'].some(id => $(id) && $(id).value.trim());
+      if (r2.checked) s2.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
     // 휴직·퇴사는 둘 중 하나만
     [['pf_leave', 'pf_retired'], ['pf_retired', 'pf_leave']].forEach(([a, b]) => { const x = $('#' + a), y = $('#' + b); if (x && y) x.onchange = () => { if (x.checked && !y.disabled) y.checked = false; }; });
     if ($('#logForm')) $('#logForm').onsubmit = e => { e.preventDefault(); addLog(); };
