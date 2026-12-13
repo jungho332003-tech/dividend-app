@@ -158,8 +158,9 @@ function makeCache(store, M) {
   return {
     get(k) { M.cacheCalls++; trace('get', k); return store.has(k) ? store.get(k) : null; },
     getAll(keys) { M.cacheCalls++; trace('getAll', keys); const o = {}; keys.forEach(k => { if (store.has(k)) o[k] = store.get(k); }); return o; },
-    put(k, v) { M.cacheCalls++; trace('put', k); if (String(v).length > 100000) throw new Error('캐시 값이 100KB를 넘습니다: ' + k); store.set(k, String(v)); },
-    putAll(o) { M.cacheCalls++; trace('putAll', Object.keys(o)); Object.keys(o).forEach(k => { if (String(o[k]).length > 100000) throw new Error('캐시 값이 100KB를 넘습니다: ' + k); store.set(k, String(o[k])); }); },
+    // ttl(초)은 store.ttl 에 적어 둔다 (테스트에서 얼마나 담아 두는지 확인)
+    put(k, v, ttl) { M.cacheCalls++; trace('put', k); if (String(v).length > 100000) throw new Error('캐시 값이 100KB를 넘습니다: ' + k); store.set(k, String(v)); (store.ttl = store.ttl || new Map()).set(k, ttl); },
+    putAll(o, ttl) { M.cacheCalls++; trace('putAll', Object.keys(o)); Object.keys(o).forEach(k => { if (String(o[k]).length > 100000) throw new Error('캐시 값이 100KB를 넘습니다: ' + k); store.set(k, String(o[k])); (store.ttl = store.ttl || new Map()).set(k, ttl); }); },
     remove(k) { M.cacheCalls++; trace('remove', k); store.delete(k); },
     removeAll(keys) { M.cacheCalls++; trace('removeAll', keys); keys.forEach(k => store.delete(k)); },
   };

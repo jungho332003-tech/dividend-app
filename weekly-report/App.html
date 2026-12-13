@@ -910,6 +910,7 @@
   .posts { display: flex; flex-direction: column; margin: 0 -20px -20px; }
   .posts > .empty { padding: 36px 20px 40px; text-align: center; border-top: 1px solid var(--line); }
   .post { border-top: 1px solid var(--line); }
+  .post.pending, .rule.pending { opacity: .6; } /* 저장 중 (서버 확인 전) */
   .post-head {
     width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 13px 20px;
     background: none; border: 0; cursor: pointer; text-align: left;
@@ -1308,8 +1309,11 @@
 
   /* ================= 서버 호출 ================= */
   let lastWriteAt = 0; // 자동 갱신이 저장 직전 데이터로 덮어쓰지 않게
+  let writing = 0;     // 아직 끝나지 않은 저장 (끝나기 전에 받은 자동 갱신은 버린다)
   function call(fn, ...args) {
-    if (fn !== 'apiRefresh') lastWriteAt = Date.now();
+    const write = fn !== 'apiRefresh';
+    if (write) { lastWriteAt = Date.now(); writing++; }
+    const done = () => { if (write) { writing--; lastWriteAt = Date.now(); } };
     return new Promise((resolve, reject) => {
       if (window.google && google.script && google.script.run) {
         google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args);
@@ -1320,7 +1324,7 @@
       } else {
         reject(new Error('서버에 연결할 수 없습니다.'));
       }
-    });
+    }).then(v => { done(); return v; }, e => { done(); throw e; });
   }
 
   /* ================= 상태 ================= */
@@ -1436,7 +1440,7 @@
     return (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) || !$('#scrim').hidden || !!$('#ownPop');
   }
   function liveRefresh(force) {
-    if (!D || liveBusy || document.hidden) return;
+    if (!D || liveBusy || writing || document.hidden) return;
     if (!force && Date.now() - liveAt < LIVE_EVERY / 2) return;
     liveBusy = true; liveAt = Date.now();
     const started = Date.now();
@@ -1455,6 +1459,8 @@
     livePending = false;
     const y = window.scrollY; render(); window.scrollTo(0, y);
   }
+  /** 뒤에서 끝난 저장 결과를 화면에 반영: 입력 중이거나 창이 떠 있으면 끝난 뒤에 다시 그린다 */
+  function quietRender() { livePending = true; liveRender(); }
   setInterval(() => liveRefresh(), LIVE_EVERY);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) liveRefresh(); });
   window.addEventListener('focus', () => liveRefresh());
@@ -3915,12 +3921,12 @@
     const list = D.board.filter(p => boardFilter === 'all' || p.category === boardFilter);
     const rows = list.map(p => {
       const open = openPost === p.id;
-      const canDel = p.author === D.me.name || D.me.isLeader || D.me.isAdmin;
-      return `<article class="post" data-post="${esc(p.id)}">
+      const canDel = !p.pending && (p.author === D.me.name || D.me.isLeader || D.me.isAdmin);
+      return `<article class="post${p.pending ? ' pending' : ''}" data-post="${esc(p.id)}">
         <button class="post-head" onclick="togglePost('${esc(p.id)}')" aria-expanded="${open}">
           <span class="chip cat-${esc(p.category)}">${esc(p.category)}</span>
           <span class="post-title">${p.pinned ? `<span class="pin">${ic('pin', 'sm')}</span>` : ''}${esc(p.title)}${p.files && p.files.length ? `<span class="clip" title="첨부 파일">${ic('clip', 'sm')}</span>` : ''}${p.comments.length ? `<span class="cc">[${p.comments.length}]</span>` : ''}</span>
-          <span class="post-meta">${esc(p.author)} · ${esc(p.date.slice(0, 10))}</span>
+          <span class="post-meta">${esc(p.author)} · ${p.pending ? '등록 중…' : esc(p.date.slice(0, 10))}</span>
         </button>
         ${open ? `<div class="post-body">
           <div class="post-text">${esc(p.body)}</div>
@@ -3928,10 +3934,10 @@
           ${okUrl(p.link) ? `<a class="post-link" href="${esc(p.link)}" target="_blank" rel="noopener">${ic('link', 'sm')}${esc(p.link)}</a>` : ''}
           <div class="comments">
             ${p.comments.map(c => `<div class="cmt"><b>${esc(c.author)}<span>${esc(c.date)}</span></b><p>${esc(c.body)}</p></div>`).join('')}
-            <form class="cmt-form" onsubmit="addComment(event, '${esc(p.id)}')">
+            ${p.pending ? '' : `<form class="cmt-form" onsubmit="addComment(event, '${esc(p.id)}')">
               <input class="field-in" id="cmtIn" placeholder="댓글 달기" aria-label="댓글">
               <button class="btn small primary">등록</button>
-            </form>
+            </form>`}
           </div>
           ${canDel ? `<div><button class="btn small danger" onclick="deletePost('${esc(p.id)}')">글 삭제</button></div>` : ''}
         </div>` : ''}
@@ -3950,32 +3956,60 @@
 
   function togglePost(id) { openPost = openPost === id ? null : id; render(); }
 
-  function openPostForm() {
+  /** 'yyyy-MM-dd HH:mm' (시트에 남는 시각과 같은 모양) */
+  const stampNow = () => { const d = now(); return `${dkey(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  /** 저장이 실패했을 때: 쓴 내용을 담아 입력 창을 다시 연다 (다른 창이 떠 있으면 알림만, 다음에 열 때 채운다) */
+  function reopenAfterFail(open, pre, err) {
+    pre.err = err && err.message ? err.message : String(err);
+    if ($('#scrim').hidden) open(pre);
+    else { fail(err); return pre; }
+    return null;
+  }
+  let postRetry = null; // 등록 못 한 글 (다음 글쓰기에서 채운다)
+  /** 게시판 순서 (서버와 같게): 고정 글 → 최근 글, 같은 시각이면 등록 중인 글·나중 글 먼저 */
+  const boardOrder = (a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date) || (!!b.pending - !!a.pending) || (Number(b.id) - Number(a.id)) || 0;
+
+  function openPostForm(pre) {
+    pre = pre || postRetry || null; postRetry = null;
     const canNotice = D.me.isLeader || D.me.isAdmin;
+    const v = Object.assign({ category: '일반', title: '', body: '', link: '', pinned: false, files: [] }, pre || {});
     openModal(`
       <h3>글쓰기</h3>
       <form class="form" id="pForm" novalidate>
         <div class="two">
-          <div class="fld"><label for="pCat">분류</label><select class="field-in" id="pCat">${canNotice ? '<option>공지</option>' : ''}<option>자료</option><option selected>일반</option></select></div>
-          ${canNotice ? '<div class="fld"><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" class="check" id="pPin"> 상단 고정</label></div>' : '<div></div>'}
+          <div class="fld"><label for="pCat">분류</label><select class="field-in" id="pCat">${(canNotice ? ['공지', '자료', '일반'] : ['자료', '일반']).map(c => `<option ${c === v.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+          ${canNotice ? `<div class="fld"><label>&nbsp;</label><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" class="check" id="pPin" ${v.pinned ? 'checked' : ''}> 상단 고정</label></div>` : '<div></div>'}
         </div>
-        <div class="fld"><label for="pTitle">제목</label><input class="field-in" id="pTitle"></div>
-        <div class="fld"><label for="pBody">내용</label><textarea class="field-in" id="pBody" style="min-height:140px"></textarea></div>
+        <div class="fld"><label for="pTitle">제목</label><input class="field-in" id="pTitle" value="${esc(v.title)}"></div>
+        <div class="fld"><label for="pBody">내용</label><textarea class="field-in" id="pBody" style="min-height:140px">${esc(v.body)}</textarea></div>
         ${uploaderHtml('post', '첨부 파일')}
-        <div class="fld"><label for="pLink">링크 (선택)</label><input class="field-in" id="pLink" placeholder="10MB 넘는 파일은 드라이브 링크로"></div>
-        <div class="msg err" id="pErr" hidden></div>
+        <div class="fld"><label for="pLink">링크 (선택)</label><input class="field-in" id="pLink" value="${esc(v.link)}" placeholder="10MB 넘는 파일은 드라이브 링크로"></div>
+        <div class="msg err" id="pErr" ${v.err ? '' : 'hidden'}>${v.err ? `등록하지 못했습니다: ${esc(v.err)}` : ''}</div>
         <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary" id="pOk">등록</button></div>
       </form>`);
-    initUploader('post', 'board');
+    initUploader('post', 'board', v.files);
     $('#pForm').onsubmit = e => {
       e.preventDefault();
       const post = { category: $('#pCat').value, title: $('#pTitle').value.trim(), body: $('#pBody').value.trim(), link: $('#pLink').value.trim(), pinned: !!($('#pPin') && $('#pPin').checked), files: uploadedFiles('post') };
       if (!post.title || !post.body) { $('#pErr').textContent = '제목과 내용을 입력해 주세요.'; $('#pErr').hidden = false; return; }
       if (uploadsBusy('post')) { $('#pErr').textContent = BUSY_MSG; $('#pErr').hidden = false; return; }
-      $('#pOk').disabled = true;
+      // 바로 목록에 올리고 창을 닫는다. 서버 저장은 뒤에서 (실패하면 쓴 내용 그대로 창을 다시 연다)
+      const tmp = Object.assign({ id: 'tmp-' + Date.now(), date: stampNow(), author: D.me.name, comments: [], pending: true }, post);
+      tmp.pinned = post.pinned && canNotice;
+      D.board = [tmp].concat(D.board).sort(boardOrder);
+      closeModal(); boardFilter = 'all'; openPost = null; page = 'board'; render();
       call('apiAddPost', post)
-        .then(data => { applyData(data); closeModal(); boardFilter = 'all'; openPost = null; page = 'board'; render(); toast('글을 등록했습니다.'); })
-        .catch(err => { $('#pOk').disabled = false; $('#pErr').textContent = err.message || String(err); $('#pErr').hidden = false; });
+        .then(data => {
+          applyData(data);
+          if (openPost === tmp.id) openPost = data.savedId || null;
+          quietRender(); toast('글을 등록했습니다.');
+        })
+        .catch(err => {
+          D.board = D.board.filter(p => p !== tmp);
+          if (openPost === tmp.id) openPost = null;
+          quietRender();
+          postRetry = reopenAfterFail(openPostForm, post, err);
+        });
     };
   }
 
@@ -3995,8 +4029,12 @@
     openModal(`<h3>글을 삭제할까요?</h3><p class="sub">삭제한 글은 목록에서 사라집니다. 시트에는 기록이 남습니다.</p>
       <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="delOk">삭제</button></div>`);
     $('#delOk').onclick = () => {
-      $('#delOk').disabled = true;
-      call('apiDeletePost', id).then(data => { applyData(data); openPost = null; closeModal(); render(); toast('삭제했습니다.'); }).catch(e => { closeModal(); fail(e); });
+      const before = D.board;
+      D.board = D.board.filter(p => p.id !== id);
+      if (openPost === id) openPost = null;
+      closeModal(); render();
+      call('apiDeletePost', id).then(data => { applyData(data); quietRender(); toast('삭제했습니다.'); })
+        .catch(e => { const gone = before.find(p => p.id === id); if (gone && !D.board.some(p => p.id === id)) D.board = D.board.concat(gone).sort(boardOrder); quietRender(); fail(e); });
     };
   }
 
@@ -4020,10 +4058,10 @@
     return list.map(r => {
       const open = openRule === r.id || (ruleQuery && list.length <= 2);
       const first = r.body.split('\n').find(l => l.trim() && !/^\(.*\)$/.test(l.trim())) || '';
-      return `<article class="rule" data-rule="${esc(r.id)}">
+      return `<article class="rule${r.pending ? ' pending' : ''}" data-rule="${esc(r.id)}">
         <button class="rule-head" onclick="toggleRule('${esc(r.id)}')" aria-expanded="${open}">
           <span class="rule-title">${hl(r.title)}${r.files && r.files.length ? `<span class="clip" title="첨부 파일">${ic('clip', 'sm')}</span>` : ''}</span>
-          <span class="rule-date">${ruleCat === 'all' ? `<span class="chip plain">${esc(r.category)}</span> ` : ''}시행 ${esc(r.effective)}</span>
+          <span class="rule-date">${ruleCat === 'all' ? `<span class="chip plain">${esc(r.category)}</span> ` : ''}${r.pending ? '저장 중…' : `시행 ${esc(r.effective)}`}</span>
           ${open ? '' : `<span class="rule-sum">${hl(first)}</span>`}
         </button>
         ${open ? `<div class="rule-body">
@@ -4032,7 +4070,7 @@
           ${r.files && r.files.length ? `<div class="sub-label">첨부 파일</div>${filesView(r.files)}` : ''}
           ${okUrl(r.link) ? `<a class="post-link" href="${esc(r.link)}" target="_blank" rel="noopener">${ic('file', 'sm')}원문 보기</a>` : ''}
           ${r.history.length ? `<details class="hist"><summary>개정 이력 ${r.history.length}건</summary><ol>${r.history.map(h => `<li><span>${esc(h.date)} · ${esc(h.editor)}</span>${esc(h.note)}</li>`).join('')}</ol></details>` : ''}
-          ${canEdit ? `<div style="display:flex;gap:6px"><button class="btn small" onclick="openRuleForm('${esc(r.id)}')">수정</button>${D.me.isLeader || D.me.isAdmin ? `<button class="btn small danger" onclick="deleteRule('${esc(r.id)}')">삭제</button>` : ''}</div>` : ''}
+          ${canEdit && !r.pending ? `<div style="display:flex;gap:6px"><button class="btn small" onclick="openRuleForm('${esc(r.id)}')">수정</button>${D.me.isLeader || D.me.isAdmin ? `<button class="btn small danger" onclick="deleteRule('${esc(r.id)}')">삭제</button>` : ''}</div>` : ''}
         </div>` : ''}
       </article>`;
     }).join('') || `<div class="empty">${ruleQuery ? `"${esc(ruleQuery)}"에 해당하는 기준이 없습니다.` : '등록된 기준이 없습니다.'}</div>`;
@@ -4062,8 +4100,14 @@
   });
   function toggleRule(id) { openRule = openRule === id ? null : id; $('#ruleList').innerHTML = ruleListHtml(); }
 
-  function openRuleForm(id) {
-    const r = id ? D.rules.find(x => x.id === id) : { category: ruleCat !== 'all' ? ruleCat : D.ruleCategories[0], title: '', body: '', effective: '', owner: '', link: '' };
+  let ruleRetry = null; // 저장 못 한 기준 (같은 기준을 다시 열면 채운다)
+  function openRuleForm(id, pre) {
+    id = id || '';
+    if (!pre && ruleRetry && ruleRetry.id === id) pre = ruleRetry;
+    if (pre) ruleRetry = null;
+    const base = id ? D.rules.find(x => x.id === id) : { category: ruleCat !== 'all' ? ruleCat : D.ruleCategories[0], title: '', body: '', effective: '', owner: '', link: '', files: [] };
+    if (!base) return fail(new Error('이 기준은 이미 삭제되었습니다.'));
+    const r = Object.assign({}, base, pre || {});
     openModal(`
       <h3>${id ? '기준 수정' : '기준 등록'}</h3>
       <form class="form" id="rForm" novalidate>
@@ -4078,25 +4122,39 @@
           <div class="fld"><label for="rLink">원문 링크 (선택)</label><input class="field-in" id="rLink" value="${esc(r.link)}" placeholder="https://drive.google.com/..."></div>
         </div>
         ${uploaderHtml('rule', '첨부 파일 (규정 원문 PDF 등)')}
-        ${id ? '<div class="fld"><label for="rNote">개정 내용 (이력에 남습니다)</label><input class="field-in" id="rNote" placeholder="예) 숙박비 상한 8만원 → 10만원"></div>' : ''}
-        <div class="msg err" id="rErr" hidden></div>
+        ${id ? `<div class="fld"><label for="rNote">개정 내용 (이력에 남습니다)</label><input class="field-in" id="rNote" value="${esc(r.changeNote || '')}" placeholder="예) 숙박비 상한 8만원 → 10만원"></div>` : ''}
+        <div class="msg err" id="rErr" ${r.err ? '' : 'hidden'}>${r.err ? `저장하지 못했습니다: ${esc(r.err)}` : ''}</div>
         <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary" id="rOk">${id ? '저장' : '등록'}</button></div>
       </form>`);
     initUploader('rule', 'rules', r.files);
     $('#rForm').onsubmit = e => {
       e.preventDefault();
-      const rule = { id: id || '', category: $('#rCat').value, effective: $('#rEff').value, title: $('#rTitle').value.trim(), body: $('#rBody').value.trim(), owner: $('#rOwner').value.trim(), link: $('#rLink').value.trim(), changeNote: $('#rNote') ? $('#rNote').value.trim() : '', files: uploadedFiles('rule') };
+      const rule = { id, category: $('#rCat').value, effective: $('#rEff').value, title: $('#rTitle').value.trim(), body: $('#rBody').value.trim(), owner: $('#rOwner').value.trim(), link: $('#rLink').value.trim(), changeNote: $('#rNote') ? $('#rNote').value.trim() : '', files: uploadedFiles('rule') };
       if (!rule.title || !rule.body) { $('#rErr').textContent = '제목과 내용을 입력해 주세요.'; $('#rErr').hidden = false; return; }
       if (uploadsBusy('rule')) { $('#rErr').textContent = BUSY_MSG; $('#rErr').hidden = false; return; }
-      $('#rOk').disabled = true;
+      // 바로 목록에 반영하고 창을 닫는다. 서버 저장은 뒤에서 (실패하면 되돌리고 쓴 내용 그대로 창을 다시 연다)
+      const today = stampNow().slice(0, 10), editor = D.me.name || D.me.email;
+      const tmpId = id || 'tmp-' + Date.now();
+      const orig = id ? D.rules.find(x => x.id === id) : null;
+      const local = Object.assign({}, orig || {}, rule, { id: tmpId, updated: today, editor, pending: true,
+        history: [{ date: today, editor, note: rule.changeNote || (id ? '내용 수정' : '최초 등록') }].concat(orig ? orig.history || [] : []) });
+      delete local.changeNote;
+      D.rules = D.rules.filter(x => x.id !== tmpId).concat(local);
+      closeModal();
+      openRule = tmpId; ruleCat = 'all'; ruleQuery = ''; page = 'rules'; render();
       call('apiSaveRule', rule)
         .then(data => {
-          applyData(data); closeModal();
-          const saved = id ? D.rules.find(x => x.id === id) : D.rules.slice().sort((a, b) => Number(b.id) - Number(a.id))[0];
-          openRule = saved ? saved.id : null; ruleCat = 'all'; ruleQuery = ''; page = 'rules'; render();
-          toast(id ? '기준을 수정했습니다.' : '기준을 등록했습니다.');
+          applyData(data);
+          if (openRule === tmpId) openRule = data.savedId || id || null;
+          quietRender(); toast(id ? '기준을 수정했습니다.' : '기준을 등록했습니다.');
         })
-        .catch(err => { $('#rOk').disabled = false; $('#rErr').textContent = err.message || String(err); $('#rErr').hidden = false; });
+        .catch(err => {
+          D.rules = D.rules.filter(x => x !== local);
+          if (orig && !D.rules.some(x => x.id === id)) D.rules = D.rules.concat(orig);
+          if (openRule === tmpId && !id) openRule = null;
+          quietRender();
+          ruleRetry = reopenAfterFail(v => openRuleForm(id, v), Object.assign(rule, { id }), err);
+        });
     };
   }
 
@@ -4104,8 +4162,12 @@
     openModal(`<h3>이 기준을 삭제할까요?</h3><p class="sub">목록에서 사라지고, 시트와 개정 이력에는 기록이 남습니다.</p>
       <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="rdOk">삭제</button></div>`);
     $('#rdOk').onclick = () => {
-      $('#rdOk').disabled = true;
-      call('apiDeleteRule', id).then(data => { applyData(data); openRule = null; closeModal(); render(); toast('삭제했습니다.'); }).catch(e => { closeModal(); fail(e); });
+      const gone = D.rules.find(r => r.id === id);
+      D.rules = D.rules.filter(r => r.id !== id);
+      if (openRule === id) openRule = null;
+      closeModal(); render();
+      call('apiDeleteRule', id).then(data => { applyData(data); quietRender(); toast('삭제했습니다.'); })
+        .catch(e => { if (gone && !D.rules.some(r => r.id === id)) D.rules = D.rules.concat(gone); quietRender(); fail(e); });
     };
   }
 

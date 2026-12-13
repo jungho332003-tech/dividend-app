@@ -32,6 +32,9 @@ function doGet() {
  */
 
 const CACHE_TTL = 1800; // 30분. 웹앱에서 저장하면 바로 고치므로, 시트를 직접 고친 내용만 늦게 보인다
+// 첫 화면에 쓰는 값은 2시간 담아 두고 매시간 자동 실행이 새로 읽어 다시 넣는다 → 낮에는 첫 접속도 시트를 읽지 않는다
+// (시트를 직접 고친 내용은 다음 매시간 실행 때, 최대 1시간 안에 반영된다)
+const WARM_TTL = 7200;
 const CACHE_CHUNK = 30000; // 글자 수 (한글 3바이트 기준 90KB)
 const CK = {
   members: ctx => 'members:' + ctx.thisWeek.key,
@@ -60,14 +63,21 @@ function putCache_(key, value, ttl) {
     const text = JSON.stringify(value);
     CACHE_MEMO[key] = text;
     const cache = CacheService.getDocumentCache();
-    if (text.length <= CACHE_CHUNK) return cache.put(key, text, ttl || CACHE_TTL);
+    ttl = ttl || ttlOf_(key);
+    if (text.length <= CACHE_CHUNK) return cache.put(key, text, ttl);
     // 큰 값: key#0, key#1 … 에 나눠 담고 key 에는 조각 수만 적는다
     const parts = {};
     let n = 0;
     for (let i = 0; i < text.length; i += CACHE_CHUNK) parts[key + '#' + n++] = text.slice(i, i + CACHE_CHUNK);
     parts[key] = '#chunks:' + n;
-    cache.putAll(parts, ttl || CACHE_TTL);
+    cache.putAll(parts, ttl);
   } catch (e) { /* 캐시할 수 없으면 건너뛴다 */ }
+}
+
+/** 첫 화면에 쓰는 키(매시간 다시 채움)는 2시간, 나머지는 30분 */
+function ttlOf_(key) {
+  return key === CTX_KEY || key === 'menus' || [CK.budget, CK.board, CK.rules, CK.minutes].indexOf(key) >= 0 || /^(members|hr):/.test(key)
+    ? WARM_TTL : CACHE_TTL;
 }
 
 /** 나눠 담은 값의 조각 키 목록 (나눠 담지 않았으면 null) */
@@ -147,7 +157,17 @@ function warmContext_() {
 
 /** 매시간 자동 실행 때 화면 데이터를 미리 읽어 캐시에 넣는다 → 아침 첫 접속도 시트를 읽지 않고 바로 뜬다 */
 function warmCaches_(ctx) {
-  const ss = ctx.ss, ttl = 3600;
+  const ttl = WARM_TTL;
+  // 접속자 확인에 쓰는 값(설정·공휴일·팀원, 메뉴 권한, 소유자)도 새로 읽어 다시 넣는다 (30분 뒤 비는 일이 없게)
+  try {
+    const base = { cfg: getConfig(), holidays: Array.from(getHolidaySet()), members: getMembers() };
+    putCache_(CTX_KEY, base, ttl);
+    BASE_MEMO = base;
+    ctx = getContext();
+  } catch (e) { /* 다음 시간에 다시 */ }
+  try { putCache_('menus', readMenuAccess_(), ttl); } catch (e) { /* 다음 시간에 다시 */ }
+  try { putCache_(CK.owner, readOwnerEmail_(), 21600); } catch (e) { /* 다음 시간에 다시 */ }
+  const ss = ctx.ss;
   [
     [CK.members(ctx), () => readMembers_(ctx)],
     [CK.hr(ctx), () => readHr_(ctx)],

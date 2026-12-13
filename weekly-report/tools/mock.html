@@ -7,7 +7,7 @@ window.MockApi = (function () {
   let upSeq = 0;
   const fmtDue = iso => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} (${DAYS[d.getDay()]})`; };
   const item = ([task, due, imp]) => /^\d{4}-/.test(due) ? { task, due: fmtDue(due), dueIso: due, imp: !!imp } : { task, due: due || '', dueIso: '', imp: !!imp };
-  const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const stamp = () => { const d = window.MockApi && MockApi.now ? MockApi.now() : new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
   const people = [
     { name: '오세진', email: 'sejin.oh@example.com', role: '팀장', write: false, admin: true },
@@ -409,7 +409,8 @@ window.MockApi = (function () {
     costs.forEach(cost => acctList.forEach(a => out.push({ cost, code: a.code, name: a.name })));
     return out;
   }
-  function sortedBoard() { return board.slice().sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); }
+  function sortedBoard() { return board.slice().sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date) || (Number(b.id) - Number(a.id)) || 0); }
+  const nextId = list => String(list.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0) + 1);
 
   // 서버처럼 화면 데이터마다 지문을 붙인다 (자동 갱신 때 바뀐 부분만 보내도록)
   const LIVE_PARTS = ['members', 'hr', 'minutes', 'budget', 'board', 'rules'];
@@ -718,8 +719,9 @@ window.MockApi = (function () {
 
     apiAddPost(post) {
       const m = meInfo();
-      board.push({ id: String(board.length + 1), date: stamp(), author: m.name, category: post.category, title: post.title, body: post.body, link: post.link, pinned: !!post.pinned && m.isLeader, comments: [], files: post.files || [] });
-      return api.apiBootstrap();
+      const id = nextId(board);
+      board.push({ id, date: stamp(), author: m.name, category: post.category, title: post.title, body: post.body, link: post.link, pinned: !!post.pinned && m.isLeader, comments: [], files: post.files || [] });
+      return Object.assign(api.apiBootstrap(), { savedId: id });
     },
     apiDeletePost(id) {
       const i = board.findIndex(p => p.id === id);
@@ -735,9 +737,10 @@ window.MockApi = (function () {
         Object.assign(r, { category: rule.category, title: rule.title, body: rule.body, effective: rule.effective, owner: rule.owner, link: rule.link, updated: today, editor: m.name, files: rule.files || [] });
         r.history.unshift({ date: today, editor: m.name, note: rule.changeNote || '내용 수정' });
       } else {
-        rules.push({ id: String(rules.length + 1), category: rule.category, title: rule.title, body: rule.body, effective: rule.effective, owner: rule.owner, link: rule.link, updated: today, editor: m.name, files: rule.files || [], history: [{ date: today, editor: m.name, note: '최초 등록' }] });
+        r = { id: nextId(rules) };
+        rules.push({ id: r.id, category: rule.category, title: rule.title, body: rule.body, effective: rule.effective, owner: rule.owner, link: rule.link, updated: today, editor: m.name, files: rule.files || [], history: [{ date: today, editor: m.name, note: '최초 등록' }] });
       }
-      return api.apiBootstrap();
+      return Object.assign(api.apiBootstrap(), { savedId: r.id });
     },
     apiDeleteRule(id) {
       const i = rules.findIndex(r => r.id === id);

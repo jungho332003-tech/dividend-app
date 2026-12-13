@@ -149,7 +149,7 @@ ok(thr.changed === false, '3분 안에는 팀 전체에서 한 번만 맞춘다'
 
 /* ---------- 게시판 · 회사 기준 · 회의록 · 예산 ---------- */
 const post = call('글 쓰기', 'apiAddPost', [{ title: '연말 일정', body: '확인 부탁', category: '일반', link: 'javascript:alert(1)' }], MINJI);
-ok(post.board.length === 1, '게시판 글');
+ok(post.board.length === 1 && post.savedId === post.board[0].id, '게시판 글 (새 글 번호를 돌려줌)');
 ok(!/^javascript:/i.test(post.board[0].link), '링크: javascript: 는 저장하지 않음');
 call('댓글', 'apiAddComment', [post.board[0].id, '확인했습니다'], JUNHO);
 expectError('apiAddPost', [{ title: '공지', body: 'x', category: '공지' }], MINJI, /공지는/, '팀원은 공지 못 씀');
@@ -157,6 +157,9 @@ const rule = call('회사 기준', 'apiSaveRule', [{ category: '기타', title: 
 ok(rule.rules.length === 1 && rule.rules[0].link === 'https://example.com/a', '회사 기준 등록 (https 링크 유지)');
 const ruleM = call('회사 기준 (팀원)', 'apiSaveRule', [{ category: '기타', title: '팀원 등록 기준', body: '팀원도 씀' }], MINJI);
 ok(ruleM.rules.some(r => r.title === '팀원 등록 기준'), '팀원도 회사 기준 등록·수정');
+ok(rule.savedId === rule.rules[0].id && ruleM.savedId === ruleM.rules.find(r => r.title === '팀원 등록 기준').id, '회사 기준: 새 번호를 돌려줌');
+const ruleE = call('회사 기준 수정', 'apiSaveRule', [{ id: rule.savedId, category: '기타', title: '재택 기준 (개정)', body: '주 2회', changeNote: '횟수 변경' }], MINJI);
+ok(ruleE.savedId === rule.savedId && ruleE.rules.find(r => r.id === rule.savedId).history[0].note === '횟수 변경', '회사 기준 수정: 같은 번호, 개정 이력');
 expectError('apiDeleteRule', [ruleM.rules.find(r => r.title === '팀원 등록 기준').id], MINJI, /팀장 또는 관리자/, '회사 기준 삭제는 팀장·관리자만');
 const mins = call('회의록', 'apiSaveMinutes', [{ date: '2026-12-01', time: '13:30', place: '회의실', attendees: '오세진, 김민지', vision: '', items: [{ cat: '채용', sub: '', content: '공고', owner: '김민지', due: '2026-12-05', status: '진행중' }, { cat: '노사', sub: '', content: '보고', owner: '', due: '', status: '완료' }] }], MINJI);
 ok(mins.minutes.length === 1 && mins.savedId, '회의록 저장');
@@ -202,6 +205,18 @@ ok(/인사 현황/.test(repText), '주간보고 아래 인사현황 표');
 call('매시간 (목 13:00, 마감 전 알림)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 3, 13, 0), measure: true });
 const reminded = rt.state.mails.filter(m => /작성 요청/.test(m.subject)).map(m => m.to);
 ok(reminded.length >= 1 && reminded.indexOf('jh@naver.com') < 0 && reminded.indexOf('junho@company.co.kr') < 0, '미작성 알림 (끈 사람 제외)');
+/* ---------- 캐시를 낮 동안 늘 채워 두기 ---------- */
+{
+  const ttl = rt.state.docCache.ttl;
+  ok(ttl.get('ctx') === 7200 && ttl.get('menus') === 7200 && ttl.get('owner') === 21600 && [...ttl.keys()].some(k => /^members:/.test(k) && ttl.get(k) === 7200) && ttl.get('minutes') === 7200,
+    '매시간: 첫 화면 캐시(설정·팀원·메뉴 권한·주간업무·회의록)를 2시간 담아 둠');
+  // 30분이 지나 설정·메뉴 캐시가 비었다고 치고 → 매시간 실행이 다시 채운다 → 첫 화면은 시트를 읽지 않는다
+  ['ctx', 'menus', 'owner'].forEach(k => rt.state.docCache.delete(k));
+  rt.exec('hourlyCheck', [], { user: ADMIN, now: new Date(2026, 11, 3, 13, 30) });
+  ok(rt.state.docCache.has('ctx') && rt.state.docCache.has('menus') && rt.state.docCache.has('owner'), '매시간: 비어 있던 설정·메뉴 권한·소유자 캐시를 다시 채움');
+  const warmBoot = rt.exec('apiBootstrap', [], { user: MINJI, now: new Date(2026, 11, 3, 13, 40) });
+  ok(warmBoot.metrics.sheetReads === 0, '매시간 실행 뒤 첫 화면: 시트를 한 번도 안 읽음 (' + warmBoot.metrics.sheetReads + ')');
+}
 call('매시간 (목 15:00, 마감 후)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 3, 15, 0) });
 ok(rt.state.mails.some(m => /취합 완료/.test(m.subject) && m.to === LEADER), '팀장에게 취합 완료 메일');
 call('매시간 (밤 3시)', 'hourlyCheck', [], ADMIN, { now: new Date(2026, 11, 4, 3, 0), measure: true });

@@ -38,22 +38,23 @@ function setupMenuSheet_(ss) {
 
 /** { 팀원: {dash:true, ...}, 팀장: {...} } */
 function getMenuAccess_() {
-  return cached_('menus', () => {
-    const access = {};
-    ROLES.forEach(r => { access[r] = {}; MENUS.forEach(m => { access[r][m.key] = true; }); });
-    const sh = SpreadsheetApp.getActive().getSheetByName(MENU_SHEET);
-    if (!sh || sh.getLastRow() < 2) return access;
-    const v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
-    const header = v[0].map(String);
-    v.slice(1).forEach(row => {
-      const key = String(row[1]);
-      ROLES.forEach(r => {
-        const c = header.indexOf(r);
-        if (c >= 0 && key) access[r][key] = String(row[c]).toUpperCase() !== 'N';
-      });
+  return cached_('menus', readMenuAccess_);
+}
+function readMenuAccess_() {
+  const access = {};
+  ROLES.forEach(r => { access[r] = {}; MENUS.forEach(m => { access[r][m.key] = true; }); });
+  const sh = SpreadsheetApp.getActive().getSheetByName(MENU_SHEET);
+  if (!sh || sh.getLastRow() < 2) return access;
+  const v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
+  const header = v[0].map(String);
+  v.slice(1).forEach(row => {
+    const key = String(row[1]);
+    ROLES.forEach(r => {
+      const c = header.indexOf(r);
+      if (c >= 0 && key) access[r][key] = String(row[c]).toUpperCase() !== 'N';
     });
-    return access;
   });
+  return access;
 }
 
 /** 접속자가 볼 수 있는 메뉴 키 목록 */

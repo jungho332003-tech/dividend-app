@@ -90,6 +90,7 @@ function apiSaveRule(rule) {
   const editor = me.name || me.email;
   const now = new Date();
 
+  let id = String(rule.id || '');
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   try {
@@ -99,7 +100,6 @@ function apiSaveRule(rule) {
     const ids = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(([v]) => String(v)) : [];
     const values = [category, title, body, effective, String(rule.owner || '').trim(), safeUrl_(rule.link), now, editor];
 
-    let id = String(rule.id || '');
     const idx = id ? ids.indexOf(id) : -1;
     if (idx >= 0) {
       sh.getRange(idx + 2, RCOL.CATEGORY, 1, values.length).setValues([values]);
@@ -113,7 +113,7 @@ function apiSaveRule(rule) {
   } finally {
     lock.releaseLock();
   }
-  return refreshPart_('rules');
+  return Object.assign(refreshPart_('rules'), { savedId: id });
 }
 
 function apiDeleteRule(id) {

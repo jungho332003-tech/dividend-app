@@ -68,7 +68,7 @@ function readBoard_(ss) {
       files: filesFromCell_(r[PCOL.FILES - 1]),
       comments: comments[String(r[0])] || [],
     }))
-    .sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date));
+    .sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date) || (Number(b.id) - Number(a.id)) || 0);
 }
 
 function apiAddPost(post) {
@@ -86,16 +86,18 @@ function apiAddPost(post) {
 
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
+  let id;
   try {
     const sh = ctx.ss.getSheetByName(BOARD.SHEET);
     const last = sh.getLastRow();
     const ids = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(([v]) => Number(v) || 0) : [];
-    const id = (ids.length ? Math.max.apply(null, ids) : 0) + 1;
+    id = (ids.length ? Math.max.apply(null, ids) : 0) + 1;
     sh.getRange(last + 1, 1, 1, PCOL.FILES).setValues([[id, new Date(), me.name, category, title, body, safeUrl_(post.link), pinned ? 'Y' : '', '', filesToCell_(post.files)]]);
   } finally {
     lock.releaseLock();
   }
-  return refreshPart_('board');
+  // 화면은 먼저 임시 글을 올려 둔다 → 새 번호를 알려 줘서 펼친 글을 이어서 보게
+  return Object.assign(refreshPart_('board'), { savedId: String(id) });
 }
 
 function apiDeletePost(id) {

@@ -493,6 +493,56 @@ const { chromium } = require('playwright');
   await page.evaluate(() => closeMeeting());
   await page.evaluate(() => go('dash'));
 
+  // 26) 게시판·회사 기준: 저장을 기다리지 않고 바로 반영 (실패하면 되돌리고 쓴 내용 그대로 창을 다시 연다)
+  await page.evaluate(() => { MockApi.delay.apiAddPost = 1500; MockApi.delay.apiSaveRule = 1500; MockApi.delay.apiDeletePost = 1500; MockApi.delay.apiDeleteRule = 1500; go('board'); openPostForm(); });
+  await idle();
+  await page.fill('#pTitle', '바로 보이는 글 (예시)');
+  await page.fill('#pBody', '서버 응답 전에 목록에 보여야 합니다.');
+  await page.click('#pOk');
+  await page.waitForTimeout(100);
+  ok(await page.evaluate(() => document.querySelector('#scrim').hidden && D.board.some(p => p.pending && p.title === '바로 보이는 글 (예시)') && /등록 중/.test(document.querySelector('.post.pending').textContent)), '글 등록: 창이 바로 닫히고 목록에 "등록 중…"으로 보임');
+  await page.waitForTimeout(1700);
+  const postId = await page.evaluate(() => { const p = D.board.find(x => x.title === '바로 보이는 글 (예시)'); return p && !p.pending && /^\d+$/.test(p.id) && !document.querySelector('.post.pending') ? p.id : null; });
+  ok(!!postId, '글 등록: 서버 응답 뒤 진짜 번호로 바뀜');
+  await page.evaluate(() => { window.__addPost = MockApi.apiAddPost; MockApi.apiAddPost = () => { throw new Error('시트 오류 (예시)'); }; openPostForm(); });
+  await idle();
+  await page.fill('#pTitle', '실패할 글 (예시)');
+  await page.fill('#pBody', '내용은 남아야 합니다.');
+  await page.click('#pOk');
+  await page.waitForTimeout(1800);
+  ok(await page.evaluate(() => !document.querySelector('#scrim').hidden && document.querySelector('#pTitle').value === '실패할 글 (예시)' && document.querySelector('#pBody').value === '내용은 남아야 합니다.' && /시트 오류/.test(document.querySelector('#pErr').textContent) && !D.board.some(p => p.pending)), '글 등록 실패: 목록에서 빠지고 쓴 내용 그대로 창이 다시 열림');
+  await page.evaluate(() => { MockApi.apiAddPost = window.__addPost; closeModal(); });
+  await page.evaluate(id => { openPost = id; render(); deletePost(id); }, postId);
+  await idle();
+  await page.click('#delOk');
+  await page.waitForTimeout(100);
+  ok(await page.evaluate(id => document.querySelector('#scrim').hidden && !D.board.some(p => p.id === id) && !document.querySelector(`.post[data-post="${id}"]`), postId), '글 삭제: 바로 목록에서 빠짐');
+  await page.waitForTimeout(1700);
+  ok(await page.evaluate(id => !D.board.some(p => p.id === id) && !MockApi.apiBootstrap().board.some(p => p.id === id), postId), '글 삭제: 서버에서도 지워짐');
+
+  await page.evaluate(() => { go('rules'); openRuleForm(); });
+  await idle();
+  await page.fill('#rTitle', '바로 보이는 기준 (예시)');
+  await page.fill('#rBody', '기준 내용');
+  await page.click('#rOk');
+  await page.waitForTimeout(100);
+  ok(await page.evaluate(() => document.querySelector('#scrim').hidden && /^tmp-/.test(openRule) && D.rules.some(r => r.pending && r.id === openRule) && /저장 중/.test(document.querySelector('.rule.pending').textContent) && !document.querySelector('.rule.pending .rule-body button')), '기준 등록: 바로 목록에 펼쳐져 보임 (저장 중엔 수정 단추 없음)');
+  await page.waitForTimeout(1700);
+  const ruleId = await page.evaluate(() => { const r = D.rules.find(x => x.title === '바로 보이는 기준 (예시)'); return r && !r.pending && openRule === r.id && /^\d+$/.test(r.id) ? r.id : null; });
+  ok(!!ruleId, '기준 등록: 서버 응답 뒤 진짜 번호로, 펼친 채 그대로');
+  await page.evaluate(id => { window.__saveRule = MockApi.apiSaveRule; MockApi.apiSaveRule = () => { throw new Error('저장 실패 (예시)'); }; openRuleForm(id); }, ruleId);
+  await idle();
+  await page.fill('#rTitle', '고친 제목 (예시)');
+  await page.fill('#rNote', '제목 수정');
+  await page.click('#rOk');
+  await page.waitForTimeout(100);
+  ok(await page.evaluate(id => D.rules.find(r => r.id === id).title === '고친 제목 (예시)', ruleId), '기준 수정: 바로 반영');
+  await page.waitForTimeout(1700);
+  ok(await page.evaluate(id => !document.querySelector('#scrim').hidden && document.querySelector('#rTitle').value === '고친 제목 (예시)' && document.querySelector('#rNote').value === '제목 수정' && /저장 실패/.test(document.querySelector('#rErr').textContent) && D.rules.find(r => r.id === id).title === '바로 보이는 기준 (예시)' && !D.rules.some(r => r.pending), ruleId), '기준 수정 실패: 원래대로 되돌리고 고친 내용 그대로 창이 다시 열림');
+  await page.evaluate(() => { MockApi.apiSaveRule = window.__saveRule; closeModal(); });
+  await page.evaluate(() => { for (const k of ['apiAddPost', 'apiSaveRule', 'apiDeletePost', 'apiDeleteRule']) delete MockApi.delay[k]; go('dash'); });
+  await idle();
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

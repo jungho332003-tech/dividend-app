@@ -263,12 +263,13 @@ function sameEditors_(p, editors) {
 
 /** 스프레드시트 소유자 이메일 (조회가 느려서 6시간 캐시) */
 function ownerEmail_() {
-  return cached_(CK.owner, () => {
-    try {
-      const o = SpreadsheetApp.getActive().getOwner();
-      return o ? o.getEmail().toLowerCase() : '';
-    } catch (e) { return ''; /* 공유 드라이브 등 소유자 조회 불가 */ }
-  }, 21600);
+  return cached_(CK.owner, readOwnerEmail_, 21600);
+}
+function readOwnerEmail_() {
+  try {
+    const o = SpreadsheetApp.getActive().getOwner();
+    return o ? o.getEmail().toLowerCase() : '';
+  } catch (e) { return ''; /* 공유 드라이브 등 소유자 조회 불가 */ }
 }
 
 /** 경고만 하는 시트 보호 (이미 그렇게 되어 있으면 그대로 둔다) */

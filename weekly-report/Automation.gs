@@ -202,7 +202,8 @@ function hourlyCheck() {
   }
 
   hrMailCheck_(ctx, now); // 채용 담당자: 입사 70일 수습평가·인터뷰 전날 안내 메일
-  if (!night) warmCaches_(ctx); // 다음 접속이 빠르도록 화면 데이터를 미리 캐시
+  // 다음 접속이 빠르도록 화면 데이터를 미리 캐시 (새벽 5시부터 다시 채워 아침 첫 접속도 빠르게)
+  if (now.getHours() === 0 || now.getHours() >= 5) warmCaches_(ctx);
   READ_MEMO = null;
 }
 
