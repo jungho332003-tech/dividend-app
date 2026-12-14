@@ -467,7 +467,8 @@
   .report td.cat { text-align: center; font-weight: 800; white-space: nowrap; background: var(--panel-2); }
   .report td.hr-in.editable { cursor: pointer; }
   .report td.hr-in.editable:hover { background: var(--accent-soft); }
-  .report td.hr-in small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .report td.hr-in small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; white-space: pre-line; } /* 비고 (아랫줄) */
+  .hr-by { color: var(--muted); font-size: .9em; } /* _등록한 사람 (대상과 같은 줄) */
   table.hr { min-width: 860px; width: 100%; }
   table.hr td { height: 40px; }
   .hr-sec { margin-top: 22px; }
@@ -5975,7 +5976,8 @@
     const cell = (x, cls) => {
       if (!x) return `<td class="${cls}"></td>`;
       const ed = editable && hrCanEdit(x);
-      return `<td class="${cls} hr-in ${ed ? 'editable' : ''}" ${ed ? `onclick="openHrForm('${esc(x.id)}')" tabindex="0" title="눌러서 수정"` : ''}>${esc(x.target)}${editable ? `<small>${esc(x.author)}</small>` : ''}</td>`;
+      // 대상_등록한 사람 (인사현황 탭) 한 줄, 그 아래 줄에 비고
+      return `<td class="${cls} hr-in ${ed ? 'editable' : ''}" ${ed ? `onclick="openHrForm('${esc(x.id)}')" tabindex="0" title="눌러서 수정"` : ''}>${esc(x.target)}${editable && x.author ? `<span class="hr-by">_${esc(x.author)}</span>` : ''}${x.memo ? `<small>${esc(x.memo)}</small>` : ''}</td>`;
     };
     let body = '';
     hrCats().forEach(cat => {
@@ -5987,16 +5989,15 @@
         const x = a[i], y = b[i];
         body += `<tr class="${i === 0 ? 'top' : ''}">`;
         if (i === 0) body += `<td class="cat" rowspan="${n}">${esc(cat)}</td>`;
-        body += cell(x, '') + `<td class="c">${x ? esc(x.when) : ''}</td>` + cell(y, '') + `<td class="c">${y ? esc(y.when) : ''}</td>`;
-        body += `<td>${esc([x && x.memo, y && y.memo].filter(Boolean).join(' / '))}</td></tr>`;
+        body += cell(x, '') + `<td class="c">${x ? esc(x.when) : ''}</td>` + cell(y, '') + `<td class="c">${y ? esc(y.when) : ''}</td></tr>`;
       }
     });
     return `<table class="report hr">
       <thead>
-        <tr><th rowspan="2">구 분</th><th colspan="2">${esc(D.week.thisLabel)}</th><th colspan="2">${esc(D.week.nextLabel)}</th><th rowspan="2">비고</th></tr>
+        <tr><th rowspan="2">구 분</th><th colspan="2">${esc(D.week.thisLabel)}</th><th colspan="2">${esc(D.week.nextLabel)}</th></tr>
         <tr><th>대상 및 내용</th><th>일자/기간</th><th>대상 및 내용</th><th>발령일</th></tr>
       </thead>
-      <tbody>${body || '<tr><td colspan="6" class="empty">이번 주·다음 주에 등록된 인사현황이 없습니다.</td></tr>'}</tbody>
+      <tbody>${body || '<tr><td colspan="5" class="empty">이번 주·다음 주에 등록된 인사현황이 없습니다.</td></tr>'}</tbody>
     </table>`;
   }
 
@@ -6005,7 +6006,7 @@
     const h = hrData();
     const li = x => {
       const ed = editable && hrCanEdit(x);
-      return `<li class="${ed ? 'hr-li' : ''}" ${ed ? `onclick="openHrForm('${esc(x.id)}')"` : ''}><span>${esc(x.target)}${x.memo ? `<small>${esc(x.memo)}</small>` : ''}</span><em>${esc(x.when)}</em></li>`;
+      return `<li class="${ed ? 'hr-li' : ''}" ${ed ? `onclick="openHrForm('${esc(x.id)}')"` : ''}><span>${esc(x.target)}${editable && x.author ? `<span class="hr-by">_${esc(x.author)}</span>` : ''}${x.memo ? `<small>${esc(x.memo)}</small>` : ''}</span><em>${esc(x.when)}</em></li>`;
     };
     const cards = hrCats().map(cat => {
       const a = h.thisWeek.filter(x => x.category === cat);
