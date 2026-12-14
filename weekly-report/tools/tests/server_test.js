@@ -227,6 +227,23 @@ ok(lists.budget.accounts.some(a => a.cost === '1100' && a.name === '새계정') 
   ok(p2.board.length === 41 && p2.more.board.n === 3 && !rBoard.board && !rBoard.minutes, '저장 결과도 최근 것만 + 지문 → 다음 자동 갱신 때 다시 받지 않음');
 }
 
+/* ---------- 예전 [예산과목]만 있는 스프레드시트: 목록 시트가 없을 때만 그걸로 목록을 만든다 ---------- */
+{
+  const rt2 = createRuntime({ code, owner: ADMIN });
+  rt2.exec('initialize', [], { user: ADMIN });
+  const lists = rt2.exec(c => {
+    const ss = c.SpreadsheetApp.getActive();
+    ss.deleteSheet(ss.getSheetByName('코스트센터')); ss.deleteSheet(ss.getSheetByName('계정과목'));
+    const sh = ss.insertSheet('예산과목');
+    sh.getRange(1, 1, 1, 3).setValues([['코스트', '계정코드', '계정과목']]);
+    sh.getRange(2, 1, 2, 3).setValues([['1100', '52100', '복리후생비'], ['1100', '52300', '채용비']]);
+    return c.readBudgetLists_(ss);
+  }, [], { user: ADMIN });
+  ok(lists.result.costs.length === 1 && lists.result.costs[0].code === '1100' && lists.result.acctList.length === 2, '예전 [예산과목]으로 목록 만들기 (목록 시트가 없을 때)');
+  const lists2 = rt2.exec(c => { const ss = c.SpreadsheetApp.getActive(); c.writeBudgetList_(ss, '코스트센터', ['코드', '이름'], [['9900', '']]); c.writeBudgetList_(ss, '계정과목', ['계정코드', '계정과목'], [['1', '가']]); return c.readBudgetLists_(ss); }, [], { user: ADMIN });
+  ok(lists2.result.costs[0].code === '9900' && lists2.metrics.sheetReads === 2, '목록 시트가 있으면 예전 시트는 읽지 않음 (시트 읽기 2번)');
+}
+
 /* ---------- 알림 메일 설정 ---------- */
 const mp = call('알림 메일 설정', 'apiSaveMailPrefs', [['remind'], ['junho@company.co.kr', 'jh@naver.com'], ['jh@naver.com']], JUNHO);
 ok(mp.mail.off[0] === 'remind' && mp.mail.to.length === 2, '알림 메일 설정 저장');

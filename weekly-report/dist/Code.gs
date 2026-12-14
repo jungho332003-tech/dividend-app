@@ -1367,10 +1367,10 @@ function budgetLabel_(cost, code, account) {
 /* ---------- 코스트센터·계정과목 목록 ---------- */
 
 /**
- * [코스트센터]·[계정과목] 시트 목록. 시트가 아직 없으면 [예산과목]에 쓰인 것으로 만든다 (읽기만).
- * accounts: 이미 읽은 [예산과목] (없으면 여기서 읽는다)
+ * [코스트센터]·[계정과목] 시트 목록. 시트가 아직 없으면 예전 [예산과목]에 쓰인 것으로 만든다 (읽기만).
+ * 예전 시트는 목록 시트가 없을 때만 읽는다 (예산 화면을 읽을 때마다 시트를 두 번 더 읽지 않도록)
  */
-function readBudgetLists_(ss, accounts) {
+function readBudgetLists_(ss) {
   const read = name => {
     const sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) return null;
@@ -1378,11 +1378,12 @@ function readBudgetLists_(ss, accounts) {
       .map(r => ({ code: String(r[0]).trim(), name: String(r[1]).trim() }))
       .filter(x => x.code || x.name);
   };
-  accounts = accounts || legacyAccounts_();
+  let legacy = null;
+  const old = () => (legacy = legacy || legacyAccounts_());
   const uniq = (list, key) => list.filter((x, i, all) => all.findIndex(y => key(y) === key(x)) === i);
   return {
-    costs: read(BUDGET.COSTS) || uniq(accounts.filter(a => a.cost).map(a => ({ code: a.cost, name: '' })), x => x.code),
-    acctList: read(BUDGET.ACCT_LIST) || uniq(accounts.map(a => ({ code: a.code, name: a.name })), x => x.code + '|' + x.name),
+    costs: read(BUDGET.COSTS) || uniq(old().filter(a => a.cost).map(a => ({ code: a.cost, name: '' })), x => x.code),
+    acctList: read(BUDGET.ACCT_LIST) || uniq(old().map(a => ({ code: a.code, name: a.name })), x => x.code + '|' + x.name),
   };
 }
 
@@ -1476,7 +1477,7 @@ function apiSaveAccounts(data, force) {
  * 코스트센터 목록이 비어 있으면 코스트 없이 계정과목만. lists: 이미 읽은 목록 (없으면 읽는다)
  */
 function getAccounts_(lists) {
-  lists = lists || readBudgetLists_(SpreadsheetApp.getActive(), legacyAccounts_());
+  lists = lists || readBudgetLists_(SpreadsheetApp.getActive());
   const costs = lists.costs.length ? lists.costs.map(c => c.code) : [''];
   const out = [];
   costs.forEach(cost => lists.acctList.forEach(a => out.push({ cost: cost, code: a.code, name: a.name })));
@@ -5182,7 +5183,7 @@ function readBudget_(ss) {
     ? reqSh.getRange(2, 1, reqSh.getLastRow() - 1, BCOL.MONTH).getValues()
     : [];
 
-  const lists = readBudgetLists_(ss, legacyAccounts_());
+  const lists = readBudgetLists_(ss);
   const accounts = getAccounts_(lists); // 신청할 수 있는 코스트 × 계정과목 (편성 예산 없이)
   // 계정코드가 비어 있는 예전 신청은 계정과목 목록의 코드로 보여준다
   const codeOf = (cost, name, v) => String(v || '').trim()
