@@ -300,7 +300,7 @@ function clearCaches_() {
   try {
     const keys = [CK.ctx, 'menus', 'access'];
     const years = yearsWith_(findYears_(), baseYear_());
-    years.forEach(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].forEach(k => keys.push(`${k}:${y}`)));
+    years.forEach(y => ['people', 'logs', 'notices', 'rules', 'files', 'events', 'prev'].forEach(k => keys.push(`${k}:${y}`)));
     cache_().removeAll(keys);
   } catch (e) { /* 캐시 없음 */ }
   // 이번 실행에서 읽어 둔 값도 비운다 (설정·연도를 바꾼 뒤 같은 실행에서 다시 읽을 때)

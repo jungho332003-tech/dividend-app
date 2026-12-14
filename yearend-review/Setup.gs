@@ -22,6 +22,7 @@ function onEdit(e) {
     const name = e && e.range ? e.range.getSheet().getName() : '';
     const m = /^(.+)_(\d{4})$/.exec(name);
     const part = m && { [SHEET.PEOPLE]: 'people', [SHEET.LOGS]: 'logs', [SHEET.EVENTS]: 'events' }[m[1]];
+    if (part === 'people') removeCache_(`prev:${m[2]}`); // 다음 해 화면의 「작년 특이사항」
     if (part) return dropCache_(`${part}:${m[2]}`); // 버전도 바뀌어 열려 있는 화면도 자동 새로고침 때 받아 간다
     if (m) return;                                    // 변경이력 등: 화면 캐시와 상관없다
     // 그 시트의 캐시만 지운다 (대상자 1만 명 넘는 목록까지 다시 읽지 않게)

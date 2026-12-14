@@ -33,6 +33,8 @@ function setupPeopleSheets_(ss, year) {
       ensureSize_(sh, 0, last);
       sh.getRange(1, last).setValue(c.l);
       styleHeader_(sh.getRange(1, last));
+      seedCol_(sh, map, c, last);
+      map[c.k] = last;
     });
   }
 
@@ -55,9 +57,19 @@ function ensureCol_(sh, map, col) {
   ensureSize_(sh, 0, at);
   sh.getRange(1, at).setValue(col.l);
   styleHeader_(sh.getRange(1, at));
+  seedCol_(sh, map, col, at);
   map[col.k] = at;
   return at;
 }
+
+/** 새로 붙인 열의 처음 값: 「2차검토 완료」는 예전처럼 2차검토 체크를 완료로 보던 값을 그대로 옮긴다 */
+function seedCol_(sh, map, col, at) {
+  const from = SEED_FROM_[col.k];
+  const n = sh.getLastRow() - 1;
+  if (!from || !map[from] || n < 1) return;
+  sh.getRange(2, at, n, 1).setValues(sh.getRange(2, map[from], n, 1).getValues());
+}
+const SEED_FROM_ = { done2: 'review2' };
 
 /** 1행 제목 → { 키: 열번호(1부터) } */
 function colMap_(sh) {
@@ -84,6 +96,7 @@ function rowToPerson_(r, map, row) {
     const v = map[c.k] ? r[map[c.k] - 1] : '';
     p[c.k] = c.t === 'bool' ? boolOf_(c, v) : cellText_(v);
   });
+  Object.keys(SEED_FROM_).forEach(k => { if (!map[k]) p[k] = p[SEED_FROM_[k]]; });
   p.updated = map.updated && r[map.updated - 1] instanceof Date ? fmt(r[map.updated - 1], 'yyyy-MM-dd HH:mm') : cellText_(map.updated ? r[map.updated - 1] : '');
   p.editor = cellText_(map.editor ? r[map.editor - 1] : '');
   // 사원번호가 없으면 행 번호로 구분
@@ -221,11 +234,12 @@ function canEdit_(me, cur, col, patch) {
   const takes = !cur.owner && patch.owner === me.name;
   if (col.who === 'assign') return col.k === 'owner' && takes;
   if (col.who === 'second') return cur.owner2 === me.name;
+  if (col.who === 'fix' && cur.owner2 === me.name) return true;
   return cur.owner === me.name || takes;
 }
 
 function whoLabel_(col) {
-  return { lead: '총괄·관리자', second: '2차검토 담당자', assign: '총괄' }[col.who] || '담당자';
+  return { lead: '총괄·관리자', second: '2차검토 담당자', assign: '총괄', fix: '1차·2차 담당자' }[col.who] || '담당자';
 }
 
 /** 저장할 값. 체크박스 칸(지금 값이 true/false)이면 체크박스로, 아니면 기존 시트처럼 O로 쓴다 */
@@ -298,6 +312,46 @@ function apiPersonHistory(id) {
     i = j + 1;
   }
   return out.map(r => ({ date: r[0] instanceof Date ? fmt(r[0], 'yyyy-MM-dd HH:mm') : String(r[0]), field: String(r[3]), from: String(r[4]), to: String(r[5]), who: String(r[6]) })).reverse();
+}
+
+/* ---------- 전년도 특이사항 ----------
+ * 대상자 화면에 같은 사원번호의 작년 특이사항·수정사항·미비서류를 보여 준다.
+ * 지난 연도 시트는 거의 바뀌지 않으므로 사원번호별 내용만 한 번 읽어 캐시에 두고(6시간, 시트를 고치면 지움) 화면도 한 번만 받아 간다.
+ */
+const PREV_KEYS_ = ['note1', 'fix1', 'missing', 'note2', 'fix2'];
+
+function readPrevNotes_(ss, year) {
+  const sh = ss.getSheetByName(`${SHEET.PEOPLE}_${year}`);
+  if (!sh || sh.getLastRow() < 2) return {};
+  const v = sh.getDataRange().getValues();
+  const map = colMapFrom_(v[0]);
+  const out = {};
+  if (!map.empNo) return out;
+  v.slice(1).forEach(r => {
+    const emp = cellText_(r[map.empNo - 1]);
+    const vals = PREV_KEYS_.map(k => map[k] ? cellText_(r[map[k] - 1]) : '');
+    if (emp && vals.some(Boolean)) out[emp] = vals;
+  });
+  return out;
+}
+
+function apiPrevNotes() {
+  begin_();
+  const ctx = getContext();
+  const me = currentMember_(ctx.members);
+  requireMenu_(me, 'review');
+  const year = String(Number(ctx.year) - 1);
+  const all = cached_('prev:' + year, () => readPrevNotes_(ctx.ss, year));
+  const seen = visibleEmpNos_(me);
+  // 2차 검토 내용은 응대담당에게 보내지 않는다 (화면의 2차 검토 칸과 같은 규칙)
+  const hide2 = me.role === '응대담당' && !me.isLeader && !me.isAdmin;
+  const notes = {};
+  Object.keys(all).forEach(emp => {
+    if (seen && !seen.has(emp)) return;
+    const v = hide2 ? all[emp].slice(0, 3).concat('', '') : all[emp];
+    if (v.some(Boolean)) notes[emp] = v;
+  });
+  return { year: year, keys: PREV_KEYS_, notes: notes };
 }
 
 /* ---------- 수정 중 잠금 ----------
@@ -763,7 +817,7 @@ function statusOf_(p) {
   if (String(p.missing || '').trim()) return '미비서류';
   if (!p.ehr) return '미제출';
   if (!p.verified) return '1차검토';
-  if (!p.review2) return '2차검토';
+  if (!p.done2) return '2차검토';
   return '검토완료';
 }
 

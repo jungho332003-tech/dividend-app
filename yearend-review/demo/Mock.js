@@ -41,11 +41,13 @@ window.MockApi = (function () {
     ['owner', '담당자', '', '담당', 'assign'], ['owner2', '2차검토 담당자', '', '담당', 'assign'],
     ['ehr', '시스템 등록', 'bool', '진행', 'first', '^(시스템등록|e-?hr등록)$'],
     ['verified', '1차검토', 'bool', '진행', 'first', '^(1차검토|(서류)?확인및검증)$'], ['review2', '2차검토', 'bool', '진행', 'second', '^2차(서류)?검토(여부)?$'],
+    ['applied', '수정 반영', 'bool', '진행', 'fix', '^수정(사항)?반영(확인|여부)?$'],
     ['rentLoanApply', '주택임차차입금(신청여부)', 'bool', '주택자금 · 월세', 'first'], ['mortApply', '장기주택저당차입금(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['mortNts', '장기주택 국세청자료 여부', 'bool', '주택자금 · 월세', 'first'], ['savingApply', '주택마련저축(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['savingNts', '주택마련저축 국세청자료 여부', 'bool', '주택자금 · 월세', 'first'], ['rentApply', '월세액(신청여부)', 'bool', '주택자금 · 월세', 'first'],
     ['note1', '특이사항', 'long', '1차 특이·수정사항', 'first'], ['fix1', '수정사항', 'long', '1차 특이·수정사항', 'first'], ['missing', '미비서류', 'long', '1차 특이·수정사항', 'first'],
     ['note2', '특이사항(2차)', 'long', '2차 검토', 'second'], ['fix2', '수정사항(2차)', 'long', '2차 검토', 'second'],
+    ['done2', '2차검토 완료', 'bool', '2차 검토', 'second', '^2차(검토)?완료(여부)?$'],
 ].map(([k, l, t, g, who, re, loose]) => ({ k, l, t, g, who, re: re || '', loose: !!loose }));
 
   const blank = () => { const p = {}; COLS.forEach(c => { p[c.k] = c.t === 'bool' ? false : ''; }); return p; };
@@ -53,6 +55,8 @@ window.MockApi = (function () {
   const person = (o) => {
     o.prevWork = !!(o.prevWork || o.prevCount);
     o.ehr = !!(o.ehr || o.arrived || o.manual); // 서류 도착여부 칸은 없어졌다
+    if (!('done2' in o)) o.done2 = !!o.review2; // 예시 데이터의 2차검토 체크는 완료로 본다
+    if (!('applied' in o)) o.applied = !!o.done2;
     ['manual', 'arrived', 'subgroup', 'prevCount', 'rentLoan', 'mort', 'mortPrev', 'saving', 'rent'].forEach(k => delete o[k]);
     const p = Object.assign(blank(), o); p.id = p.empNo; p.updated = p.updated || '2027-02-03 17:20'; p.editor = p.editor || p.owner || ''; return p; };
   let people = [
@@ -99,7 +103,7 @@ window.MockApi = (function () {
     { date: '2027-02-02 11:45', empNo: '20190722', name: '선우진', author: '박지호', kind: '메일', body: '휴직자 서류 제출 안내 메일 (회신용 주소 포함)' },
     { date: '2027-02-01 10:20', empNo: '20220103', name: '도아름', author: '박지호', kind: '전화', body: '배우자 연 소득 100만원 넘으면 배우자 카드는 공제 대상 아님 안내 (담당 배정 전 응대)' },
     { date: '2027-02-04 09:12', empNo: '20180115', name: '윤하람', author: '김도현', kind: '전화', body: '안경 영수증·12월 월세 이체 내역 2/5(금)까지 제출하기로 함' },
-    { date: '2027-02-03 16:40', empNo: '20210303', name: '문서아', author: '이수민', kind: '보완요청', body: '모친 장애인증명서 요청 메일 발송' },
+    { date: '2027-01-29 16:40', empNo: '20210303', name: '문서아', author: '이수민', kind: '보완요청', body: '모친 장애인증명서 요청 메일 발송' },
     { date: '2027-02-03 14:05', empNo: '20150702', name: '서지안', author: '김도현', kind: '메신저', body: '부친 중복공제 여부 문의 → 동생은 공제 안 하기로 확인' },
     { date: '2027-02-03 11:30', empNo: '20130612', name: '권도윤', author: '박지호', kind: '방문', body: '기부금 영수증 사본 가져옴. 원본 또는 기부처 발급 영수증 필요 안내' },
     { date: '2027-02-02 17:15', empNo: '20090817', name: '배준혁', author: '이수민', kind: '메일', body: '휴직자 연말정산 안내 메일 발송 (간소화 자료 제출 방법)' },
@@ -166,7 +170,7 @@ window.MockApi = (function () {
     '2025': {
       people: [
         old('1', '인사팀', '20110321', '오민재', '차장', '김도현', '최유나', '월세 공제 — 계약서 확인'),
-        old('2', '재무팀', '20150702', '서지안', '과장', '김도현', '최유나', '장기주택저당차입금 이자상환증명서 확인'),
+        Object.assign(old('2', '재무팀', '20150702', '서지안', '과장', '김도현', '최유나', '장기주택저당차입금 이자상환증명서 확인'), { fix1: '부친 기본공제 제외 (동생이 공제)', note2: '중복공제 — 매년 확인 필요' }),
         old('3', '영업1팀', '20180115', '윤하람', '사원', '이수민', '한서준', ''),
         old('4', '개발팀', '20160222', '조은우', '대리', '이수민', '최유나', '주택임차차입금'),
         old('5', '총무팀', '20090817', '배준혁', '부장', '박지호', '한서준', '부친 경로우대 추가공제'),
@@ -222,6 +226,7 @@ window.MockApi = (function () {
     const takes = !cur.owner && patch.owner === m.name;
     if (c.who === 'assign') return c.k === 'owner' && takes;
     if (c.who === 'second') return cur.owner2 === m.name;
+    if (c.who === 'fix' && cur.owner2 === m.name) return true;
     return cur.owner === m.name || takes;
   }
   function register(area, ref, refLabel, list, m, memo) {
@@ -338,6 +343,12 @@ window.MockApi = (function () {
         p.updated = stamp(); p.editor = m.name;
       });
       return { people: myPeople(m), updatedCount };
+    },
+    apiPrevNotes() {
+      const y = String(Number(curYear()) - 1), st = stores[y], keys = ['note1', 'fix1', 'missing', 'note2', 'fix2'], notes = {};
+      const m = meInfo(), hide2 = m.role === '응대담당' && !m.isLeader && !m.isAdmin;
+      (st ? st.people : []).forEach(p => { const v = keys.map((k, i) => hide2 && i > 2 ? '' : String(p[k] || '')); if (p.empNo && v.some(Boolean)) notes[p.empNo] = v; });
+      return { year: y, keys, notes };
     },
     apiPersonHistory(id) { const p = people.find(x => x.id === id); return history.filter(h => h.id === (p ? p.empNo || p.id : id)).slice().reverse(); },
     apiEditLog(ref, kind, body) {

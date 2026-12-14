@@ -563,6 +563,14 @@
   .subtabs button[aria-selected="true"] .tab-n { background: var(--accent-soft); color: var(--accent-2); }
   .filters button { border: 1px solid var(--line); background: var(--panel); border-radius: 99px; cursor: pointer; padding: 3px 11px; font-size: 12.5px; }
   .sheet-grid td { text-align: center; white-space: nowrap; }
+  .age { display: inline-block; margin-left: 4px; font-size: 11.5px; color: var(--muted); font-weight: 500; }
+  .age.late { color: var(--warn-ink); font-weight: 700; }
+  .filter-sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+  .done2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 4px; }
+  details.prev { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; color: var(--ink-2); margin: 4px 0; }
+  details.prev summary { cursor: pointer; font-weight: 600; color: var(--muted); font-size: 12.5px; }
+  details.prev div { margin-top: 4px; white-space: pre-wrap; }
+  details.prev b { color: var(--muted); font-weight: 600; margin-right: 6px; }
   .sheet-grid td.note { min-width: 160px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; text-align: left; color: var(--ink-2); }
 
   /* 공지 알림 (한 줄) */
@@ -920,6 +928,7 @@
   function setData(data) {
     D = data;
     D.people = unpackPeople(D.people);
+    prevNotes = null; prevLoading = null; // 작년 기록은 접속자·연도마다 다시 받는다
   }
 
   /** 서버가 페이지에 넣어 보낸 첫 화면 데이터 (없거나 이미 썼으면 null) */
@@ -1035,9 +1044,37 @@
     if (String(p.missing || '').trim()) return 'supp';
     if (!p.ehr) return 'none';
     if (!p.verified) return 'review';
-    if (!p.review2) return 'wait2';
+    if (!p.done2) return 'wait2';
     return 'done';
   }
+  /** 수정사항(1차·2차)이 있는데 다른 시스템에 아직 반영 체크를 안 한 사람 */
+  const hasFix = p => !!(String(p.fix1 || '').trim() || (can2nd() && String(p.fix2 || '').trim()));
+  const unapplied = p => hasFix(p) && !p.applied;
+  /**
+   * 보완 요청 후 지난 날: 미비서류가 남아 있고, 그 사람의 가장 최근 응대기록이 「보완요청」이면 그 날부터 센다.
+   * 요청 뒤에 다른 응대기록(전화·메일 등)이 있으면 회신이 온 것으로 보고 세지 않는다.
+   */
+  const SUPP_LATE = 3;
+  let suppMemo = null;
+  function suppSince() {
+    if (suppMemo && suppMemo.logs === D.logs && suppMemo.n === D.logs.length && suppMemo.day === todayKey()) return suppMemo.m;
+    const last = {}, m = {}, today = pdate(todayKey());
+    // 사람마다 가장 최근 응대기록 (방금 남겨 아직 일시가 없는 기록이 가장 최근)
+    D.logs.forEach(l => {
+      if (!l.empNo) return;
+      const d = /^\d{4}-\d\d-\d\d/.test(l.date) ? l.date : '9999';
+      if (!last[l.empNo] || d > last[l.empNo].d) last[l.empNo] = { d, kind: l.kind };
+    });
+    Object.keys(last).forEach(e => { const x = last[e]; m[e] = x.kind !== '보완요청' ? null : x.d === '9999' ? 0 : Math.max(0, Math.round((today - pdate(x.d.slice(0, 10))) / 864e5)); });
+    suppMemo = { logs: D.logs, n: D.logs.length, day: todayKey(), m };
+    return m;
+  }
+  const suppDays = p => { if (!String(p.missing || '').trim() || !p.empNo) return null; const d = suppSince()[p.empNo]; return d == null ? null : d; };
+  const lateSupp = p => { const d = suppDays(p); return d != null && d >= SUPP_LATE; };
+  const suppAge = p => { const d = suppDays(p); return d == null ? '' : `<span class="age ${d >= SUPP_LATE ? 'late' : ''}" title="보완 요청 뒤 응대기록이 없습니다">요청 ${d ? d + '일' : '오늘'}</span>`; };
+  /** 상태 말고 따로 거르는 목록: 수정 미반영, 보완 회신 대기 */
+  const EXTRA_FILTERS = { nofix: ['수정 미반영', unapplied], late: [`회신 대기 ${SUPP_LATE}일+`, lateSupp] };
+  const statusMatch = (p, k) => k === 'all' || (EXTRA_FILTERS[k] ? EXTRA_FILTERS[k][1](p) : pStatus(p) === k);
   const statusChip = p => { const [l, c] = STATUS[pStatus(p)]; return `<span class="chip ${c}">${l}</span>`; };
   const isMine = p => !!D.me.name && (p.owner === D.me.name || p.owner2 === D.me.name);
   /** 내가 지금 손대야 하는 대상자: 1차 담당인데 아직 검증 전/미비서류, 또는 2차 담당인데 2차 대기 */
@@ -1057,6 +1094,7 @@
     const takes = !p.owner && draftOwner === D.me.name;
     if (c.who === 'assign') return c.k === 'owner' && !p.owner;
     if (c.who === 'second') return p.owner2 === D.me.name;
+    if (c.who === 'fix' && p.owner2 === D.me.name) return true;
     return p.owner === D.me.name || takes;
   }
 
@@ -1148,13 +1186,15 @@
     const done = cnt('done');
     const pct = P.length ? Math.round(done / P.length * 100) : 0;
     const leave = P.filter(p => p.leave).length;
+    const late = P.filter(lateSupp).length, nofix = P.filter(unapplied).length;
 
     const stat = (label, value, sub, onclick, cls) => `<button class="stat ${cls || ''}" onclick="${onclick}"><span class="stat-l">${label}</span><span class="stat-v">${value}</span><span class="stat-s">${sub}</span></button>`;
     const kpis = `
       <div class="stats">
         ${stat('검토 대상', `${P.length}<small>명</small>`, [cnt('none') ? `미제출 ${cnt('none')}명` : '', leave ? `휴직 ${leave}명` : '', gone ? `퇴사 ${gone}명 제외` : ''].filter(Boolean).join(' · ') || '전체', "reviewTab='all';reviewStatus='all';reviewEmp='';go('review')")}
-        ${stat('미비서류', `${cnt('supp')}<small>명</small>`, '보완 요청', "reviewTab='all';reviewStatus='supp';go('review')", cnt('supp') ? 'warn' : '')}
+        ${stat('미비서류', `${cnt('supp')}<small>명</small>`, late ? `회신 대기 ${SUPP_LATE}일+ ${late}명` : '보완 요청', `reviewTab='all';reviewStatus='${late ? 'late' : 'supp'}';go('review')`, cnt('supp') ? 'warn' : '')}
         ${stat('2차검토', `${cnt('wait2')}<small>명</small>`, '1차검토 완료', "reviewTab='all';reviewStatus='wait2';go('review')")}
+        ${stat('수정 미반영', `${nofix}<small>명</small>`, nofix ? '수정사항 반영 확인 전' : '모두 반영', "reviewTab='all';reviewStatus='nofix';go('review')", nofix ? 'warn' : '')}
         <button class="stat done" onclick="reviewTab='all';reviewStatus='done';go('review')"><span class="stat-l">검토완료</span><span class="stat-v">${pct}<small>%</small></span><span class="stat-s">${done} / ${P.length}명</span><span class="meter"><i style="width:${pct}%"></i></span></button>
       </div>`;
 
@@ -1374,7 +1414,7 @@
   function reviewFiltered() {
     const q = reviewQuery.trim().toLowerCase();
     return reviewBase()
-      .filter(p => reviewStatus === 'all' || pStatus(p) === reviewStatus)
+      .filter(p => statusMatch(p, reviewStatus))
       .filter(p => !reviewEmp || empState(p) === reviewEmp)
       .filter(p => !q || [p.empNo, p.name, p.dept, p.phone, p.email, p.missing, p.note1, show2nd(p) ? p.note2 : ''].join(' ').toLowerCase().includes(q))
       .sort(reviewCompare);
@@ -1406,7 +1446,7 @@
     // 대상자가 많으면 처음에는 앞 200명만 그리고 「더 보기」로 늘린다 (검색·필터는 전체 대상)
     // 검토 상태·특이사항은 성명 바로 옆 (가로로 밀지 않아도 보이게), 나머지 기본 정보는 그 뒤
     const BASIC = ['no', 'dept', 'empNo', 'name', 'status', 'note', 'payArea', 'rank', 'phone', 'email', 'leave'];
-    const cell = (p, k) => k === 'leave' ? `<td>${empChip(p)}</td>` : k === 'status' ? `<td>${statusChip(p)}</td>`
+    const cell = (p, k) => k === 'leave' ? `<td>${empChip(p)}</td>` : k === 'status' ? `<td class="nowrap">${statusChip(p)}${suppAge(p)}</td>`
       : k === 'note' ? `<td class="note" title="${esc(noteOf(p))}">${esc(noteOf(p))}</td>` : `<td class="${k === 'name' ? 'nm' : ''}">${esc(p[k])}</td>`;
     const shown = list.slice(0, reviewLimit);
     const pick = isLead() && !ro();
@@ -1527,8 +1567,9 @@
     }
     const base = reviewBase();
     const owners = [...new Set(D.people.flatMap(p => [p.owner, p.owner2]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
-    const chips = [['all', '전체']].concat(Object.keys(STATUS).map(k => [k, STATUS[k][0]]))
-      .map(([k, l]) => `<button aria-pressed="${reviewStatus === k}" onclick="reviewStatus='${k}';reviewLimit=PAGE_ROWS;render()">${l} ${k === 'all' ? base.length : base.filter(p => pStatus(p) === k).length}</button>`).join('');
+    const chip = ([k, l]) => `<button aria-pressed="${reviewStatus === k}" onclick="reviewStatus='${k}';reviewLimit=PAGE_ROWS;render()">${l} ${k === 'all' ? base.length : base.filter(p => statusMatch(p, k)).length}</button>`;
+    const chips = [['all', '전체']].concat(Object.keys(STATUS).map(k => [k, STATUS[k][0]])).map(chip).join('')
+      + `<span class="filter-sep"></span>` + Object.keys(EXTRA_FILTERS).map(k => chip([k, EXTRA_FILTERS[k][0]])).join('');
     return head + `
       <section class="panel">
         <div class="search-row">
@@ -1566,6 +1607,7 @@
   function fieldHtml(p, c) {
     const id = 'pf_' + c.k;
     const off = !canEdit(p, c, draftOwner);
+    if (c.k === 'done2') return done2Html(p, id, off);
     if (c.t === 'bool') return `<label class="${off ? 'off' : ''}"><input type="checkbox" class="check" id="${id}" ${p[c.k] ? 'checked' : ''} ${off ? 'disabled' : ''}> ${esc(c.l)}</label>`;
     if (c.t === 'long') return `<div class="fld"><label for="${id}">${esc(c.l)}</label><textarea class="field-in" id="${id}" ${off ? 'disabled' : ''} style="min-height:64px">${esc(p[c.k])}</textarea>${c.k === 'missing' && !ro() ? '<button type="button" class="linkish" style="align-self:flex-start;font-weight:600;font-size:12.5px" onclick="copySupp()">보완 요청 문구 복사</button>' : ''}</div>`;
     if (c.who === 'assign') {
@@ -1582,10 +1624,27 @@
     const bools = cs.filter(c => c.t === 'bool'), longs = cs.filter(c => c.t === 'long'), shorts = cs.filter(c => !c.t);
     const who = cs[0].who;
     const note = who === 'lead' ? '' : who === 'second' ? `2차: ${p.owner2 || '미지정'}` : who === 'first' ? `1차: ${p.owner || draftOwner || '미지정'}` : '';
+    // 2차 검토 칸은 특이·수정사항을 먼저 적고 맨 아래 「2차검토 완료」를 누른다
+    const boolBox = bools.length ? (g === '2차 검토' ? bools.map(c => fieldHtml(p, c)).join('') : `<div class="bools">${bools.map(c => fieldHtml(p, c)).join('')}</div>`) : '';
     return `<div class="sec">${esc(g)}<span>${esc(note)}</span></div>
       ${shorts.length ? `<div class="three">${shorts.map(c => fieldHtml(p, c)).join('')}</div>` : ''}
-      ${bools.length ? `<div class="bools">${bools.map(c => fieldHtml(p, c)).join('')}</div>` : ''}
-      ${longs.map(c => fieldHtml(p, c)).join('')}`;
+      ${g === '2차 검토' ? '' : boolBox}
+      ${longs.map(c => fieldHtml(p, c)).join('')}
+      ${g === '2차 검토' ? boolBox : ''}`;
+  }
+
+  /** 2차검토 완료: 체크박스 대신 단추 (누르면 저장까지). 완료된 뒤에는 「완료 취소」 */
+  function done2Html(p, id, off) {
+    const box = `<input type="checkbox" id="${id}" hidden ${p.done2 ? 'checked' : ''} ${off ? 'disabled' : ''}>`;
+    if (p.done2) return `<div class="done2">${box}<span class="chip ok">✓ 2차검토 완료</span>${off ? '' : '<button type="button" class="btn small" onclick="finish2(false)">완료 취소</button>'}</div>`;
+    return off ? box : `<div class="done2">${box}<button type="button" class="btn primary" onclick="finish2(true)">2차검토 완료</button><span class="hint">누르면 저장되고 검토완료로 바뀝니다.</span></div>`;
+  }
+  function finish2(on) {
+    const d = $('#pf_done2'), r = $('#pf_review2');
+    if (!d || d.disabled) return;
+    d.checked = on;
+    if (on && r && !r.disabled) r.checked = true;
+    savePerson();
   }
 
   /**
@@ -1596,8 +1655,28 @@
   const can2nd = () => isLead() || D.me.role !== '응대담당';
   function show2nd(p) { return can2nd(); }
   /** 대상자 화면에서 2차 검토 칸을 펼칠지: 2차검토를 체크했거나 이미 2차 내용이 있으면 */
-  const open2nd = p => !!(p.review2 || String(p.note2 || '').trim() || String(p.fix2 || '').trim());
+  const open2nd = p => !!(p.review2 || p.done2 || String(p.note2 || '').trim() || String(p.fix2 || '').trim());
 
+
+  /* ---------- 작년 특이사항: 같은 사원번호의 지난 연도 기록 (연도마다 한 번만 받아 둔다) ---------- */
+  let prevNotes = null, prevLoading = null;
+  function loadPrev() {
+    if (prevLoading === D.year) return;
+    const y = prevLoading = D.year;
+    call('apiPrevNotes').then(r => {
+      if (D.year !== y) return;
+      prevNotes = Object.assign({ forYear: y }, r);
+      const box = $('#pPrev'); if (box && curPerson) box.innerHTML = prevHtml(curPerson);
+    }).catch(() => { if (prevLoading === y) prevLoading = null; });
+  }
+  const PREV_LABELS = { note1: '특이사항', fix1: '수정사항', missing: '미비서류', note2: '특이사항(2차)', fix2: '수정사항(2차)' };
+  function prevHtml(p) {
+    if (!prevNotes || prevNotes.forYear !== D.year) return '';
+    const v = prevNotes.notes[p.empNo];
+    if (!v) return '';
+    const rows = prevNotes.keys.map((k, i) => v[i] ? `<div><b>${PREV_LABELS[k]}</b> ${esc(v[i])}</div>` : '').join('');
+    return `<details class="prev" open><summary>작년(${esc(prevNotes.year)}년 귀속) 기록</summary>${rows}</details>`;
+  }
 
   function openPerson(id, force) {
     const p = D.people.find(x => x.id === id);
@@ -1662,7 +1741,7 @@
     openModal(`
       <div class="phead">
         <div class="phead-top"><div class="phead-title">
-        <h3>${esc(p.name)} <span style="font-weight:400;color:var(--muted);font-size:14px">${esc(p.empNo)}${p.rank ? ` · ${esc(p.rank)}` : ''}</span> ${empChip(p)} ${statusChip(p)}</h3>
+        <h3>${esc(p.name)} <span style="font-weight:400;color:var(--muted);font-size:14px">${esc(p.empNo)}${p.rank ? ` · ${esc(p.rank)}` : ''}</span> ${empChip(p)} ${statusChip(p)}${suppAge(p)}</h3>
         <p class="sub">최종 수정 ${esc(p.updated || '-')}${p.editor ? ` (${esc(p.editor)})` : ''}</p>
         </div>
         <div class="modal-actions">
@@ -1678,6 +1757,7 @@
         ${ro() ? `<div class="notice">🔒 ${esc(D.year)}년 귀속은 마감되어 조회만 할 수 있습니다.</div>` : ''}
         ${!ro() && !editable && !canTake ? `<div class="notice">보기만 할 수 있습니다 (1차 ${esc(p.owner || '미지정')} · 2차 ${esc(p.owner2 || '미지정')}). 응대기록은 남길 수 있습니다.</div>` : ''}
         ${groupHtml(p, '기본 정보')}
+        <div id="pPrev">${prevHtml(p)}</div>
         ${groups.map(g => g === '2차 검토' ? `<div id="sec2" class="form" ${open2nd(p) ? '' : 'hidden'}>${groupHtml(p, g)}</div>` : groupHtml(p, g)).join('')}
 
       </form>
@@ -1694,9 +1774,13 @@
     // 진행 칸의 2차검토를 체크하면 2차 검토 칸이 열린다 (2차 내용이 있으면 계속 열려 있음)
     const r2 = $('#pf_review2'), s2 = $('#sec2');
     if (r2 && s2) r2.onchange = () => {
-      s2.hidden = !r2.checked && !['#pf_note2', '#pf_fix2'].some(id => $(id) && $(id).value.trim());
+      s2.hidden = !r2.checked && !($('#pf_done2') && $('#pf_done2').checked) && !['#pf_note2', '#pf_fix2'].some(id => $(id) && $(id).value.trim());
       if (r2.checked) s2.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
+    // 수정사항을 고치면 「수정 반영」 체크를 푼다 (바뀐 내용을 다시 반영해야 하므로)
+    const ap = $('#pf_applied');
+    if (ap && !ap.disabled) ['fix1', 'fix2'].forEach(k => { const el = $('#pf_' + k); if (el) el.addEventListener('input', () => { if (ap.checked && el.value.trim() !== String(p[k] || '').trim()) { ap.checked = false; toast('수정사항이 바뀌어 「수정 반영」 체크를 풀었습니다. 반영한 뒤 다시 체크해 주세요.'); } }); });
+    if (!prevNotes || prevNotes.forYear !== D.year) loadPrev();
     // 휴직·퇴사는 둘 중 하나만
     [['pf_leave', 'pf_retired'], ['pf_retired', 'pf_leave']].forEach(([a, b]) => { const x = $('#' + a), y = $('#' + b); if (x && y) x.onchange = () => { if (x.checked && !y.disabled) y.checked = false; }; });
     if ($('#logForm')) $('#logForm').onsubmit = e => { e.preventDefault(); addLog(); };
