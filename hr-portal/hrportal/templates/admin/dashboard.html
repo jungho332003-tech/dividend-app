@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}관리 대시보드{% endblock %}
+{% block content %}
+<h1>인사팀 관리</h1>
+
+<div class="stats">
+  <a class="stat" href="{{ url_for('admin.users', status='active') }}"><b>{{ stats.active }}</b><span>활성 사용자</span></a>
+  <a class="stat" href="{{ url_for('admin.users', status='admin') }}"><b>{{ stats.admins }}</b><span>관리자</span></a>
+  <a class="stat {{ 'warn' if stats.locked }}" href="{{ url_for('admin.users', status='locked') }}"><b>{{ stats.locked }}</b><span>잠긴 계정</span></a>
+  <a class="stat {{ 'warn' if stats.no_role }}" href="{{ url_for('admin.users', role='none') }}"><b>{{ stats.no_role }}</b><span>권한그룹 미지정</span></a>
+  <a class="stat" href="{{ url_for('admin.datasets') }}"><b>{{ stats.payrolls }}</b><span>급여대장</span></a>
+  <a class="stat {{ 'warn' if stats.pending }}" href="{{ url_for('admin.datasets') }}"><b>{{ stats.pending }}</b><span>비공개·예약 급여대장</span></a>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>현재 자료</h2>
+    <dl class="kv compact">
+      <dt>사원대장</dt>
+      <dd>{% if emp_ds %}<a href="{{ url_for('admin.dataset_detail', ds_id=emp_ds.id) }}">{{ emp_ds.title }}</a> ({{ emp_ds.row_count }}명)
+          {% else %}<span class="muted">없음</span> — <a href="{{ url_for('admin.upload', kind='employee') }}">업로드</a>{% endif %}</dd>
+      <dt>최근 급여대장</dt>
+      <dd>{% if latest_pay %}<a href="{{ url_for('admin.dataset_detail', ds_id=latest_pay.id) }}">{{ latest_pay.title }}</a>
+          {% if not latest_pay.published %}<span class="badge badge-gray">비공개</span>
+          {% elif latest_pay.publish_at %}<span class="badge badge-warn">예약 {{ latest_pay.publish_at|replace('T',' ') }}</span>{% endif %}
+          {% else %}<span class="muted">없음</span>{% endif %}</dd>
+    </dl>
+    <div class="actions">
+      <a class="btn btn-primary" href="{{ url_for('admin.upload') }}">자료 업로드</a>
+      <a class="btn" href="{{ url_for('admin.user_sync') }}">사원대장 → 계정 동기화</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>확인이 필요한 항목</h2>
+    <ul class="checklist">
+      {% if not emp_ds %}<li class="warn">사원대장을 업로드하고 계정 동기화를 진행하세요.</li>{% endif %}
+      {% if stats.no_role %}<li class="warn">권한그룹이 없는 사용자 {{ stats.no_role }}명 — <a href="{{ url_for('admin.users', role='none') }}">지정하기</a></li>{% endif %}
+      {% if stats.locked %}<li class="warn">잠긴 계정 {{ stats.locked }}개 — <a href="{{ url_for('admin.users', status='locked') }}">확인</a></li>{% endif %}
+      {% for w in perm_warnings %}
+      <li class="warn">‘{{ w.role.name }}’ {{ w.text }} — <a href="{{ url_for('admin.role_edit', role_id=w.role.id) }}">설정</a></li>
+      {% endfor %}
+      {% if stats.never %}<li>아직 한 번도 로그인하지 않은 사용자 {{ stats.never }}명</li>{% endif %}
+      <li class="muted">접속기록은 월 1회 이상 점검하세요. — <a href="{{ url_for('admin.logs') }}">접속기록</a></li>
+    </ul>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>최근 접속기록</h2><a href="{{ url_for('admin.logs') }}">전체 보기 →</a></div>
+  {% include "admin/_log_table.html" %}
+</section>
+{% endblock %}

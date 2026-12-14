@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ '사용자 수정' if user else '사용자 등록' }}{% endblock %}
+{% block content %}
+<a class="muted small" href="{{ url_for('admin.users') }}">← 사용자 목록</a>
+<h1>{{ '사용자 수정' if user else '사용자 개별 등록' }}</h1>
+
+<div class="grid2">
+<form method="post" class="card stack">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="row2">
+    <label>사번(아이디)
+      <input type="text" name="emp_no" value="{{ form.emp_no }}" {{ 'readonly' if user else 'required' }}>
+    </label>
+    <label>이름 <input type="text" name="name" value="{{ form.name }}" required></label>
+  </div>
+  <div class="row2">
+    <label>소속 부서 <input type="text" name="department" value="{{ form.department }}"></label>
+    <label>권한그룹
+      <select name="role_id">
+        <option value="">(미지정 — 자료 접근 불가)</option>
+        {% for r in roles %}<option value="{{ r.id }}" {{ 'selected' if form.role_id == r.id }}>{{ r.name }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <label>관리 부서 (선택, 쉼표로 구분)
+    <input type="text" name="managed_depts" value="{{ form.managed_depts }}" placeholder="예: 영업1팀, 영업2팀">
+    <span class="hint">권한그룹의 행 범위가 ‘소속(관리) 부서’일 때 사용됩니다. 비우면 소속 부서만 봅니다.</span>
+  </label>
+  <label class="check"><input type="checkbox" name="is_admin" value="1" {{ 'checked' if form.is_admin }}> 관리자 (업로드·사용자·권한·접속기록 관리)</label>
+  {% if user %}
+  <label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if form.is_active }}> 활성 계정 (해제하면 즉시 로그아웃되고 로그인 불가)</label>
+  {% endif %}
+  <button class="btn btn-primary">{{ '저장' if user else '등록하고 임시 비밀번호 발급' }}</button>
+</form>
+
+{% if user %}
+<section class="card">
+  <h2>계정 관리</h2>
+  <dl class="kv compact">
+    <dt>최근 로그인</dt><dd>{{ user.last_login_at or '없음' }}</dd>
+    <dt>비밀번호 변경</dt><dd>{{ user.pw_changed_at or '변경 이력 없음' }}{% if user.must_change_pw %} <span class="badge badge-warn">다음 로그인 시 변경 필요</span>{% endif %}</dd>
+    <dt>잠금</dt><dd>{% if user.locked_until and user.locked_until > now %}<span class="badge badge-danger">{{ user.locked_until[:16] }}까지 잠김</span>{% else %}없음{% endif %}</dd>
+    <dt>등록일</dt><dd>{{ user.created_at }}</dd>
+  </dl>
+  <div class="actions">
+    <form method="post" action="{{ url_for('admin.user_reset', uid=user.id) }}"
+          data-confirm="{{ user.name }}({{ user.emp_no }})의 비밀번호를 초기화하고 임시 비밀번호를 발급합니다. 계속할까요?">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn">비밀번호 초기화</button>
+    </form>
+    {% if user.locked_until and user.locked_until > now %}
+    <form method="post" action="{{ url_for('admin.user_unlock', uid=user.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn">잠금 해제</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="{{ url_for('admin.logs', q=user.emp_no) }}">이 사용자의 접속기록</a>
+  </div>
+</section>
+{% endif %}
+</div>
+{% endblock %}

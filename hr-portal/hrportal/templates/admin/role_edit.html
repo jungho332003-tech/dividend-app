@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}권한그룹 · {{ role.name }}{% endblock %}
+{% block content %}
+<a class="muted small" href="{{ url_for('admin.roles') }}">← 권한그룹 목록</a>
+<h1>권한그룹 설정 <small class="muted">· 소속 {{ members }}명</small></h1>
+
+<form method="post" class="stack">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <section class="card">
+    <div class="row2">
+      <label>이름 <input type="text" name="name" value="{{ role.name }}" required maxlength="50"></label>
+      <label>설명 <input type="text" name="description" value="{{ role.description }}" maxlength="200"></label>
+    </div>
+  </section>
+
+  {% for kind, label in KINDS.items() %}
+  {% set p = 'emp' if kind == 'employee' else 'pay' %}
+  <section class="card">
+    <div class="card-head"><h2>{{ label }}</h2></div>
+    <div class="row2">
+      <label>볼 수 있는 행(직원)
+        <select name="{{ p }}_scope">
+          {% for v, l in SCOPES.items() %}<option value="{{ v }}" {{ 'selected' if role[p ~ '_scope'] == v }}>{{ l }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>앞으로 새로 생기는 컬럼의 기본값
+        <select name="{{ p }}_default">
+          {% for v, l in LEVELS.items() %}<option value="{{ v }}" {{ 'selected' if role[p ~ '_default'] == v }}>{{ l }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+
+    {% set cols = matrices[kind] %}
+    <input type="hidden" name="{{ kind }}_count" value="{{ cols|length }}">
+    {% if cols %}
+    <div class="toolbar no-print">
+      <span class="muted small">한 번에 설정:</span>
+      <button type="button" class="btn btn-sm" data-set-level="show" data-kind="{{ kind }}">모두 표시</button>
+      <button type="button" class="btn btn-sm" data-set-level="hide" data-kind="{{ kind }}">모두 숨김</button>
+      <button type="button" class="btn btn-sm" data-mask-sensitive data-kind="{{ kind }}">민감·개인정보 → 마스킹</button>
+    </div>
+    <div class="table-wrap">
+    <table class="data matrix" data-matrix="{{ kind }}">
+      <thead><tr><th>컬럼</th><th class="center">표시</th><th class="center">마스킹</th><th class="center">숨김</th></tr></thead>
+      <tbody>
+      {% for c in cols %}
+        {% set i = loop.index0 %}
+        <tr data-tag="{{ c.tag }}">
+          <td>
+            <input type="hidden" name="{{ kind }}_col_{{ i }}" value="{{ c.name }}">
+            {{ c.name }}
+            {% if c.tag == 'sensitive' %}<span class="tag tag-sensitive">민감</span>{% elif c.tag == 'personal' %}<span class="tag tag-personal">개인</span>{% endif %}
+            {% if not c.explicit %}<span class="tag">기본값</span>{% endif %}
+          </td>
+          {% for lv in ('show', 'mask', 'hide') %}
+          <td class="center"><input type="radio" name="{{ kind }}_lvl_{{ i }}" value="{{ lv }}" {{ 'checked' if c.level == lv }} aria-label="{{ c.name }} {{ LEVELS[lv] }}"></td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted">아직 업로드된 {{ label }}이(가) 없어 컬럼 목록이 없습니다. 업로드 후 컬럼별로 설정할 수 있습니다.</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  <div class="callout small">
+    <b>마스킹 예시</b> — 주민번호 900101-1******, 휴대폰 010-****-5678, 계좌 ********5678, 성명 홍*동, 금액 ***, 생년월일 1990-**-**
+  </div>
+  <div class="actions">
+    <button class="btn btn-primary">저장</button>
+  </div>
+</form>
+
+<form method="post" action="{{ url_for('admin.role_delete', role_id=role.id) }}" class="danger-zone"
+      data-confirm="‘{{ role.name }}’ 권한그룹을 삭제할까요?">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <button class="btn btn-sm btn-danger">권한그룹 삭제</button>
+</form>
+{% endblock %}

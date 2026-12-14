@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ ds.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="muted small no-print" href="{{ url_for('portal.home') }}">← 내 자료</a>
+    <h1>{{ ds.title }}</h1>
+    <p class="muted">
+      {{ kind_label }} · 조회 범위: {{ SCOPES[scope] }}
+      {% if ds.pay_date %} · 지급일 {{ ds.pay_date }}{% endif %}
+      · 조회자 {{ g.user.name }}({{ g.user.emp_no }})
+    </p>
+  </div>
+  <div class="actions no-print">
+    {% if rows %}
+    <button type="button" class="btn" data-print>인쇄</button>
+    <a class="btn btn-primary" href="{{ url_for('portal.download', ds_id=ds.id) }}">엑셀 다운로드</a>
+    {% endif %}
+  </div>
+</div>
+{% if ds.notice %}<div class="flash flash-info">{{ ds.notice }}</div>{% endif %}
+
+{% if not rows or not columns %}
+  <div class="card"><p class="muted">
+    {% if not columns %}이 권한그룹에 공개된 항목이 없습니다. 인사팀에 문의하세요.
+    {% elif scope == 'self' %}이 자료에는 본인({{ g.user.emp_no }})의 데이터가 없습니다.
+    {% else %}조회 가능한 데이터가 없습니다.{% endif %}
+  </p></div>
+{% elif rows|length == 1 %}
+  {# 한 명분(본인 급여명세 등)은 명세서 형태로 #}
+  <div class="card slip">
+    <dl class="kv">
+      {% for c in columns %}
+        <dt>{{ c }}</dt>
+        <dd class="{{ rows[0][loop.index0]|cellclass(c) }}">{{ rows[0][loop.index0]|fmt(c) }}</dd>
+      {% endfor %}
+    </dl>
+  </div>
+{% else %}
+  <div class="toolbar no-print">
+    <input type="search" placeholder="이 표에서 검색 (이름, 부서 등)" data-filter-table="#data-table">
+    <span class="muted small"><span data-filter-count>{{ rows|length }}</span> / {{ rows|length }}명</span>
+  </div>
+  <div class="table-wrap tall">
+  <table class="data sticky" id="data-table">
+    <thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>{% for v in r %}<td class="{{ v|cellclass(columns[loop.index0]) }}">{{ v|fmt(columns[loop.index0]) }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endif %}
+{% endblock %}

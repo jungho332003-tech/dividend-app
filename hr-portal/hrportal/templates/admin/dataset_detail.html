@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}{{ ds.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="muted small" href="{{ url_for('admin.datasets') }}">← 자료 목록</a>
+    <h1>{{ ds.title }}</h1>
+    <p class="muted">{{ KINDS[ds.kind] }} · {{ ds.row_count }}행 · {{ columns|length }}개 컬럼
+      · 업로드 {{ ds.uploaded_at[:16] }} ({{ ds.uploaded_by }}) · 원본 {{ ds.source_filename }} / 시트 ‘{{ ds.sheet_name }}’ {{ ds.header_row }}행 머리글</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('admin.dataset_download', ds_id=ds.id) }}">원본 전체 다운로드</a>
+    {% if ds.kind == 'employee' %}<a class="btn btn-primary" href="{{ url_for('admin.user_sync') }}">이 사원대장으로 계정 동기화</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>직원 공개</h2>
+    <p>현재 상태:
+      {% if not ds.published %}<span class="badge badge-gray">비공개</span>
+      {% elif ds.publish_at and ds.publish_at > now %}<span class="badge badge-warn">예약 {{ ds.publish_at|replace('T', ' ') }}</span>
+      {% else %}<span class="badge badge-ok">공개 중</span>{% endif %}
+      {% if ds.pay_date %} · 지급일 {{ ds.pay_date }}{% endif %}
+    </p>
+    {% if ds.notice %}<p class="notice">{{ ds.notice }}</p>{% endif %}
+    <form method="post" action="{{ url_for('admin.dataset_publish', ds_id=ds.id) }}" class="inline-form">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn btn-sm" name="action" value="now">즉시 공개</button>
+      <button class="btn btn-sm" name="action" value="hold">비공개로 전환</button>
+      <input type="datetime-local" name="publish_at" value="{{ ds.publish_at or '' }}" aria-label="예약 일시">
+      <button class="btn btn-sm" name="action" value="later">예약 공개</button>
+    </form>
+    <form method="post" action="{{ url_for('admin.dataset_delete', ds_id=ds.id) }}" class="danger-zone"
+          data-confirm="‘{{ ds.title }}’을(를) 삭제합니다. 되돌릴 수 없습니다. 계속할까요?">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button class="btn btn-sm btn-danger">자료 삭제</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>권한그룹별 공개 범위</h2>
+    <table class="data">
+      <thead><tr><th>권한그룹</th><th>행 범위</th><th class="right">표시</th><th class="right">마스킹</th><th class="right">숨김</th></tr></thead>
+      <tbody>
+      {% for s in summary %}
+        <tr><td><a href="{{ url_for('admin.role_edit', role_id=s.role.id) }}">{{ s.role.name }}</a></td>
+          <td>{{ SCOPES[s.scope] }}</td><td class="right">{{ s.show }}</td><td class="right">{{ s.mask }}</td><td class="right">{{ s.hide }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small">사번 컬럼: <b>{{ ds.key_column }}</b> · 부서 컬럼: <b>{{ ds.dept_column or '없음(사용자 계정의 부서로 판단)' }}</b></p>
+  </section>
+</div>
+
+<section class="card">
+  <h2>미리보기 <small class="muted">(앞 {{ preview|length }}행, 관리자 원본 — 조회 기록됨)</small></h2>
+  <div class="table-wrap tall">
+  <table class="data sticky">
+    <thead><tr>{% for c in columns %}<th>{{ c }}{% set t = c|coltag %}{% if t == 'sensitive' %} <span class="tag tag-sensitive">민감</span>{% elif t == 'personal' %} <span class="tag tag-personal">개인</span>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in preview %}
+      <tr>{% for v in r %}<td class="{{ v|cellclass(columns[loop.index0]) }}">{{ v|fmt(columns[loop.index0]) }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

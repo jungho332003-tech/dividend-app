@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}자료 업로드{% endblock %}
+{% block content %}
+<h1>자료 업로드</h1>
+<form method="post" enctype="multipart/form-data" class="card stack" data-upload-form>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+
+  <fieldset class="radios">
+    <legend>자료 종류</legend>
+    <label><input type="radio" name="kind" value="employee" {{ 'checked' if form.kind == 'employee' }}> 사원대장</label>
+    <label><input type="radio" name="kind" value="payroll" {{ 'checked' if form.kind != 'employee' }}> 급여대장</label>
+  </fieldset>
+
+  <label>파일 (.xlsx, .xls, .csv)
+    <input type="file" name="file" accept=".xlsx,.xlsm,.xls,.csv" required>
+  </label>
+
+  <div class="row2" data-kind-only="payroll">
+    <label>귀속월 <input type="month" name="period" value="{{ form.period }}"></label>
+    <label>지급일 (선택) <input type="date" name="pay_date" value="{{ form.pay_date }}"></label>
+  </div>
+  <div class="row2" data-kind-only="employee">
+    <label>기준일 <input type="date" name="base_date" value="{{ form.base_date }}"></label>
+    <span></span>
+  </div>
+
+  <label>제목 (비우면 자동: “2026년 12월 급여대장”, “사원대장 (2026-12-14 기준)”)
+    <input type="text" name="title" value="{{ form.title }}" maxlength="100" placeholder="예: 2026년 12월 상여금">
+  </label>
+  <label>직원 안내문 (선택)
+    <input type="text" name="notice" value="{{ form.notice }}" maxlength="1000" placeholder="예: 문의는 인사팀 김OO (내선 1234)">
+  </label>
+
+  <fieldset class="radios">
+    <legend>직원 공개</legend>
+    <label><input type="radio" name="publish" value="now" {{ 'checked' if form.publish in ('now', '', None) }}> 즉시 공개</label>
+    <label><input type="radio" name="publish" value="later" {{ 'checked' if form.publish == 'later' }}> 예약 공개</label>
+    <label><input type="radio" name="publish" value="hold" {{ 'checked' if form.publish == 'hold' }}> 비공개(나중에)</label>
+    <input type="datetime-local" name="publish_at" value="{{ form.publish_at }}" aria-label="공개 예약 일시">
+  </fieldset>
+
+  <label class="check" data-kind-only="payroll"><input type="checkbox" name="replace" value="1" {{ 'checked' if form.replace }}>
+    같은 귀속월·같은 제목의 기존 자료가 있으면 교체</label>
+
+  <details {{ 'open' if form.sheet or form.header_row or form.key_column or form.dept_column }}>
+    <summary>고급 설정 — 자동 인식이 안 될 때만</summary>
+    <p class="muted small">기본적으로 첫 번째 시트에서 ‘사번/사원번호’ 칸이 있는 행을 머리글로 자동 인식합니다.
+      상단에 제목·결재란이 있거나 머리글이 2줄(지급내역/공제내역)이어도 대부분 자동 처리됩니다.</p>
+    <div class="row2">
+      <label>시트 이름 또는 번호 <input type="text" name="sheet" value="{{ form.sheet }}" placeholder="예: 12월 또는 2"></label>
+      <label>머리글 행 번호 <input type="text" name="header_row" value="{{ form.header_row }}" inputmode="numeric" placeholder="예: 4"></label>
+      <label>사번 컬럼명 <input type="text" name="key_column" value="{{ form.key_column }}" placeholder="예: 사원번호"></label>
+      <label>부서 컬럼명 <input type="text" name="dept_column" value="{{ form.dept_column }}" placeholder="예: 소속"></label>
+    </div>
+  </details>
+
+  <div class="callout small">
+    업로드한 파일 원본은 저장하지 않고, 내용만 <b>암호화</b>하여 저장합니다.
+    수식이 있는 파일은 엑셀에서 한 번 저장한 뒤 올려야 계산값이 반영됩니다.
+  </div>
+  <button type="submit" class="btn btn-primary">업로드</button>
+</form>
+{% endblock %}

@@ -1,0 +1,20 @@
+<div class="table-wrap">
+<table class="data">
+  <thead><tr><th>일시</th><th>사번</th><th>이름</th><th>IP</th><th>행위</th><th>대상</th><th>상세</th></tr></thead>
+  <tbody>
+  {% for r in logs %}
+    <tr class="{{ 'row-warn' if r.action in ('LOGIN_FAIL', 'LOGIN_LOCKED', 'ACCESS_DENIED') }}">
+      <td class="nowrap">{{ r.ts }}</td>
+      <td class="nowrap">{{ r.emp_no }}</td>
+      <td class="nowrap">{{ r.user_name }}</td>
+      <td class="nowrap">{{ r.ip }}</td>
+      <td class="nowrap">{{ ACTIONS.get(r.action, r.action) }}</td>
+      <td>{{ r.target }}</td>
+      <td class="small">{{ r.detail }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted center">기록이 없습니다.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

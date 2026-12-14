@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{% endblock %} · {{ config.COMPANY_NAME }} 인사포털</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<header class="topbar no-print">
+  <a class="brand" href="{{ url_for('portal.home') }}">{{ config.COMPANY_NAME }} <b>인사포털</b></a>
+  {% if g.user %}
+  <nav class="mainnav">
+    <a href="{{ url_for('portal.home') }}" class="{{ 'on' if request.blueprint == 'portal' }}">내 자료</a>
+    {% if g.user.is_admin %}
+    <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if request.blueprint == 'admin' }}">인사팀 관리</a>
+    {% endif %}
+  </nav>
+  <div class="me">
+    <span>{{ g.user.name }} <small>({{ g.user.emp_no }}{% if g.role %} · {{ g.role.name }}{% endif %})</small></span>
+    <a href="{{ url_for('auth.password') }}">비밀번호 변경</a>
+    <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <button type="submit" class="linkbtn">로그아웃</button>
+    </form>
+  </div>
+  {% endif %}
+</header>
+{% if g.user and g.user.is_admin and request.blueprint == 'admin' %}
+<nav class="subnav no-print">
+  {% set ep = request.endpoint %}
+  <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if ep == 'admin.dashboard' }}">대시보드</a>
+  <a href="{{ url_for('admin.upload') }}" class="{{ 'on' if ep == 'admin.upload' }}">자료 업로드</a>
+  <a href="{{ url_for('admin.datasets') }}" class="{{ 'on' if ep.startswith('admin.dataset') }}">자료 목록</a>
+  <a href="{{ url_for('admin.users') }}" class="{{ 'on' if ep.startswith('admin.user') }}">사용자</a>
+  <a href="{{ url_for('admin.roles') }}" class="{{ 'on' if ep.startswith('admin.role') }}">권한그룹</a>
+  <a href="{{ url_for('admin.logs') }}" class="{{ 'on' if ep.startswith('admin.log') }}">접속기록</a>
+</nav>
+{% endif %}
+<main class="container">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% for cat, msg in messages %}<div class="flash flash-{{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="footer no-print">
+  이 시스템의 로그인·조회·다운로드 기록은 모두 저장됩니다. 업무 목적 외 사용이나 무단 유출·배포는 관련 법령 및 사내 규정에 따라 처벌될 수 있습니다.
+</footer>
+</body>
+</html>

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}계정 동기화{% endblock %}
+{% block content %}
+<h1>사원대장 → 계정 동기화</h1>
+<p class="muted">기준 자료: <a href="{{ url_for('admin.dataset_detail', ds_id=ds.id) }}">{{ ds.title }}</a>
+  (사번 컬럼 ‘{{ ds.key_column }}’, {{ plan.total }}명{% if plan.dup %}, 중복 사번 {{ plan.dup }}건 제외{% endif %})</p>
+
+<form method="get" class="card toolbar">
+  <label>이름 컬럼
+    <select name="name_col">
+      <option value="">(사용 안 함)</option>
+      {% for c in columns %}<option {{ 'selected' if c == opts.name_col }}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>부서 컬럼
+    <select name="dept_col">
+      <option value="">(사용 안 함)</option>
+      {% for c in columns %}<option {{ 'selected' if c == opts.dept_col }}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="btn">미리보기 갱신</button>
+</form>
+
+<div class="grid3">
+  <section class="card">
+    <h2>신규 계정 <span class="badge badge-blue">{{ plan.new|length }}</span></h2>
+    <ul class="mini-list">
+      {% for v in plan.new[:30] %}<li>{{ v.emp_no }} {{ v.name }} <span class="muted">{{ v.department }}</span></li>{% endfor %}
+      {% if plan.new|length > 30 %}<li class="muted">외 {{ plan.new|length - 30 }}명</li>{% endif %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>정보 변경 <span class="badge">{{ plan.changed|length }}</span></h2>
+    <ul class="mini-list">
+      {% for c in plan.changed[:30] %}
+      <li>{{ c.user.emp_no }} {{ c.user.name }}:
+        {% for k, (a, b) in c.diff.items() %}<span class="muted">{{ '이름' if k == 'name' else '부서' }} {{ a or '-' }} → </span>{{ b or '-' }} {% endfor %}</li>
+      {% endfor %}
+      {% if plan.changed|length > 30 %}<li class="muted">외 {{ plan.changed|length - 30 }}명</li>{% endif %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>사원대장에 없는 활성 계정 <span class="badge badge-warn">{{ plan.missing|length }}</span></h2>
+    <p class="muted small">퇴사자일 수 있습니다. (관리자 계정은 제외)</p>
+    <ul class="mini-list">
+      {% for u in plan.missing[:30] %}<li>{{ u.emp_no }} {{ u.name }} <span class="muted">{{ u.department }}</span></li>{% endfor %}
+      {% if plan.missing|length > 30 %}<li class="muted">외 {{ plan.missing|length - 30 }}명</li>{% endif %}
+    </ul>
+  </section>
+</div>
+
+<form method="post" class="card stack">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="confirm" value="1">
+  <input type="hidden" name="name_col" value="{{ opts.name_col }}">
+  <input type="hidden" name="dept_col" value="{{ opts.dept_col }}">
+  <label>신규 계정에 줄 권한그룹
+    <select name="role_id">
+      {% for r in roles %}<option value="{{ r.id }}" {{ 'selected' if r.id == opts.role_id }}>{{ r.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" name="update_existing" value="1" {{ 'checked' if opts.update_existing }}> 기존 계정의 이름·부서를 사원대장 기준으로 갱신</label>
+  <label class="check"><input type="checkbox" name="deactivate_missing" value="1" {{ 'checked' if opts.deactivate_missing }}> 사원대장에 없는 계정 비활성화 (퇴사자 처리)</label>
+  <button class="btn btn-primary">동기화 실행</button>
+  <p class="muted small">신규 계정에는 무작위 임시 비밀번호가 발급되며, 다음 화면에서 한 번만 확인할 수 있습니다.</p>
+</form>
+{% endblock %}

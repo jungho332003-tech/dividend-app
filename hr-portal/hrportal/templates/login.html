@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}로그인{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+{% block content %}
+<div class="auth-box">
+  <h1>{{ config.COMPANY_NAME }} 인사포털</h1>
+  <p class="muted">사원대장 · 급여명세 조회 및 다운로드</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>아이디(사번)
+      <input type="text" name="emp_no" value="{{ emp_no }}" required autofocus autocomplete="username">
+    </label>
+    <label>비밀번호
+      <input type="password" name="password" required autocomplete="current-password">
+    </label>
+    <button type="submit" class="btn btn-primary btn-block">로그인</button>
+  </form>
+  <p class="muted small">비밀번호를 잊었거나 계정이 잠긴 경우 인사팀에 초기화를 요청하세요.</p>
+</div>
+{% endblock %}

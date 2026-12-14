@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}오류 {{ code }}{% endblock %}
+{% block content %}
+<div class="auth-box">
+  <h1>{{ code }}</h1>
+  <p>{{ message }}</p>
+  {% if detail %}<p class="muted">{{ detail }}</p>{% endif %}
+  <p><a class="btn" href="{{ url_for('portal.home') }}">처음으로</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}최초 설정{% endblock %}
+{% block content %}
+<div class="auth-box wide">
+  <h1>최초 관리자 계정 만들기</h1>
+  {% if remote_blocked %}
+    <div class="flash flash-error">
+      보안을 위해 최초 설정은 <b>서버 PC에서만</b> 할 수 있습니다.<br>
+      서버 PC의 브라우저에서 <code>http://localhost:포트/setup</code> 으로 접속하거나,
+      서버에서 <code>python run.py create-admin</code> 명령을 실행하세요.
+    </div>
+  {% else %}
+  <p class="muted">인사팀 관리자 계정입니다. 이 계정으로 사원대장·급여대장을 올리고 직원 계정과 권한을 관리합니다.</p>
+  <form method="post" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="row2">
+      <label>사번(로그인 아이디)<input type="text" name="emp_no" value="{{ form.emp_no }}" required></label>
+      <label>이름<input type="text" name="name" value="{{ form.name }}" required></label>
+    </div>
+    <label>부서<input type="text" name="department" value="{{ form.department }}" placeholder="예: 인사팀"></label>
+    <div class="row2">
+      <label>비밀번호<input type="password" name="password" required autocomplete="new-password"></label>
+      <label>비밀번호 확인<input type="password" name="confirm" required autocomplete="new-password"></label>
+    </div>
+    <p class="hint">영문 대·소문자·숫자·특수문자 중 3종류 이상 8자리 이상, 또는 2종류 이상 10자리 이상</p>
+    <button type="submit" class="btn btn-primary btn-block">관리자 계정 만들기</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}자료 목록{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>자료 목록</h1>
+  <a class="btn btn-primary" href="{{ url_for('admin.upload') }}">자료 업로드</a>
+</div>
+{% for kind, label in KINDS.items() %}
+<section class="card">
+  <h2>{{ label }}</h2>
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr><th>{{ '귀속월' if kind == 'payroll' else '기준일' }}</th><th>제목</th><th class="right">인원</th>
+      <th>공개 상태</th><th>업로드</th><th>원본 파일</th><th></th></tr></thead>
+    <tbody>
+    {% for d in rows if d.kind == kind %}
+      <tr>
+        <td class="nowrap">{{ d.period }}</td>
+        <td><a href="{{ url_for('admin.dataset_detail', ds_id=d.id) }}">{{ d.title }}</a>
+          {% if kind == 'employee' and d.id == current_emp_id %}<span class="badge badge-ok">직원에게 제공 중</span>{% endif %}</td>
+        <td class="right">{{ d.row_count }}</td>
+        <td class="nowrap">
+          {% if not d.published %}<span class="badge badge-gray">비공개</span>
+          {% elif d.publish_at and d.publish_at > now %}<span class="badge badge-warn">예약 {{ d.publish_at|replace('T', ' ') }}</span>
+          {% else %}<span class="badge badge-ok">공개</span>{% endif %}
+        </td>
+        <td class="nowrap small">{{ d.uploaded_at[:16] }} · {{ d.uploaded_by }}</td>
+        <td class="small">{{ d.source_filename }}</td>
+        <td class="nowrap right"><a class="btn btn-sm" href="{{ url_for('admin.dataset_detail', ds_id=d.id) }}">상세</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted center">업로드된 {{ label }}이(가) 없습니다.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if kind == 'employee' %}<p class="muted small">직원에게는 공개된 사원대장 중 가장 최근 것 하나만 제공됩니다.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

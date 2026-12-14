@@ -1,0 +1,12 @@
+# 운영 데이터 (DB·암호화 키) — 절대 커밋하지 마세요
+instance/
+*.db
+*.key
+*.crt
+*.pem
+
+.venv/
+wheels/
+__pycache__/
+*.pyc
+.pytest_cache/

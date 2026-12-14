@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}내 자료{% endblock %}
+{% block content %}
+<section class="card profile">
+  <div>
+    <h1>{{ g.user.name }}님, 안녕하세요.</h1>
+    <p class="muted">사번 {{ g.user.emp_no }}{% if g.user.department %} · {{ g.user.department }}{% endif %}
+      · 권한그룹 <b>{{ g.role.name if g.role else '미지정' }}</b></p>
+  </div>
+</section>
+
+{% if not g.role %}
+<div class="flash flash-warning">아직 권한그룹이 지정되지 않아 볼 수 있는 자료가 없습니다. 인사팀에 문의하세요.</div>
+{% elif g.role.emp_scope == 'none' and g.role.pay_scope == 'none' %}
+<div class="flash flash-info">현재 권한그룹({{ g.role.name }})으로 열람할 수 있는 대장이 없습니다.</div>
+{% endif %}
+
+{% if g.role and g.role.emp_scope != 'none' %}
+<section class="card">
+  <div class="card-head">
+    <h2>사원대장</h2>
+    <span class="badge">{{ SCOPES[g.role.emp_scope] }}</span>
+  </div>
+  {% if emp_ds %}
+  <div class="dataset-line">
+    <div>
+      <b>{{ emp_ds.title }}</b>
+      <div class="muted small">게시 {{ emp_ds.uploaded_at[:16] }}</div>
+      {% if emp_ds.notice %}<div class="notice">{{ emp_ds.notice }}</div>{% endif %}
+    </div>
+    <div class="actions">
+      <a class="btn" href="{{ url_for('portal.view', ds_id=emp_ds.id) }}">화면에서 보기</a>
+      <a class="btn btn-primary" href="{{ url_for('portal.download', ds_id=emp_ds.id) }}">엑셀 다운로드</a>
+    </div>
+  </div>
+  {% else %}
+  <p class="muted">게시된 사원대장이 없습니다.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if g.role and g.role.pay_scope != 'none' %}
+<section class="card">
+  <div class="card-head">
+    <h2>급여대장 · 급여명세</h2>
+    <span class="badge">{{ SCOPES[g.role.pay_scope] }}</span>
+  </div>
+  {% if payrolls %}
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr><th>귀속월</th><th>자료</th><th>지급일</th><th class="right">조회 / 다운로드</th></tr></thead>
+    <tbody>
+    {% for p in payrolls %}
+      <tr>
+        <td class="nowrap">{{ p.period }}</td>
+        <td>{{ p.title }}{% if p.notice %}<div class="muted small">{{ p.notice }}</div>{% endif %}</td>
+        <td class="nowrap">{{ p.pay_date or '-' }}</td>
+        <td class="right nowrap">
+          <a class="btn btn-sm" href="{{ url_for('portal.view', ds_id=p.id) }}">{{ '명세서 보기' if g.role.pay_scope == 'self' else '보기' }}</a>
+          <a class="btn btn-sm btn-primary" href="{{ url_for('portal.download', ds_id=p.id) }}">엑셀</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">공개된 급여대장이 없습니다.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

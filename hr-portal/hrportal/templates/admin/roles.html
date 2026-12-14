@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}권한그룹{% endblock %}
+{% block content %}
+<h1>권한그룹</h1>
+<p class="muted">권한그룹마다 대장별로 <b>어느 직원의 행</b>(본인/부서/전체)을, <b>어떤 컬럼</b>(표시/마스킹/숨김)을 볼 수 있는지 정합니다.
+  예) 일반직원: 사원대장은 전체 직원의 성명·부서·직급·내선만, 급여대장은 본인 것만 / 부서장: 급여대장 소속 부서 / 인사관리자: 전체</p>
+
+<div class="table-wrap card">
+<table class="data">
+  <thead><tr><th>권한그룹</th><th>설명</th><th>사원대장 범위</th><th>급여대장 범위</th><th class="right">인원</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="{{ url_for('admin.role_edit', role_id=r.id) }}"><b>{{ r.name }}</b></a></td>
+      <td class="small">{{ r.description }}</td>
+      <td>{{ SCOPES[r.emp_scope] }}</td>
+      <td>{{ SCOPES[r.pay_scope] }}</td>
+      <td class="right">{{ r.members }}</td>
+      <td class="right"><a class="btn btn-sm" href="{{ url_for('admin.role_edit', role_id=r.id) }}">설정</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<form method="post" class="card toolbar">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <label>새 권한그룹 이름 <input type="text" name="name" required maxlength="50" placeholder="예: 부서장"></label>
+  <label>설정 복사
+    <select name="copy_from">
+      <option value="">(빈 설정에서 시작)</option>
+      {% for r in rows %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button class="btn btn-primary">만들기</button>
+</form>
+{% endblock %}
