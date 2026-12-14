@@ -1054,9 +1054,15 @@
   }
   @media (max-width: 520px) {
     .kpi .value { font-size: 24px; }
-    .item { grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
+    /* 휴대폰: 한 업무 = [손잡이][★][내용] / 아래 줄은 내용 칸에 맞춰 [기한][지속][✕], 업무 사이 구분선 */
+    .items { gap: 0; }
+    .item { grid-template-columns: auto auto minmax(0, 1fr) auto auto; row-gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .item:first-child { padding-top: 0; }
+    .item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .item .drag-h { grid-row: 1 / 3; height: auto; align-self: stretch; }
     .item .task-in { grid-column: 3 / -1; }
-    .item .date-in { grid-column: 1 / 4; }
+    .item .date-in { grid-column: 3 / 4; }
+    .item.dragging { padding: 10px 4px; }
     .form .two { grid-template-columns: 1fr; }
     .list-row { grid-template-columns: 60px auto; }
     .list-row .meta { grid-column: 1 / -1; }
