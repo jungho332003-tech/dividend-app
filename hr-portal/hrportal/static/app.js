@@ -9,6 +9,25 @@
     });
   });
 
+  // 체크박스 전체 선택
+  document.querySelectorAll("input[data-check-all]").forEach(function (all) {
+    var name = all.getAttribute("data-check-all");
+    var boxes = all.form.querySelectorAll('input[type=checkbox][name="' + name + '"]');
+    all.addEventListener("change", function () {
+      boxes.forEach(function (b) { b.checked = all.checked; });
+    });
+  });
+  // 선택한 항목이 없으면 제출 막기
+  document.querySelectorAll("[data-need-checked]").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      var name = btn.getAttribute("data-need-checked");
+      if (!btn.form.querySelector('input[type=checkbox][name="' + name + '"]:checked')) {
+        e.preventDefault();
+        window.alert("받을 자료를 먼저 선택하세요.");
+      }
+    });
+  });
+
   // 인쇄
   document.querySelectorAll("[data-print]").forEach(function (btn) {
     btn.addEventListener("click", function () { window.print(); });

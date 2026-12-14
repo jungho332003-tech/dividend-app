@@ -27,12 +27,12 @@
   <label>제목 (비우면 자동: “2026년 12월 급여대장”, “사원대장 (2026-12-14 기준)”)
     <input type="text" name="title" value="{{ form.title }}" maxlength="100" placeholder="예: 2026년 12월 상여금">
   </label>
-  <label>직원 안내문 (선택)
+  <label>안내문 (선택, 자료 목록·화면에 표시)
     <input type="text" name="notice" value="{{ form.notice }}" maxlength="1000" placeholder="예: 문의는 인사팀 김OO (내선 1234)">
   </label>
 
   <fieldset class="radios">
-    <legend>직원 공개</legend>
+    <legend>사용자 공개</legend>
     <label><input type="radio" name="publish" value="now" {{ 'checked' if form.publish in ('now', '', None) }}> 즉시 공개</label>
     <label><input type="radio" name="publish" value="later" {{ 'checked' if form.publish == 'later' }}> 예약 공개</label>
     <label><input type="radio" name="publish" value="hold" {{ 'checked' if form.publish == 'hold' }}> 비공개(나중에)</label>

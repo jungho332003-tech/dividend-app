@@ -17,7 +17,7 @@
       <tr>
         <td class="nowrap">{{ d.period }}</td>
         <td><a href="{{ url_for('admin.dataset_detail', ds_id=d.id) }}">{{ d.title }}</a>
-          {% if kind == 'employee' and d.id == current_emp_id %}<span class="badge badge-ok">직원에게 제공 중</span>{% endif %}</td>
+          {% if kind == 'employee' and d.id == current_emp_id %}<span class="badge badge-ok">최신</span>{% endif %}</td>
         <td class="right">{{ d.row_count }}</td>
         <td class="nowrap">
           {% if not d.published %}<span class="badge badge-gray">비공개</span>
@@ -34,7 +34,7 @@
     </tbody>
   </table>
   </div>
-  {% if kind == 'employee' %}<p class="muted small">직원에게는 공개된 사원대장 중 가장 최근 것 하나만 제공됩니다.</p>{% endif %}
+  {% if kind == 'employee' %}<p class="muted small">공개된 사원대장은 기준일별로 모두 조회할 수 있습니다. 지난 자료를 감추려면 비공개로 전환하세요.</p>{% endif %}
 </section>
 {% endfor %}
 {% endblock %}

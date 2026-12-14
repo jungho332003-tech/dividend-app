@@ -2,12 +2,12 @@
 {% block title %}권한그룹{% endblock %}
 {% block content %}
 <h1>권한그룹</h1>
-<p class="muted">권한그룹마다 대장별로 <b>어느 직원의 행</b>(본인/부서/전체)을, <b>어떤 컬럼</b>(표시/마스킹/숨김)을 볼 수 있는지 정합니다.
-  예) 일반직원: 사원대장은 전체 직원의 성명·부서·직급·내선만, 급여대장은 본인 것만 / 부서장: 급여대장 소속 부서 / 인사관리자: 전체</p>
+<p class="muted">업무 담당자를 권한그룹으로 묶고, 대장별로 <b>어느 직원의 행</b>(부서/전체 등)과 <b>어떤 컬럼</b>(표시/마스킹/숨김)을 볼 수 있는지 정합니다.
+  예) 회계·재무: 급여대장 전체(주민번호·계좌 마스킹) / 부서장: 소속 부서 직원의 사원대장 일부 컬럼 / 경영진: 급여대장 요약 컬럼만</p>
 
 <div class="table-wrap card">
 <table class="data">
-  <thead><tr><th>권한그룹</th><th>설명</th><th>사원대장 범위</th><th>급여대장 범위</th><th class="right">인원</th><th></th></tr></thead>
+  <thead><tr><th>권한그룹</th><th>설명</th><th>사원대장 범위</th><th>급여대장 범위</th><th>다운로드 조건</th><th class="right">인원</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
@@ -15,6 +15,7 @@
       <td class="small">{{ r.description }}</td>
       <td>{{ SCOPES[r.emp_scope] }}</td>
       <td>{{ SCOPES[r.pay_scope] }}</td>
+      <td class="small">{{ '사유 입력' if r.require_reason }}{{ ' · ' if r.require_reason and r.require_file_pw }}{{ '파일 암호' if r.require_file_pw }}{{ '—' if not r.require_reason and not r.require_file_pw }}</td>
       <td class="right">{{ r.members }}</td>
       <td class="right"><a class="btn btn-sm" href="{{ url_for('admin.role_edit', role_id=r.id) }}">설정</a></td>
     </tr>
@@ -25,7 +26,7 @@
 
 <form method="post" class="card toolbar">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-  <label>새 권한그룹 이름 <input type="text" name="name" required maxlength="50" placeholder="예: 부서장"></label>
+  <label>새 권한그룹 이름 <input type="text" name="name" required maxlength="50" placeholder="예: 경영진"></label>
   <label>설정 복사
     <select name="copy_from">
       <option value="">(빈 설정에서 시작)</option>

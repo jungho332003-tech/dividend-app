@@ -1,11 +1,13 @@
 {% extends "base.html" %}
-{% block title %}내 자료{% endblock %}
+{% block title %}자료실{% endblock %}
 {% block content %}
 <section class="card profile">
   <div>
-    <h1>{{ g.user.name }}님, 안녕하세요.</h1>
-    <p class="muted">사번 {{ g.user.emp_no }}{% if g.user.department %} · {{ g.user.department }}{% endif %}
-      · 권한그룹 <b>{{ g.role.name if g.role else '미지정' }}</b></p>
+    <h1>자료실</h1>
+    <p class="muted">{{ g.user.name }}({{ g.user.emp_no }}){% if g.user.department %} · {{ g.user.department }}{% endif %}
+      · 권한그룹 <b>{{ g.role.name if g.role else '미지정' }}</b>
+      {% if g.role and g.role.require_reason %} · 다운로드 시 사유 입력{% endif %}
+      {% if g.role and g.role.require_file_pw %} · 엑셀 열기 암호 필수{% endif %}</p>
   </div>
 </section>
 
@@ -15,49 +17,67 @@
 <div class="flash flash-info">현재 권한그룹({{ g.role.name }})으로 열람할 수 있는 대장이 없습니다.</div>
 {% endif %}
 
+{% if g.role and g.role.pay_scope != 'none' %}
+<section class="card">
+  <div class="card-head">
+    <h2>급여대장</h2>
+    <span class="badge">{{ SCOPES[g.role.pay_scope] }}</span>
+  </div>
+  {% if payrolls %}
+  <form method="get" action="{{ url_for('portal.download') }}">
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr>
+      <th class="center"><input type="checkbox" data-check-all="ids" aria-label="전체 선택"></th>
+      <th>귀속월</th><th>자료</th><th>지급일</th><th class="right">인원</th><th class="right">조회 / 다운로드</th></tr></thead>
+    <tbody>
+    {% for p in payrolls %}
+      <tr>
+        <td class="center"><input type="checkbox" name="ids" value="{{ p.id }}" aria-label="{{ p.title }} 선택"></td>
+        <td class="nowrap">{{ p.period }}</td>
+        <td>{{ p.title }}{% if p.notice %}<div class="muted small">{{ p.notice }}</div>{% endif %}</td>
+        <td class="nowrap">{{ p.pay_date or '-' }}</td>
+        <td class="right">{{ p.row_count }}</td>
+        <td class="right nowrap">
+          <a class="btn btn-sm" href="{{ url_for('portal.view', ds_id=p.id) }}">보기</a>
+          <a class="btn btn-sm btn-primary" href="{{ url_for('portal.download', ids=p.id) }}">엑셀</a>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="actions mt">
+    <button type="submit" class="btn" data-need-checked="ids">선택한 달 한 번에 받기</button>
+    <span class="muted small">여러 달을 한 파일로 — 달마다 시트 + 전체를 합친 ‘통합’ 시트 (최대 {{ max_multi }}개)</span>
+  </div>
+  </form>
+  {% else %}
+  <p class="muted">공개된 급여대장이 없습니다.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if g.role and g.role.emp_scope != 'none' %}
 <section class="card">
   <div class="card-head">
     <h2>사원대장</h2>
     <span class="badge">{{ SCOPES[g.role.emp_scope] }}</span>
   </div>
-  {% if emp_ds %}
-  <div class="dataset-line">
-    <div>
-      <b>{{ emp_ds.title }}</b>
-      <div class="muted small">게시 {{ emp_ds.uploaded_at[:16] }}</div>
-      {% if emp_ds.notice %}<div class="notice">{{ emp_ds.notice }}</div>{% endif %}
-    </div>
-    <div class="actions">
-      <a class="btn" href="{{ url_for('portal.view', ds_id=emp_ds.id) }}">화면에서 보기</a>
-      <a class="btn btn-primary" href="{{ url_for('portal.download', ds_id=emp_ds.id) }}">엑셀 다운로드</a>
-    </div>
-  </div>
-  {% else %}
-  <p class="muted">게시된 사원대장이 없습니다.</p>
-  {% endif %}
-</section>
-{% endif %}
-
-{% if g.role and g.role.pay_scope != 'none' %}
-<section class="card">
-  <div class="card-head">
-    <h2>급여대장 · 급여명세</h2>
-    <span class="badge">{{ SCOPES[g.role.pay_scope] }}</span>
-  </div>
-  {% if payrolls %}
+  {% if emp_list %}
   <div class="table-wrap">
   <table class="data">
-    <thead><tr><th>귀속월</th><th>자료</th><th>지급일</th><th class="right">조회 / 다운로드</th></tr></thead>
+    <thead><tr><th>기준일</th><th>자료</th><th class="right">인원</th><th class="right">조회 / 다운로드</th></tr></thead>
     <tbody>
-    {% for p in payrolls %}
+    {% for e in emp_list %}
       <tr>
-        <td class="nowrap">{{ p.period }}</td>
-        <td>{{ p.title }}{% if p.notice %}<div class="muted small">{{ p.notice }}</div>{% endif %}</td>
-        <td class="nowrap">{{ p.pay_date or '-' }}</td>
+        <td class="nowrap">{{ e.period }}</td>
+        <td>{{ e.title }} {% if e.id == latest_emp_id %}<span class="badge badge-ok">최신</span>{% endif %}
+          {% if e.notice %}<div class="muted small">{{ e.notice }}</div>{% endif %}</td>
+        <td class="right">{{ e.row_count }}</td>
         <td class="right nowrap">
-          <a class="btn btn-sm" href="{{ url_for('portal.view', ds_id=p.id) }}">{{ '명세서 보기' if g.role.pay_scope == 'self' else '보기' }}</a>
-          <a class="btn btn-sm btn-primary" href="{{ url_for('portal.download', ds_id=p.id) }}">엑셀</a>
+          <a class="btn btn-sm" href="{{ url_for('portal.view', ds_id=e.id) }}">보기</a>
+          <a class="btn btn-sm btn-primary" href="{{ url_for('portal.download', ids=e.id) }}">엑셀</a>
         </td>
       </tr>
     {% endfor %}
@@ -65,7 +85,7 @@
   </table>
   </div>
   {% else %}
-  <p class="muted">공개된 급여대장이 없습니다.</p>
+  <p class="muted">게시된 사원대장이 없습니다.</p>
   {% endif %}
 </section>
 {% endif %}

@@ -6,9 +6,10 @@ from datetime import datetime
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, send_file, url_for
 from werkzeug.security import generate_password_hash
 
-from .access import KINDS, LEVELS, SCOPES, column_levels, column_tag, norm_key, norm_text, role_scope
+from .access import (KINDS, LEVELS, SCOPES, column_levels, column_tag, compact, default_level, norm_key,
+                     norm_text, role_scope)
 from .db import create_user, get_db, new_nonce, now_minute, now_str
-from .excel_io import ParseError, build_xlsx, parse_upload
+from .excel_io import ParseError, SheetSpec, build_workbook, build_xlsx, parse_upload
 from .security import ACTIONS, admin_required, audit, cipher, generate_temp_password
 from .views_portal import XLSX_MIME, current_employee_dataset, safe_filename
 
@@ -55,6 +56,7 @@ def dashboard():
         "pending": conn.execute(
             "SELECT COUNT(*) FROM datasets WHERE kind = 'payroll' AND (published = 0 OR publish_at > ?)",
             (now_minute(),)).fetchone()[0],
+        "missing": len(missing_user_ids(conn)),
     }
     emp_ds = current_employee_dataset(conn)
     latest_pay = conn.execute(
@@ -297,8 +299,11 @@ def users():
         sql += " AND u.is_admin = 1"
     sql += " ORDER BY u.is_active DESC, u.emp_no"
     rows = conn.execute(sql, params).fetchall()
+    missing = missing_user_ids(conn)
+    if status == "missing":
+        rows = [r for r in rows if r["id"] in missing]
     return render_template("admin/users.html", rows=rows, roles=_roles(conn), q=q, role_id=role_id,
-                           status=status, now=now_str())
+                           status=status, now=now_str(), missing=missing)
 
 
 def _valid_role_id(value):
@@ -406,7 +411,111 @@ def user_unlock(uid):
     return redirect(url_for("admin.user_edit", uid=uid))
 
 
-# ================================================================ 사원대장 → 계정 동기화
+# ================================================================ 업무 담당자 일괄 등록
+BULK_ROLE_CANDIDATES = ("권한그룹", "권한", "역할", "role")
+BULK_MANAGED_CANDIDATES = ("관리부서", "담당부서", "열람부서")
+BULK_COLUMNS = ["사번", "성명", "부서", "권한그룹", "관리부서"]
+
+
+def _find_col(columns, candidates):
+    wanted = {compact(c) for c in candidates}
+    return next((i for i, n in enumerate(columns) if compact(n) in wanted), None)
+
+
+def _apply_bulk(conn, table, roles, default_role, update_existing):
+    cols = table.columns
+    k_i = cols.index(table.key_column)
+    n_i = cols.index(table.name_column) if table.name_column else None
+    d_i = cols.index(table.dept_column) if table.dept_column else None
+    r_i = _find_col(cols, BULK_ROLE_CANDIDATES)
+    m_i = _find_col(cols, BULK_MANAGED_CANDIDATES)
+    role_by_name = {compact(r["name"]): r for r in roles}
+    role_names = {r["id"]: r["name"] for r in roles}
+    existing = {norm_key(u["emp_no"]): u for u in conn.execute("SELECT * FROM users")}
+    issued, skipped, updated, seen = [], [], [], set()
+
+    for row in table.rows:
+        emp_no = norm_text(row[k_i])
+        if not emp_no or norm_key(emp_no) in seen:
+            continue
+        seen.add(norm_key(emp_no))
+        name = norm_text(row[n_i]) if n_i is not None else ""
+        dept = norm_text(row[d_i]) if d_i is not None else ""
+        managed = ", ".join(d for d in (norm_text(x) for x in str(row[m_i] or "").split(",")) if d) \
+            if m_i is not None else None
+        role_txt = norm_text(row[r_i]) if r_i is not None else ""
+        if role_txt:
+            role = role_by_name.get(compact(role_txt))
+            if role is None:
+                skipped.append({"emp_no": emp_no, "name": name, "reason": f"없는 권한그룹 '{role_txt}'"})
+                continue
+            role_id = role["id"]
+        else:
+            role_id = default_role
+
+        user = existing.get(norm_key(emp_no))
+        if user is not None:
+            if not update_existing:
+                skipped.append({"emp_no": emp_no, "name": name, "reason": "이미 등록된 사번"})
+                continue
+            conn.execute(
+                "UPDATE users SET name = ?, department = ?, managed_depts = ?, role_id = ? WHERE id = ?",
+                (name or user["name"], dept or user["department"],
+                 user["managed_depts"] if managed is None else managed,
+                 role_id or user["role_id"], user["id"]))
+            updated.append(emp_no)
+            continue
+        if not name:
+            skipped.append({"emp_no": emp_no, "name": "", "reason": "성명 없음"})
+            continue
+        temp = generate_temp_password()
+        create_user(conn, emp_no, name, generate_password_hash(temp), department=dept,
+                    managed_depts=managed or "", role_id=role_id)
+        issued.append({"emp_no": emp_no, "name": name, "department": dept,
+                       "role": role_names.get(role_id, "(미지정)"), "password": temp})
+    return {"issued": issued, "skipped": skipped, "updated": updated}
+
+
+@bp.route("/users/bulk", methods=["GET", "POST"])
+def user_bulk():
+    conn = get_db()
+    roles = _roles(conn)
+    if request.method == "POST":
+        f = request.files.get("file")
+        try:
+            if not f or not f.filename:
+                raise ParseError("등록할 명단 파일을 선택하세요.")
+            table = parse_upload(f.read(), f.filename)
+        except ParseError as exc:
+            flash(str(exc), "error")
+            return render_template("admin/user_bulk.html", roles=roles, columns=BULK_COLUMNS)
+        res = _apply_bulk(conn, table, roles, _valid_role_id(request.form.get("default_role")),
+                          bool(request.form.get("update_existing")))
+        audit("USER_BULK", target=f.filename,
+              detail=f"신규 {len(res['issued'])} · 갱신 {len(res['updated'])} · 제외 {len(res['skipped'])}")
+        flash(f"일괄 등록: 신규 {len(res['issued'])}명, 기존 정보 갱신 {len(res['updated'])}명, "
+              f"제외 {len(res['skipped'])}명", "success" if not res["skipped"] else "warning")
+        if not res["issued"] and not res["skipped"]:
+            return redirect(url_for("admin.users"))
+        return render_template("admin/issued_passwords.html", title="업무 담당자 일괄 등록 결과",
+                               issued=res["issued"], skipped=res["skipped"])
+    return render_template("admin/user_bulk.html", roles=roles, columns=BULK_COLUMNS)
+
+
+@bp.route("/users/bulk/template")
+def user_bulk_template():
+    roles = _roles(get_db())
+    buf = build_workbook([
+        SheetSpec("담당자명단", "업무 담당자 등록 명단",
+                  "사번·성명 필수 / 권한그룹은 ‘권한그룹목록’ 시트의 이름 그대로(비우면 등록 화면에서 고른 기본값) "
+                  "/ 관리부서는 쉼표로 구분", BULK_COLUMNS, []),
+        SheetSpec("권한그룹목록", "권한그룹 목록", "현재 설정된 권한그룹",
+                  ["권한그룹", "설명"], [[r["name"], r["description"]] for r in roles]),
+    ])
+    return send_file(buf, mimetype=XLSX_MIME, as_attachment=True, download_name="업무담당자_등록양식.xlsx")
+
+
+# ================================================================ 사원대장 대조 (퇴사자 계정 정리·부서 갱신)
 def _latest_employee_dataset(conn):
     return conn.execute("SELECT * FROM datasets WHERE kind = 'employee' ORDER BY id DESC LIMIT 1").fetchone()
 
@@ -417,34 +526,37 @@ def _sync_plan(conn, ds, name_col, dept_col):
     k_i = cols.index(ds["key_column"])
     n_i = cols.index(name_col) if name_col in cols else None
     d_i = cols.index(dept_col) if dept_col in cols else None
-    register, dup = {}, 0
+    register = {}
     for r in rows:
         emp_no = norm_text(r[k_i])
-        if not emp_no:
-            continue
-        nk = norm_key(emp_no)
-        if nk in register:
-            dup += 1
-            continue
-        register[nk] = {"emp_no": emp_no,
-                        "name": norm_text(r[n_i]) if n_i is not None else "",
-                        "department": norm_text(r[d_i]) if d_i is not None else ""}
-    users = {norm_key(u["emp_no"]): u for u in conn.execute("SELECT * FROM users")}
-    new = [v for nk, v in register.items() if nk not in users]
-    changed = []
-    for nk, v in register.items():
-        u = users.get(nk)
-        if u is None:
+        if emp_no and norm_key(emp_no) not in register:
+            register[norm_key(emp_no)] = {
+                "name": norm_text(r[n_i]) if n_i is not None else "",
+                "department": norm_text(r[d_i]) if d_i is not None else "",
+            }
+    changed, missing = [], []
+    for u in conn.execute("SELECT * FROM users WHERE is_active = 1 ORDER BY emp_no"):
+        v = register.get(norm_key(u["emp_no"]))
+        if v is None:
+            if not u["is_admin"]:
+                missing.append(u)
             continue
         diff = {}
         if v["name"] and v["name"] != u["name"]:
             diff["name"] = (u["name"], v["name"])
-        if d_i is not None and v["department"] != u["department"]:
+        if d_i is not None and v["department"] and v["department"] != u["department"]:
             diff["department"] = (u["department"], v["department"])
         if diff:
             changed.append({"user": u, "diff": diff})
-    missing = [u for nk, u in users.items() if nk not in register and u["is_active"] and not u["is_admin"]]
-    return {"new": new, "changed": changed, "missing": missing, "dup": dup, "total": len(register)}
+    return {"changed": changed, "missing": missing, "total": len(register)}
+
+
+def missing_user_ids(conn):
+    """최신 사원대장에 없는 활성 사용자(관리자 제외) — 퇴사·전출 확인 대상."""
+    ds = _latest_employee_dataset(conn)
+    if ds is None:
+        return set()
+    return {u["id"] for u in _sync_plan(conn, ds, ds["name_column"], ds["dept_column"])["missing"]}
 
 
 @bp.route("/users/sync", methods=["GET", "POST"])
@@ -455,25 +567,16 @@ def user_sync():
         flash("먼저 사원대장을 업로드하세요.", "error")
         return redirect(url_for("admin.upload", kind="employee"))
     columns = json.loads(ds["columns_json"])
-    roles = _roles(conn)
-    default_role = next((r["id"] for r in roles if r["name"] == "일반직원"), roles[0]["id"] if roles else None)
     opts = {
         "name_col": request.values.get("name_col", ds["name_column"] or ""),
         "dept_col": request.values.get("dept_col", ds["dept_column"] or ""),
-        "role_id": _valid_role_id(request.values.get("role_id")) or default_role,
         "update_existing": request.values.get("update_existing", "1" if request.method == "GET" else ""),
         "deactivate_missing": request.values.get("deactivate_missing", ""),
     }
     plan = _sync_plan(conn, ds, opts["name_col"], opts["dept_col"])
 
     if request.method == "POST" and request.form.get("confirm") == "1":
-        issued = []
-        for v in plan["new"]:
-            temp = generate_temp_password()
-            create_user(conn, v["emp_no"], v["name"] or v["emp_no"], generate_password_hash(temp),
-                        department=v["department"], role_id=opts["role_id"])
-            issued.append({**v, "password": temp})
-        updated = 0
+        updated = deactivated = 0
         if opts["update_existing"]:
             for c in plan["changed"]:
                 u = c["user"]
@@ -481,22 +584,17 @@ def user_sync():
                              (c["diff"].get("name", (None, u["name"]))[1],
                               c["diff"].get("department", (None, u["department"]))[1], u["id"]))
                 updated += 1
-        deactivated = 0
         if opts["deactivate_missing"]:
             for u in plan["missing"]:
-                if u["id"] == g.user["id"]:
-                    continue
-                conn.execute("UPDATE users SET is_active = 0, session_nonce = ? WHERE id = ?", (new_nonce(), u["id"]))
-                deactivated += 1
-        audit("USER_SYNC", target=ds["title"],
-              detail=f"신규 {len(issued)} · 정보갱신 {updated} · 비활성화 {deactivated}")
-        flash(f"동기화 완료: 신규 {len(issued)}명, 정보 갱신 {updated}명, 비활성화 {deactivated}명", "success")
-        if issued:
-            return render_template("admin/issued_passwords.html", title="계정 동기화 — 신규 계정 초기 비밀번호",
-                                   issued=issued)
+                if u["id"] != g.user["id"]:
+                    conn.execute("UPDATE users SET is_active = 0, session_nonce = ? WHERE id = ?",
+                                 (new_nonce(), u["id"]))
+                    deactivated += 1
+        audit("USER_SYNC", target=ds["title"], detail=f"정보갱신 {updated} · 비활성화 {deactivated}")
+        flash(f"사원대장 대조 완료: 정보 갱신 {updated}명, 비활성화 {deactivated}명", "success")
         return redirect(url_for("admin.users"))
 
-    return render_template("admin/sync.html", ds=ds, columns=columns, roles=roles, opts=opts, plan=plan)
+    return render_template("admin/sync.html", ds=ds, columns=columns, opts=opts, plan=plan)
 
 
 # ================================================================ 권한그룹
@@ -512,12 +610,14 @@ def roles():
             flash("같은 이름의 권한그룹이 있습니다.", "error")
         else:
             src = conn.execute("SELECT * FROM roles WHERE id = ?", (copy_from,)).fetchone() if copy_from else None
+            fields = {"description": "", "emp_scope": "none", "emp_default": "hide", "pay_scope": "none",
+                      "pay_default": "hide", "require_reason": 1, "require_file_pw": 0}
+            if src:
+                fields = {k: src[k] for k in fields}
             cur = conn.execute(
-                "INSERT INTO roles (name, description, emp_scope, emp_default, pay_scope, pay_default)"
-                " VALUES (?,?,?,?,?,?)",
-                (name, src["description"] if src else "", src["emp_scope"] if src else "none",
-                 src["emp_default"] if src else "hide", src["pay_scope"] if src else "none",
-                 src["pay_default"] if src else "hide"))
+                "INSERT INTO roles (name, description, emp_scope, emp_default, pay_scope, pay_default,"
+                " require_reason, require_file_pw) VALUES (:name, :description, :emp_scope, :emp_default,"
+                " :pay_scope, :pay_default, :require_reason, :require_file_pw)", {"name": name, **fields})
             if src:
                 conn.execute("INSERT INTO column_perms (role_id, kind, column_name, level)"
                              " SELECT ?, kind, column_name, level FROM column_perms WHERE role_id = ?",
@@ -548,11 +648,13 @@ def role_edit(role_id):
                 any(vals[k] not in LEVELS for k in ("emp_default", "pay_default")):
             flash("설정 값이 올바르지 않습니다.", "error")
         else:
+            req_reason = 1 if f.get("require_reason") else 0
+            req_pw = 1 if f.get("require_file_pw") else 0
             conn.execute(
                 "UPDATE roles SET name = ?, description = ?, emp_scope = ?, emp_default = ?, pay_scope = ?,"
-                " pay_default = ? WHERE id = ?",
+                " pay_default = ?, require_reason = ?, require_file_pw = ? WHERE id = ?",
                 (name, f.get("description", "").strip()[:200], vals["emp_scope"], vals["emp_default"],
-                 vals["pay_scope"], vals["pay_default"], role_id))
+                 vals["pay_scope"], vals["pay_default"], req_reason, req_pw, role_id))
             summary = []
             for kind, label in KINDS.items():
                 count = int(f.get(f"{kind}_count", "0")) if f.get(f"{kind}_count", "").isdigit() else 0
@@ -567,17 +669,18 @@ def role_edit(role_id):
                 scope = vals["emp_scope" if kind == "employee" else "pay_scope"]
                 summary.append(f"{label} 범위={SCOPES[scope]}"
                                f" 표시{tally['show']}/마스킹{tally['mask']}/숨김{tally['hide']}")
+            summary.append(f"사유필수={'Y' if req_reason else 'N'} 파일암호필수={'Y' if req_pw else 'N'}")
             audit("ROLE_UPDATE", target=name, detail=" · ".join(summary))
-            flash("권한그룹을 저장했습니다. 직원 화면에 바로 반영됩니다.", "success")
+            flash("권한그룹을 저장했습니다. 사용자 화면에 바로 반영됩니다.", "success")
             return redirect(url_for("admin.role_edit", role_id=role_id))
 
     matrices = {}
     for kind in KINDS:
         explicit = {r["column_name"]: r["level"] for r in conn.execute(
             "SELECT column_name, level FROM column_perms WHERE role_id = ? AND kind = ?", (role_id, kind))}
-        default = role["emp_default" if kind == "employee" else "pay_default"]
         matrices[kind] = [
-            {"name": c, "level": explicit.get(c, default), "explicit": c in explicit, "tag": column_tag(c)}
+            {"name": c, "level": explicit[c] if c in explicit else default_level(role, kind, c),
+             "explicit": c in explicit, "tag": column_tag(c)}
             for c in known_columns(conn, kind)
         ]
     members = conn.execute("SELECT COUNT(*) FROM users WHERE role_id = ?", (role_id,)).fetchone()[0]

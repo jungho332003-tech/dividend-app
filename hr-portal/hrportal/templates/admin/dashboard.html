@@ -8,6 +8,7 @@
   <a class="stat" href="{{ url_for('admin.users', status='admin') }}"><b>{{ stats.admins }}</b><span>관리자</span></a>
   <a class="stat {{ 'warn' if stats.locked }}" href="{{ url_for('admin.users', status='locked') }}"><b>{{ stats.locked }}</b><span>잠긴 계정</span></a>
   <a class="stat {{ 'warn' if stats.no_role }}" href="{{ url_for('admin.users', role='none') }}"><b>{{ stats.no_role }}</b><span>권한그룹 미지정</span></a>
+  <a class="stat {{ 'warn' if stats.missing }}" href="{{ url_for('admin.users', status='missing') }}"><b>{{ stats.missing }}</b><span>사원대장에 없는 계정</span></a>
   <a class="stat" href="{{ url_for('admin.datasets') }}"><b>{{ stats.payrolls }}</b><span>급여대장</span></a>
   <a class="stat {{ 'warn' if stats.pending }}" href="{{ url_for('admin.datasets') }}"><b>{{ stats.pending }}</b><span>비공개·예약 급여대장</span></a>
 </div>
@@ -27,14 +28,15 @@
     </dl>
     <div class="actions">
       <a class="btn btn-primary" href="{{ url_for('admin.upload') }}">자료 업로드</a>
-      <a class="btn" href="{{ url_for('admin.user_sync') }}">사원대장 → 계정 동기화</a>
+      <a class="btn" href="{{ url_for('admin.user_bulk') }}">담당자 일괄 등록</a>
     </div>
   </section>
 
   <section class="card">
     <h2>확인이 필요한 항목</h2>
     <ul class="checklist">
-      {% if not emp_ds %}<li class="warn">사원대장을 업로드하고 계정 동기화를 진행하세요.</li>{% endif %}
+      {% if not emp_ds %}<li class="warn">사원대장을 업로드하세요.</li>{% endif %}
+      {% if stats.missing %}<li class="warn">최신 사원대장에 없는 활성 계정 {{ stats.missing }}명 (퇴사·전출 여부 확인) — <a href="{{ url_for('admin.user_sync') }}">정리하기</a></li>{% endif %}
       {% if stats.no_role %}<li class="warn">권한그룹이 없는 사용자 {{ stats.no_role }}명 — <a href="{{ url_for('admin.users', role='none') }}">지정하기</a></li>{% endif %}
       {% if stats.locked %}<li class="warn">잠긴 계정 {{ stats.locked }}개 — <a href="{{ url_for('admin.users', status='locked') }}">확인</a></li>{% endif %}
       {% for w in perm_warnings %}

@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS roles (
     emp_scope    TEXT NOT NULL DEFAULT 'none',  -- 사원대장 행 범위: none/self/dept/all
     emp_default  TEXT NOT NULL DEFAULT 'hide',  -- 사원대장 신규 컬럼 기본값: show/mask/hide
     pay_scope    TEXT NOT NULL DEFAULT 'none',  -- 급여대장 행 범위
-    pay_default  TEXT NOT NULL DEFAULT 'hide'   -- 급여대장 신규 컬럼 기본값
+    pay_default  TEXT NOT NULL DEFAULT 'hide',  -- 급여대장 신규 컬럼 기본값
+    require_reason   INTEGER NOT NULL DEFAULT 1,  -- 다운로드 시 사유 입력 필수
+    require_file_pw  INTEGER NOT NULL DEFAULT 0   -- 다운로드 파일에 열기 암호 필수
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -49,7 +51,7 @@ CREATE TABLE IF NOT EXISTS datasets (
     period           TEXT NOT NULL DEFAULT '',  -- 급여: YYYY-MM 귀속월 / 사원: 기준일
     title            TEXT NOT NULL,
     pay_date         TEXT,                      -- 급여 지급일
-    notice           TEXT NOT NULL DEFAULT '',  -- 직원에게 보여줄 안내문
+    notice           TEXT NOT NULL DEFAULT '',  -- 자료 목록·화면에 보여줄 안내문
     source_filename  TEXT NOT NULL,
     sheet_name       TEXT NOT NULL DEFAULT '',
     header_row       INTEGER NOT NULL DEFAULT 1,
@@ -80,20 +82,32 @@ CREATE INDEX IF NOT EXISTS idx_audit_emp ON audit_log(emp_no);
 CREATE INDEX IF NOT EXISTS idx_datasets_kind ON datasets(kind, period);
 """
 
-# 최초 실행 시 만들어지는 기본 권한그룹. 관리 화면에서 자유롭게 수정·추가할 수 있습니다.
+# 최초 실행 시 만들어지는 기본 권한그룹(업무용 예시). 관리 화면에서 자유롭게 수정·추가·삭제할 수 있습니다.
 DEFAULT_ROLES = [
-    {
-        "name": "일반직원",
-        "description": "사원대장: 전체 직원 중 허용된 컬럼만(예: 성명·부서·직급·내선) / 급여대장: 본인 것만",
-        "emp_scope": "all", "emp_default": "hide",
-        "pay_scope": "self", "pay_default": "show",
-    },
     {
         "name": "인사관리자",
         "description": "인사·급여 담당자. 모든 대장의 전체 행·전체 컬럼",
-        "emp_scope": "all", "emp_default": "show",
-        "pay_scope": "all", "pay_default": "show",
+        "emp_scope": "all", "emp_default": "show", "pay_scope": "all", "pay_default": "show",
+        "require_reason": 0, "require_file_pw": 0,
     },
+    {
+        "name": "회계·재무",
+        "description": "급여대장 전체(인건비 정산·결산용), 사원대장은 허용한 컬럼만. 주민번호·계좌는 기본 마스킹",
+        "emp_scope": "all", "emp_default": "hide", "pay_scope": "all", "pay_default": "show",
+        "require_reason": 1, "require_file_pw": 1,
+    },
+    {
+        "name": "부서장",
+        "description": "소속(관리) 부서 직원의 사원대장 중 허용한 컬럼만. 급여대장 접근 불가",
+        "emp_scope": "dept", "emp_default": "hide", "pay_scope": "none", "pay_default": "hide",
+        "require_reason": 1, "require_file_pw": 0,
+    },
+]
+
+# 이전 버전 DB에 없는 컬럼 자동 추가
+MIGRATIONS = [
+    ("roles", "require_reason", "INTEGER NOT NULL DEFAULT 1"),
+    ("roles", "require_file_pw", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -134,11 +148,16 @@ def init_db(path):
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        for table, column, ddl in MIGRATIONS:
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         if conn.execute("SELECT COUNT(*) FROM roles").fetchone()[0] == 0:
             for r in DEFAULT_ROLES:
                 conn.execute(
-                    "INSERT INTO roles (name, description, emp_scope, emp_default, pay_scope, pay_default)"
-                    " VALUES (:name, :description, :emp_scope, :emp_default, :pay_scope, :pay_default)",
+                    "INSERT INTO roles (name, description, emp_scope, emp_default, pay_scope, pay_default,"
+                    " require_reason, require_file_pw) VALUES (:name, :description, :emp_scope, :emp_default,"
+                    " :pay_scope, :pay_default, :require_reason, :require_file_pw)",
                     r,
                 )
         conn.commit()

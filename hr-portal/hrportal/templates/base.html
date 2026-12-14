@@ -13,7 +13,7 @@
   <a class="brand" href="{{ url_for('portal.home') }}">{{ config.COMPANY_NAME }} <b>인사포털</b></a>
   {% if g.user %}
   <nav class="mainnav">
-    <a href="{{ url_for('portal.home') }}" class="{{ 'on' if request.blueprint == 'portal' }}">내 자료</a>
+    <a href="{{ url_for('portal.home') }}" class="{{ 'on' if request.blueprint == 'portal' }}">자료실</a>
     {% if g.user.is_admin %}
     <a href="{{ url_for('admin.dashboard') }}" class="{{ 'on' if request.blueprint == 'admin' }}">인사팀 관리</a>
     {% endif %}

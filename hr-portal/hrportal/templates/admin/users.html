@@ -4,7 +4,8 @@
 <div class="page-head">
   <h1>사용자 <small class="muted">{{ rows|length }}명</small></h1>
   <div class="actions">
-    <a class="btn" href="{{ url_for('admin.user_sync') }}">사원대장 → 계정 동기화</a>
+    <a class="btn" href="{{ url_for('admin.user_sync') }}">사원대장 대조 (퇴사자 정리)</a>
+    <a class="btn" href="{{ url_for('admin.user_bulk') }}">일괄 등록 (엑셀)</a>
     <a class="btn btn-primary" href="{{ url_for('admin.user_new') }}">개별 등록</a>
   </div>
 </div>
@@ -18,7 +19,7 @@
   </select>
   <select name="status">
     <option value="">전체 상태</option>
-    {% for v, l in [('active','활성'),('inactive','비활성'),('locked','잠김'),('admin','관리자')] %}
+    {% for v, l in [('active','활성'),('inactive','비활성'),('locked','잠김'),('admin','관리자'),('missing','사원대장에 없음')] %}
     <option value="{{ v }}" {{ 'selected' if status == v }}>{{ l }}</option>
     {% endfor %}
   </select>
@@ -32,7 +33,8 @@
   {% for u in rows %}
     <tr class="{{ 'row-muted' if not u.is_active }}">
       <td>{{ u.emp_no }}</td>
-      <td>{{ u.name }} {% if u.is_admin %}<span class="badge badge-blue">관리자</span>{% endif %}</td>
+      <td>{{ u.name }} {% if u.is_admin %}<span class="badge badge-blue">관리자</span>{% endif %}
+        {% if u.id in missing %}<span class="badge badge-warn">사원대장에 없음</span>{% endif %}</td>
       <td>{{ u.department }}{% if u.managed_depts %}<div class="muted small">관리: {{ u.managed_depts }}</div>{% endif %}</td>
       <td>{{ u.role_name or '—' }}{% if not u.role_name %} <span class="badge badge-warn">미지정</span>{% endif %}</td>
       <td class="nowrap">

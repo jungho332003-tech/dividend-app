@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}엑셀 다운로드{% endblock %}
+{% block content %}
+<a class="muted small" href="{{ url_for('portal.home') }}">← 자료실</a>
+<h1>엑셀 다운로드</h1>
+
+<section class="card">
+  <h2>받을 자료</h2>
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr><th>구분</th><th>자료</th><th class="right">인원</th><th class="right">항목 수</th></tr></thead>
+    <tbody>
+    {% for it in items %}
+      <tr><td class="nowrap">{{ KINDS[it.ds.kind] }}</td><td>{{ it.ds.title }}</td>
+        <td class="right">{{ it.rows }}</td><td class="right">{{ it.cols }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">권한그룹({{ g.role.name }}) 설정에 따라 허용된 행·항목만 들어가며, 민감정보는 마스킹되어 있을 수 있습니다.</p>
+</section>
+
+<form method="post" class="card stack" action="{{ url_for('portal.download') }}">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  {% for i in ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+
+  <label><span>다운로드 사유 {% if need_reason %}<span class="req">(필수)</span>{% else %}<span class="muted">(선택)</span>{% endif %}</span>
+    <input type="text" name="reason" value="{{ form.reason }}" list="purposes" maxlength="200"
+           placeholder="예: 11월 인건비 결산" {{ 'required' if need_reason }}>
+    <datalist id="purposes">{% for p in purposes %}<option value="{{ p }}">{% endfor %}</datalist>
+    <span class="hint">사유는 접속기록과 엑셀 파일 상단에 함께 기록됩니다.</span>
+  </label>
+
+  <div class="row2">
+    <label><span>엑셀 열기 암호 {% if need_pw %}<span class="req">(필수)</span>{% else %}<span class="muted">(선택)</span>{% endif %}</span>
+      <input type="password" name="file_pw" autocomplete="new-password" minlength="{{ min_pw }}" {{ 'required' if need_pw }}>
+    </label>
+    <label>암호 확인
+      <input type="password" name="file_pw2" autocomplete="new-password" {{ 'required' if need_pw }}>
+    </label>
+  </div>
+  <p class="hint">{{ min_pw }}자 이상. 파일을 메일·메신저로 전달할 때는 암호를 <b>다른 경로</b>로 알려 주세요. 서버에는 저장되지 않습니다.</p>
+
+  {% if payroll_n >= 2 %}
+  <label class="check"><input type="checkbox" name="combine" value="1" {{ 'checked' if form.combine }}>
+    여러 달을 하나로 합친 ‘통합’ 시트 추가 (첫 열에 귀속월)</label>
+  {% endif %}
+
+  <div class="actions">
+    <button type="submit" class="btn btn-primary">다운로드</button>
+    <a class="btn" href="{{ url_for('portal.home') }}">취소</a>
+  </div>
+</form>
+{% endblock %}

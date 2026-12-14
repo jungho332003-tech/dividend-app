@@ -10,13 +10,13 @@
   </div>
   <div class="actions">
     <a class="btn" href="{{ url_for('admin.dataset_download', ds_id=ds.id) }}">원본 전체 다운로드</a>
-    {% if ds.kind == 'employee' %}<a class="btn btn-primary" href="{{ url_for('admin.user_sync') }}">이 사원대장으로 계정 동기화</a>{% endif %}
+    {% if ds.kind == 'employee' %}<a class="btn" href="{{ url_for('admin.user_sync') }}">사용자 계정과 대조</a>{% endif %}
   </div>
 </div>
 
 <div class="grid2">
   <section class="card">
-    <h2>직원 공개</h2>
+    <h2>사용자 공개</h2>
     <p>현재 상태:
       {% if not ds.published %}<span class="badge badge-gray">비공개</span>
       {% elif ds.publish_at and ds.publish_at > now %}<span class="badge badge-warn">예약 {{ ds.publish_at|replace('T', ' ') }}</span>

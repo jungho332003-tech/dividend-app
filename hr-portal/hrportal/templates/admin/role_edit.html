@@ -11,6 +11,10 @@
       <label>이름 <input type="text" name="name" value="{{ role.name }}" required maxlength="50"></label>
       <label>설명 <input type="text" name="description" value="{{ role.description }}" maxlength="200"></label>
     </div>
+    <label class="check"><input type="checkbox" name="require_reason" value="1" {{ 'checked' if role.require_reason }}>
+      엑셀 다운로드 시 <b>사유 입력</b> 필수 (접속기록·파일에 함께 기록)</label>
+    <label class="check"><input type="checkbox" name="require_file_pw" value="1" {{ 'checked' if role.require_file_pw }}>
+      다운로드 엑셀에 <b>열기 암호</b> 설정 필수 (메일·메신저로 파일을 주고받는 부서에 권장)</label>
   </section>
 
   {% for kind, label in KINDS.items() %}
@@ -67,7 +71,8 @@
   {% endfor %}
 
   <div class="callout small">
-    <b>마스킹 예시</b> — 주민번호 900101-1******, 휴대폰 010-****-5678, 계좌 ********5678, 성명 홍*동, 금액 ***, 생년월일 1990-**-**
+    <b>마스킹 예시</b> — 주민번호 900101-1******, 휴대폰 010-****-5678, 계좌 ***-***-**6789, 성명 홍*동, 금액 ***, 생년월일 1990-**-**<br>
+    <span class="tag tag-sensitive">민감</span> 컬럼(주민번호·계좌 등)은 기본값이 ‘표시’여도 직접 ‘표시’로 저장하기 전까지 <b>마스킹</b>됩니다.
   </div>
   <div class="actions">
     <button class="btn btn-primary">저장</button>

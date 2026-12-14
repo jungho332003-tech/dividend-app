@@ -349,71 +349,21 @@ def parse_upload(data, filename, sheet=None, header_row=None, key_column=None, d
 _THIN = Side(style="thin", color="B7C3D0")
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _HEAD_FILL = PatternFill("solid", fgColor="DCE6F1")
+_INVALID_SHEET_CHARS = re.compile(r"[\\/*?:\[\]]")
+
+
+@dataclass
+class SheetSpec:
+    name: str          # 시트 탭 이름
+    title: str         # 1행 제목
+    subtitle: str      # 2행 안내(다운로드자·일시 등)
+    columns: list
+    rows: list
 
 
 def _text_width(value):
     s = str(value) if value is not None else ""
-    longest = max((sum(2 if ord(ch) > 127 else 1 for ch in line) for line in s.split("\n")), default=0)
-    return longest
-
-
-def build_xlsx(title, subtitle, columns, rows, footer=""):
-    """권한에 맞게 걸러진 표를 엑셀로. 1행짜리(본인 자료)는 명세서처럼 세로로 배치."""
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "자료"[:31]
-    wb.properties.title = title
-    wb.properties.creator = "인사포털"
-
-    _put(ws, 1, 1, title).font = Font(size=14, bold=True)
-    _put(ws, 2, 1, subtitle)
-    ws["A2"].font = Font(size=9, color="666666")
-
-    if len(rows) == 1:
-        ws.title = "명세"
-        heads = ("항목", "내용")
-        for c, h in enumerate(heads, start=1):
-            cell = _put(ws, 4, c, h)
-            cell.font, cell.fill, cell.border = Font(bold=True), _HEAD_FILL, _BORDER
-            cell.alignment = Alignment(horizontal="center")
-        for r, (col, val) in enumerate(zip(columns, rows[0]), start=5):
-            a = _put(ws, r, 1, col)
-            b = _put(ws, r, 2, val)
-            a.font, a.fill, a.border, b.border = Font(bold=True), PatternFill("solid", fgColor="F3F6FA"), _BORDER, _BORDER
-            _number_format(b, col, val)
-        ws.column_dimensions["A"].width = min(max([_text_width(c) for c in columns] + [8]) + 4, 40)
-        ws.column_dimensions["B"].width = min(max([_text_width(v) for v in rows[0]] + [20]) + 4, 60)
-    else:
-        header_row = 4
-        for c, h in enumerate(columns, start=1):
-            cell = _put(ws, header_row, c, h)
-            cell.font, cell.fill, cell.border = Font(bold=True), _HEAD_FILL, _BORDER
-            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        for r, row in enumerate(rows, start=header_row + 1):
-            for c, val in enumerate(row, start=1):
-                cell = _put(ws, r, c, val)
-                cell.border = _BORDER
-                _number_format(cell, columns[c - 1], val)
-        for c, h in enumerate(columns, start=1):
-            sample = [h] + [row[c - 1] for row in rows[:500]]
-            width = max(_text_width(v) for v in sample) + 2
-            ws.column_dimensions[get_column_letter(c)].width = max(6, min(width, 50))
-        if columns:
-            ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
-            ws.auto_filter.ref = f"A{header_row}:{get_column_letter(len(columns))}{header_row + len(rows)}"
-
-    ws.page_setup.orientation = "landscape"
-    ws.page_setup.fitToWidth = 1
-    ws.page_setup.fitToHeight = 0
-    ws.sheet_properties.pageSetUpPr.fitToPage = True
-    if footer:
-        ws.oddFooter.left.text = footer
-    ws.oddFooter.right.text = "&P / &N"
-
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-    return buf
+    return max((sum(2 if ord(ch) > 127 else 1 for ch in line) for line in s.split("\n")), default=0)
 
 
 def _put(ws, row, col, value):
@@ -431,3 +381,92 @@ def _number_format(cell, column, value):
         cell.number_format = "#,##0"
     elif isinstance(value, float) and not is_id_like(column):
         cell.number_format = "#,##0.##"
+
+
+def _sheet_name(name, used):
+    base = _INVALID_SHEET_CHARS.sub("_", name).strip("'") or "Sheet"
+    base = base[:31]
+    out, n = base, 2
+    while out in used:
+        suffix = f"({n})"
+        out = base[: 31 - len(suffix)] + suffix
+        n += 1
+    used.add(out)
+    return out
+
+
+def _write_table(ws, spec, footer):
+    _put(ws, 1, 1, spec.title).font = Font(size=14, bold=True)
+    _put(ws, 2, 1, spec.subtitle).font = Font(size=9, color="666666")
+    header_row = 4
+    for c, h in enumerate(spec.columns, start=1):
+        cell = _put(ws, header_row, c, h)
+        cell.font, cell.fill, cell.border = Font(bold=True), _HEAD_FILL, _BORDER
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for r, row in enumerate(spec.rows, start=header_row + 1):
+        for c, val in enumerate(row, start=1):
+            cell = _put(ws, r, c, val)
+            cell.border = _BORDER
+            _number_format(cell, spec.columns[c - 1], val)
+    for c, h in enumerate(spec.columns, start=1):
+        sample = [h] + [row[c - 1] for row in spec.rows[:500]]
+        width = max(_text_width(v) for v in sample) + 2
+        ws.column_dimensions[get_column_letter(c)].width = max(6, min(width, 50))
+    if spec.columns:
+        ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
+        last = header_row + max(len(spec.rows), 1)
+        ws.auto_filter.ref = f"A{header_row}:{get_column_letter(len(spec.columns))}{last}"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    if footer:
+        ws.oddFooter.left.text = footer
+    ws.oddFooter.right.text = "&P / &N"
+
+
+def build_workbook(sheets, footer="", password=None):
+    """여러 시트를 담은 엑셀을 만든다. password가 있으면 엑셀 '열기 암호'로 암호화."""
+    wb = openpyxl.Workbook()
+    used = set()
+    for i, spec in enumerate(sheets):
+        ws = wb.active if i == 0 else wb.create_sheet()
+        ws.title = _sheet_name(spec.name, used)
+        _write_table(ws, spec, footer)
+    wb.properties.title = sheets[0].title if sheets else ""
+    wb.properties.creator = "인사포털"
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    if password:
+        return encrypt_xlsx(buf, password)
+    return buf
+
+
+def build_xlsx(title, subtitle, columns, rows, footer="", password=None, sheet_name="자료"):
+    return build_workbook([SheetSpec(sheet_name, title, subtitle, columns, rows)], footer=footer, password=password)
+
+
+def encrypt_xlsx(buf, password):
+    from msoffcrypto.format.ooxml import OOXMLFile
+
+    out = io.BytesIO()
+    OOXMLFile(buf).encrypt(password, out)
+    out.seek(0)
+    return out
+
+
+def combine_tables(tables, label_column="귀속월"):
+    """[(라벨, 컬럼목록, 행목록), ...] 을 하나의 표로 합침. 컬럼은 등장 순서대로 합집합."""
+    columns, seen = [], set()
+    for _, cols, _ in tables:
+        for c in cols:
+            if c not in seen:
+                seen.add(c)
+                columns.append(c)
+    rows = []
+    for label, cols, data in tables:
+        idx = {c: i for i, c in enumerate(cols)}
+        for r in data:
+            rows.append([label] + [r[idx[c]] if c in idx else None for c in columns])
+    return [label_column] + columns, rows

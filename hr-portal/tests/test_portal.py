@@ -1,9 +1,11 @@
 import io
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 
+import msoffcrypto
 import openpyxl
 import pytest
 from werkzeug.security import generate_password_hash
@@ -14,10 +16,11 @@ sys.path.insert(0, ROOT)
 from hrportal import create_app  # noqa: E402
 from hrportal.access import mask_value  # noqa: E402
 from hrportal.db import create_user, get_db  # noqa: E402
-from hrportal.excel_io import ParseError, parse_upload  # noqa: E402
+from hrportal.excel_io import ParseError, build_xlsx, parse_upload  # noqa: E402
 
 SAMPLE = os.path.join(ROOT, "sample")
 ADMIN_PW = "Admin!2345"
+NEW_PW = "Newpass!234"
 TOKEN = "test-csrf-token"
 
 
@@ -61,6 +64,18 @@ def login(app, emp_no, pw):
     return c
 
 
+def xlsx_bytes(header, rows, title_rows=0):
+    wb = openpyxl.Workbook()
+    for _ in range(title_rows):
+        wb.active.append(["제목"])
+    wb.active.append(header)
+    for r in rows:
+        wb.active.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def upload(c, path, kind, **extra):
     with open(path, "rb") as f:
         data = {"kind": kind, "file": (io.BytesIO(f.read()), os.path.basename(path)), "publish": "now"}
@@ -70,11 +85,22 @@ def upload(c, path, kind, **extra):
     return int(r.headers["Location"].rstrip("/").split("/")[-1])
 
 
-def sync_accounts(c):
-    r = post(c, "/admin/users/sync", {"confirm": "1", "name_col": "성명", "dept_col": "부서", "role_id": "1",
-                                       "update_existing": "1"})
+def bulk_register(c, rows, **form):
+    data = {"file": (io.BytesIO(xlsx_bytes(["사번", "성명", "부서", "권한그룹", "관리부서"], rows, 1)), "명단.xlsx")}
+    data.update(form)
+    r = post(c, "/admin/users/bulk", data, content_type="multipart/form-data")
     html = r.data.decode()
-    return dict(re.findall(r"<tr><td>(\d+)</td><td>[^<]*</td><td>[^<]*</td><td class=\"mono\">([^<]+)</td></tr>", html))
+    issued = dict(re.findall(r'<tr><td>([^<]+)</td><td>[^<]*</td><td>[^<]*</td><td>[^<]*</td>'
+                             r'<td class="mono">([^<]+)</td></tr>', html))
+    return issued, html
+
+
+def first_login(app, emp_no, temp):
+    c = login(app, emp_no, temp)
+    assert c.get("/").headers["Location"].endswith("/password")
+    r = post(c, "/password", {"current": temp, "new": NEW_PW, "confirm": NEW_PW})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/")
+    return c
 
 
 def set_role_columns(app, role_name, kind, levels):
@@ -87,33 +113,36 @@ def set_role_columns(app, role_name, kind, levels):
         return rid
 
 
-def first_login(app, emp_no, temp):
-    c = login(app, emp_no, temp)
-    assert c.get("/").headers["Location"].endswith("/password")
-    new = "Newpass!234"
-    r = post(c, "/password", {"current": temp, "new": new, "confirm": new})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/")
-    return c
+def sheets_of(data, password=None):
+    buf = io.BytesIO(data)
+    if password:
+        f = msoffcrypto.OfficeFile(buf)
+        f.load_key(password=password)
+        out = io.BytesIO()
+        f.decrypt(out)
+        buf = out
+    wb = openpyxl.load_workbook(buf)
+    return {ws.title: [list(r) for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets}
 
 
-def read_xlsx(resp):
-    wb = openpyxl.load_workbook(io.BytesIO(resp.data))
-    return [[c for c in row] for row in wb.active.iter_rows(values_only=True)]
+def flat(rows):
+    return [str(v) for r in rows for v in r if v is not None]
 
 
 @pytest.fixture
 def world(app):
-    """관리자가 사원대장·급여대장을 올리고 계정을 동기화한 상태."""
+    """인사팀이 대장을 올리고 업무 담당자(회계·재무, 부서장)를 등록한 상태."""
     admin = login(app, "9001", ADMIN_PW)
     emp_id = upload(admin, os.path.join(SAMPLE, "사원대장_샘플.xlsx"), "employee")
-    pay_id = upload(admin, os.path.join(SAMPLE, "급여대장_2026-11_샘플.xlsx"), "payroll", period="2026-11",
-                    pay_date="2026-11-25")
-    temps = sync_accounts(admin)
-    set_role_columns(app, "일반직원", "employee",
-                     {"사번": "show", "성명": "show", "부서": "show", "직급": "show", "내선번호": "show",
-                      "휴대폰": "mask", "주민등록번호": "hide"})
-    set_role_columns(app, "일반직원", "payroll", {"인사메모": "hide"})
-    return {"admin": admin, "emp_id": emp_id, "pay_id": pay_id, "temps": temps}
+    pay10 = upload(admin, os.path.join(SAMPLE, "급여대장_2026-10_샘플.xlsx"), "payroll", period="2026-10")
+    pay11 = upload(admin, os.path.join(SAMPLE, "급여대장_2026-11_샘플.xlsx"), "payroll", period="2026-11",
+                   pay_date="2026-11-25")
+    issued, _ = bulk_register(admin, [["1009", "임회계", "재무팀", "회계·재무", None],
+                                      ["1003", "박영업", "영업1팀", "부서장", None]])
+    set_role_columns(app, "회계·재무", "payroll", {"인사메모": "hide"})
+    set_role_columns(app, "부서장", "employee", {"사번": "show", "성명": "show", "부서": "show", "직급": "show",
+                                              "휴대폰": "mask"})
+    return {"admin": admin, "emp_id": emp_id, "pay10": pay10, "pay11": pay11, "temps": issued}
 
 
 # ---------------------------------------------------------------- 최초 설정
@@ -125,90 +154,123 @@ def test_setup_only_from_localhost(tmp_path):
     assert "서버 PC에서만" in remote.data.decode()
     r = post(c, "/setup", {"emp_no": "A1", "name": "홍길동", "password": "Strong!Pass1", "confirm": "Strong!Pass1"})
     assert r.status_code == 302 and "/admin" in r.headers["Location"]
-    assert c.get("/setup").status_code == 404  # 이후에는 사용 불가
+    assert c.get("/setup").status_code == 404
 
 
-# ---------------------------------------------------------------- 핵심 흐름
-def test_sync_creates_accounts_with_temp_passwords(world):
-    assert set(world["temps"]) == {str(n) for n in range(1001, 1011)}
-    assert all(len(p) == 12 for p in world["temps"].values())
-
-
-def test_employee_sees_only_own_payroll(app, world):
-    c = first_login(app, "1004", world["temps"]["1004"])
-    home = c.get("/").data.decode()
-    assert "2026년 11월 급여대장" in home and "사원대장" in home
-
-    view = c.get(f"/d/{world['pay_id']}").data.decode()
-    assert "최매출" in view and "김인사" not in view
-    assert "연장근로시간" in view and "인사메모" not in view  # 숨김 컬럼
-
-    rows = read_xlsx(c.get(f"/d/{world['pay_id']}/download"))
-    flat = [str(v) for r in rows for v in r if v is not None]
-    assert "최매출" in flat and "김인사" not in flat and "인사메모" not in flat
-    assert any("다운로드: 최매출(1004)" in v for v in flat)  # 다운로드자 표시
-
-
-def test_employee_register_column_permissions(app, world):
-    c = first_login(app, "1005", world["temps"]["1005"])
-    rows = read_xlsx(c.get(f"/d/{world['emp_id']}/download"))
-    header = rows[3]
-    assert list(header) == ["사번", "성명", "부서", "직급", "휴대폰", "내선번호"]  # 원본 순서 유지, 나머지 숨김
-    body = rows[4:]
-    assert len(body) == 10
-    assert all(re.fullmatch(r"010-\*\*\*\*-\d{4}", r[4]) for r in body)
-    text = " ".join(str(v) for r in rows for v in r if v is not None)
-    assert "주민" not in text and "110-3" not in text and "sample.co.kr" not in text
-
-
-def test_dept_scope_with_new_role(app, world):
-    rid = set_role_columns(app, "일반직원", "payroll", {})
-    admin = world["admin"]
-    r = post(admin, "/admin/roles", {"name": "부서장", "copy_from": str(rid)})
-    new_rid = int(r.headers["Location"].split("/")[-1])
-    post(admin, f"/admin/roles/{new_rid}", {"name": "부서장", "emp_scope": "all", "emp_default": "hide",
-                                           "pay_scope": "dept", "pay_default": "show"})
+def test_default_roles_are_business_roles(app):
     with app.app_context():
-        conn = get_db()
-        uid = conn.execute("SELECT id FROM users WHERE emp_no = '1003'").fetchone()["id"]
-        conn.execute("UPDATE users SET role_id = ? WHERE id = ?", (new_rid, uid))
-        conn.commit()
+        names = [r["name"] for r in get_db().execute("SELECT name FROM roles ORDER BY id")]
+    assert names == ["인사관리자", "회계·재무", "부서장"]
+
+
+# ---------------------------------------------------------------- 계정
+def test_bulk_registration(app, world):
+    assert set(world["temps"]) == {"1009", "1003"}
+    issued, html = bulk_register(world["admin"], [["1009", "임회계", "재무팀", "회계·재무", None],
+                                                  ["2001", "신입", "총무팀", "없는그룹", None],
+                                                  ["2002", "", "총무팀", "", None]])
+    assert issued == {}
+    assert "이미 등록된 사번" in html and "없는 권한그룹" in html and "성명 없음" in html
+    with app.app_context():
+        assert get_db().execute("SELECT COUNT(*) FROM users").fetchone()[0] == 3  # 관리자 + 2명만
+    r = world["admin"].get("/admin/users/bulk/template")
+    assert r.status_code == 200 and "권한그룹목록" in sheets_of(r.data)
+
+
+def test_register_reconcile_flags_and_deactivates_leavers(app, world):
+    admin = world["admin"]
+    issued, _ = bulk_register(admin, [["3001", "퇴사자", "영업2팀", "부서장", None]])
+    assert "3001" in issued
+    assert "사원대장에 없는 계정" in admin.get("/admin/").data.decode()
+    page = admin.get("/admin/users?status=missing").data.decode()
+    assert "퇴사자" in page and "임회계" not in page
+    post(admin, "/admin/users/sync", {"confirm": "1", "name_col": "성명", "dept_col": "부서",
+                                       "deactivate_missing": "1"})
+    with app.app_context():
+        row = get_db().execute("SELECT is_active FROM users WHERE emp_no = '3001'").fetchone()
+    assert row["is_active"] == 0
+
+
+# ---------------------------------------------------------------- 조회·다운로드
+def test_finance_download_requires_reason_and_password(app, world):
+    c = first_login(app, "1009", world["temps"]["1009"])
+    url = f"/download?ids={world['pay11']}"
+    assert "다운로드 사유" in c.get(url).data.decode()
+
+    r = post(c, "/download", {"ids": world["pay11"]})
+    assert r.mimetype == "text/html" and "사유를 입력" in r.data.decode()
+    r = post(c, "/download", {"ids": world["pay11"], "reason": "11월 인건비 결산"})
+    assert r.mimetype == "text/html" and "열기 암호" in r.data.decode()
+
+    r = post(c, "/download", {"ids": world["pay11"], "reason": "11월 인건비 결산",
+                              "file_pw": "Secret#1", "file_pw2": "Secret#1"})
+    assert r.mimetype.endswith("sheet") and r.data[:4] == b"\xd0\xcf\x11\xe0"  # 암호화된 엑셀
+    with pytest.raises(Exception):
+        openpyxl.load_workbook(io.BytesIO(r.data))
+    rows = list(sheets_of(r.data, "Secret#1").values())[0]
+    text = flat(rows)
+    assert "김인사" in text and "최매출" in text and "인사메모" not in text  # 전체 행, 숨김 컬럼 제외
+    assert any("사유: 11월 인건비 결산" in v for v in text)
+    with app.app_context():
+        log = get_db().execute("SELECT detail FROM audit_log WHERE action='DOWNLOAD' ORDER BY id DESC").fetchone()
+    assert "11월 인건비 결산" in log["detail"] and "열기암호" in log["detail"]
+
+
+def test_multi_month_download_with_combined_sheet(app, world):
+    c = login(app, "9001", ADMIN_PW)  # 인사관리자: 사유·암호 필수 아님
+    r = post(c, "/download", {"ids": [world["pay10"], world["pay11"]], "combine": "1"})
+    sheets = sheets_of(r.data)
+    assert list(sheets) == ["통합", "2026-10", "2026-11"]
+    combined = sheets["통합"]
+    assert combined[3][0] == "귀속월" and combined[3][1] == "사번"
+    months = [row[0] for row in combined[4:]]
+    assert months.count("2026-10") == 11 and months.count("2026-11") == 11
+    assert "2026-10~2026-11" in r.headers["Content-Disposition"]
+
+
+def test_department_head_sees_own_department_only(app, world):
     c = first_login(app, "1003", world["temps"]["1003"])
-    view = c.get(f"/d/{world['pay_id']}").data.decode()
+    view = c.get(f"/d/{world['emp_id']}").data.decode()
     for name in ("박영업", "최매출", "정고객"):
         assert name in view
     for name in ("김인사", "강개발", "임회계"):
         assert name not in view
+    assert "010-****-" in view and "주민" not in view and "sample.co.kr" not in view
+    assert c.get(f"/d/{world['pay11']}").status_code == 404  # 급여대장 접근 불가
+    assert "급여대장" not in c.get("/").data.decode()
 
 
-def test_publish_hold_and_schedule(app, world):
+def test_sensitive_columns_masked_until_explicitly_shown(app, world):
+    c = login(app, "9001", ADMIN_PW)  # 인사관리자 기본값 '표시'
+    view = c.get(f"/d/{world['emp_id']}").data.decode()
+    assert "800315-1******" in view and "800315-1107919" not in view  # 주민번호: 기본 마스킹
+    assert "user1001@sample.co.kr" in view  # 개인정보(이메일)는 기본값대로 표시
+    set_role_columns(app, "인사관리자", "employee", {"주민등록번호": "show"})
+    assert "800315-1107919" in c.get(f"/d/{world['emp_id']}").data.decode()
+
+
+def test_past_employee_registers_and_publish_controls(app, world):
     admin = world["admin"]
-    hold_id = upload(admin, os.path.join(SAMPLE, "급여대장_2026-10_샘플.xlsx"), "payroll", period="2026-10",
-                     publish="hold")
-    later_id = upload(admin, os.path.join(SAMPLE, "급여대장_2026-10_샘플.xlsx"), "payroll", period="2026-10",
-                      title="2026년 10월 상여", publish="later", publish_at="2099-01-01T09:00")
-    c = first_login(app, "1002", world["temps"]["1002"])
+    newer = upload(admin, os.path.join(SAMPLE, "사원대장_샘플.xlsx"), "employee", base_date="2026-12-31")
+    hold = upload(admin, os.path.join(SAMPLE, "급여대장_2026-10_샘플.xlsx"), "payroll", period="2026-09",
+                  publish="hold")
+    later = upload(admin, os.path.join(SAMPLE, "급여대장_2026-10_샘플.xlsx"), "payroll", period="2026-12",
+                   publish="later", publish_at="2099-01-01T09:00")
+    c = first_login(app, "1009", world["temps"]["1009"])
+    assert c.get(f"/d/{world['emp_id']}").status_code == 200 and c.get(f"/d/{newer}").status_code == 200
     home = c.get("/").data.decode()
-    assert "10월" not in home
-    assert c.get(f"/d/{hold_id}").status_code == 404
-    assert c.get(f"/d/{later_id}/download").status_code == 404
-    post(admin, f"/admin/datasets/{hold_id}/publish", {"action": "now"})
-    assert c.get(f"/d/{hold_id}").status_code == 200
-
-
-def test_old_employee_register_not_served(app, world):
-    newer = upload(world["admin"], os.path.join(SAMPLE, "사원대장_샘플.xlsx"), "employee")
-    c = first_login(app, "1002", world["temps"]["1002"])
-    assert c.get(f"/d/{world['emp_id']}").status_code == 404
-    assert c.get(f"/d/{newer}").status_code == 200
+    assert "2026-09" not in home and "2026-12</td>" not in home
+    assert c.get(f"/d/{hold}").status_code == 404 and c.get(f"/download?ids={later}").status_code == 404
+    post(admin, f"/admin/datasets/{hold}/publish", {"action": "now"})
+    assert c.get(f"/d/{hold}").status_code == 200
 
 
 # ---------------------------------------------------------------- 보안
 def test_login_lockout(app, world):
     c = client_for(app)
     for _ in range(5):
-        post(c, "/login", {"emp_no": "1006", "password": "wrong"})
-    r = post(c, "/login", {"emp_no": "1006", "password": world["temps"]["1006"]})
+        post(c, "/login", {"emp_no": "1003", "password": "wrong"})
+    r = post(c, "/login", {"emp_no": "1003", "password": world["temps"]["1003"]})
     assert r.status_code == 200 and "잠겼습니다" in r.data.decode()
 
 
@@ -217,19 +279,21 @@ def test_csrf_required(app):
     assert c.post("/login", data={"emp_no": "9001", "password": ADMIN_PW}).status_code == 400
 
 
-def test_employee_cannot_open_admin(app, world):
-    c = first_login(app, "1007", world["temps"]["1007"])
+def test_non_admin_cannot_open_admin(app, world):
+    c = first_login(app, "1009", world["temps"]["1009"])
     assert c.get("/admin/").status_code == 403
-    assert c.get(f"/admin/datasets/{world['pay_id']}/download").status_code == 403
+    assert c.get(f"/admin/datasets/{world['pay11']}/download").status_code == 403
+    with app.app_context():
+        assert get_db().execute("SELECT 1 FROM audit_log WHERE action = 'ACCESS_DENIED'").fetchone()
 
 
 def test_deactivated_user_session_is_killed(app, world):
-    c = first_login(app, "1008", world["temps"]["1008"])
+    c = first_login(app, "1003", world["temps"]["1003"])
     assert c.get("/").status_code == 200
     with app.app_context():
-        uid = get_db().execute("SELECT id FROM users WHERE emp_no = '1008'").fetchone()["id"]
-    post(world["admin"], f"/admin/users/{uid}", {"name": "장서버", "department": "개발팀", "role_id": "1"})
-    assert c.get("/").status_code == 302  # 비활성화 → 로그인 화면으로
+        uid = get_db().execute("SELECT id FROM users WHERE emp_no = '1003'").fetchone()["id"]
+    post(world["admin"], f"/admin/users/{uid}", {"name": "박영업", "department": "영업1팀", "role_id": "3"})
+    assert c.get("/").status_code == 302
 
 
 def test_data_encrypted_at_rest(app, world):
@@ -242,14 +306,26 @@ def test_data_encrypted_at_rest(app, world):
     assert "4800000".encode() not in blob
 
 
-def test_audit_log_records_downloads(app, world):
-    c = first_login(app, "1009", world["temps"]["1009"])
-    c.get(f"/d/{world['pay_id']}/download")
-    with app.app_context():
-        row = get_db().execute("SELECT * FROM audit_log WHERE action = 'DOWNLOAD' ORDER BY id DESC").fetchone()
-    assert row["emp_no"] == "1009" and "1명" in row["detail"]
+def test_audit_export(app, world):
     r = world["admin"].get("/admin/logs/export")
     assert r.status_code == 200 and r.mimetype.endswith("sheet")
+
+
+def test_migrates_old_database(tmp_path):
+    inst = tmp_path / "old"
+    inst.mkdir()
+    conn = sqlite3.connect(inst / "hrportal.db")
+    conn.execute("CREATE TABLE roles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,"
+                 " description TEXT NOT NULL DEFAULT '', emp_scope TEXT NOT NULL DEFAULT 'none',"
+                 " emp_default TEXT NOT NULL DEFAULT 'hide', pay_scope TEXT NOT NULL DEFAULT 'none',"
+                 " pay_default TEXT NOT NULL DEFAULT 'hide')")
+    conn.execute("INSERT INTO roles (name) VALUES ('기존그룹')")
+    conn.commit()
+    conn.close()
+    app = create_app({"INSTANCE_PATH": str(inst), "TESTING": True})
+    with app.app_context():
+        row = get_db().execute("SELECT * FROM roles WHERE name = '기존그룹'").fetchone()
+    assert row["require_reason"] == 1 and row["require_file_pw"] == 0
 
 
 # ---------------------------------------------------------------- 단위
@@ -272,17 +348,11 @@ def test_parse_csv_cp949_and_html_disguised_xls():
 
 
 def test_parse_reports_missing_key_column():
-    wb = openpyxl.Workbook()
-    wb.active.append(["이름", "부서"])
-    wb.active.append(["홍길동", "영업"])
-    buf = io.BytesIO()
-    wb.save(buf)
     with pytest.raises(ParseError, match="사번"):
-        parse_upload(buf.getvalue(), "x.xlsx")
+        parse_upload(xlsx_bytes(["이름", "부서"], [["홍길동", "영업"]]), "x.xlsx")
 
 
-def test_exported_excel_never_contains_formulas(app):
-    from hrportal.excel_io import build_xlsx
+def test_exported_excel_never_contains_formulas():
     buf = build_xlsx("t", "s", ["사번", "메모"], [["=1+1", "=HYPERLINK(\"http://x\")"], ["2", "ok"]])
     ws = openpyxl.load_workbook(buf).active
     assert ws["A5"].value == "=1+1" and ws["A5"].data_type == "s"

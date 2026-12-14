@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <a class="muted small no-print" href="{{ url_for('portal.home') }}">← 내 자료</a>
+    <a class="muted small no-print" href="{{ url_for('portal.home') }}">← 자료실</a>
     <h1>{{ ds.title }}</h1>
     <p class="muted">
       {{ kind_label }} · 조회 범위: {{ SCOPES[scope] }}
@@ -14,7 +14,7 @@
   <div class="actions no-print">
     {% if rows %}
     <button type="button" class="btn" data-print>인쇄</button>
-    <a class="btn btn-primary" href="{{ url_for('portal.download', ds_id=ds.id) }}">엑셀 다운로드</a>
+    <a class="btn btn-primary" href="{{ url_for('portal.download', ids=ds.id) }}">엑셀 다운로드</a>
     {% endif %}
   </div>
 </div>
@@ -27,7 +27,7 @@
     {% else %}조회 가능한 데이터가 없습니다.{% endif %}
   </p></div>
 {% elif rows|length == 1 %}
-  {# 한 명분(본인 급여명세 등)은 명세서 형태로 #}
+  {# 한 명분은 항목/값 형태로 #}
   <div class="card slip">
     <dl class="kv">
       {% for c in columns %}

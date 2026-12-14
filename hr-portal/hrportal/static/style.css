@@ -93,7 +93,7 @@ input[readonly] { background: #f1f4f8; }
 .radios legend { font-weight: bold; font-size: 13px; padding: 0; margin-bottom: 6px; }
 .radios label { flex-direction: row !important; align-items: center; gap: 5px; font-weight: normal !important; }
 .hint { color: var(--muted); font-size: 12px; font-weight: normal; margin: 0; padding-left: 18px; }
-span.hint { padding-left: 0; }
+span.hint, p.hint { padding-left: 0; }
 details summary { cursor: pointer; color: var(--navy); font-weight: bold; }
 details[open] summary { margin-bottom: 8px; }
 .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
@@ -156,6 +156,9 @@ dl.kv.compact dt, dl.kv.compact dd { padding: 5px 10px; }
 .pager { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 12px; }
 
 .muted { color: var(--muted); }
+.req { color: var(--danger); font-weight: normal; }
+.card > label.check { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.mt { margin-top: 12px; }
 .small { font-size: 12px; }
 .right { text-align: right !important; }
 .center { text-align: center !important; }

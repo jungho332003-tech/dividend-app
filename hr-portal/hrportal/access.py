@@ -64,6 +64,14 @@ def dataset_columns(ds):
     return json.loads(ds["columns_json"])
 
 
+def default_level(role, kind, column):
+    """설정하지 않은 컬럼의 공개 수준. 주민번호·계좌 같은 민감 컬럼은 기본값이 '표시'여도 마스킹."""
+    level = role_default(role, kind)
+    if level == "show" and column_tag(column) == "sensitive":
+        return "mask"
+    return level
+
+
 def column_levels(conn, role, kind, columns):
     """컬럼별 공개 수준. 명시적으로 설정하지 않은 컬럼은 권한그룹의 기본값을 따름."""
     if role is None:
@@ -75,8 +83,7 @@ def column_levels(conn, role, kind, columns):
             (role["id"], kind),
         )
     }
-    default = role_default(role, kind)
-    return {c: explicit.get(c, default) for c in columns}
+    return {c: explicit[c] if c in explicit else default_level(role, kind, c) for c in columns}
 
 
 def user_departments(user):
