@@ -802,9 +802,7 @@ function findLogRow_(sh, ref) {
 function changeLog_(ref, fn) {
   begin_();
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
+  const me = allow_(ctx, 'review', { open: true });
   const mine = String(ref.author) === (me.name || me.email);
   if (!mine && !me.isLeader && !me.isAdmin) throw new Error('응대기록은 쓴 사람이나 총괄·관리자만 고칠 수 있습니다.');
   withLock_(() => {
@@ -946,8 +944,7 @@ function writeCells_(sh, row, values, cols) {
 function apiPersonHistory(id) {
   begin_();
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'review');
+  const me = allow_(ctx, 'review');
   id = String(id);
   const p = cached_(CK.people, () => readPeople_(ctx.ss)).find(x => x.id === id);
   if (!p || !canSee_(me, p)) throw new Error('열람 범위 밖의 대상자입니다.');
@@ -988,10 +985,9 @@ function readPrevNotes_(ss, year) {
 }
 
 function apiPrevNotes() {
-  begin_();
+  begin_(y => ['prev:' + (Number(y) - 1)]);
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'review');
+  const me = allow_(ctx, 'review');
   const year = String(Number(ctx.year) - 1);
   const all = cached_('prev:' + year, () => readPrevNotes_(ctx.ss, year));
   const seen = visibleEmpNos_(me);
@@ -1026,8 +1022,7 @@ function editLockOf_(v) {
 function apiLockPerson(id, force) {
   begin_();
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'review');
+  const me = allow_(ctx, 'review');
   id = String(id);
   return withLock_(() => {
     const cur = readEditLock_(id);
@@ -1057,13 +1052,9 @@ function apiUnlockPerson(id) {
 function apiSavePerson(id, patch, base) {
   begin_();
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
+  const me = allow_(ctx, 'review', { open: true });
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  try {
+  return withLock_(() => {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const head = headerOf_(sh), map = head.map;
     const found = readPersonRow_(sh, map, String(id), base && base.__row, head.width);
@@ -1123,9 +1114,7 @@ function apiSavePerson(id, patch, base) {
       d.set[saved.id] = saved;
     }, saved.id !== String(id) ? [String(id), saved.id] : [saved.id], extra);
     return { personPatch: saved, oldId: String(id) };
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 /** 내가 고치려는 칸 중, 내가 화면을 연 뒤 다른 사람이 먼저 다른 값으로 바꾼 칸 */
@@ -1140,10 +1129,7 @@ function findConflicts_(cur, patch, base, keys) {
 /** 총괄·관리자: 대상자 한 명 추가 */
 function apiAddPerson(fields) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('대상자 추가는 총괄 또는 관리자만 할 수 있습니다.');
+  allow_(ctx, 'review', { open: true, lead: '대상자 추가는 총괄 또는 관리자만 할 수 있습니다.' });
   if (!String(fields.name || '').trim()) throw new Error('성명을 입력해 주세요.');
   return apiImportPeople([fields]);
 }
@@ -1151,13 +1137,8 @@ function apiAddPerson(fields) {
 /** 총괄·관리자: 대상자 삭제 (행 삭제) */
 function apiDeletePerson(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('대상자 삭제는 총괄 또는 관리자만 할 수 있습니다.');
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
-  try {
+  const me = allow_(ctx, 'review', { open: true, lead: '대상자 삭제는 총괄 또는 관리자만 할 수 있습니다.' });
+  withLock_(() => {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const row = findPersonRow_(sh, colMap_(sh), String(id));
     if (row < 0) throw new Error('대상자를 찾을 수 없습니다.');
@@ -1166,9 +1147,7 @@ function apiDeletePerson(id) {
     keepOneRow_(sh, 1);
     sh.deleteRow(row);
     markChanged_('people', null);
-  } finally {
-    lock.releaseLock();
-  }
+  });
   return refreshPart_('people', true);
 }
 
@@ -1188,18 +1167,13 @@ function keepOneRow_(sh, deleting) {
  */
 function apiDeletePeople(ids) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('대상자 삭제는 총괄 또는 관리자만 할 수 있습니다.');
+  const me = allow_(ctx, 'review', { open: true, lead: '대상자 삭제는 총괄 또는 관리자만 할 수 있습니다.' });
   const want = {};
   (ids || []).forEach(id => { want[String(id)] = true; });
   if (!Object.keys(want).length) throw new Error('삭제할 대상자를 골라 주세요.');
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let count = 0;
-  try {
+  withLock_(() => {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const all = sh.getDataRange().getValues();
     const map = colMapFrom_(all[0] || []);
@@ -1221,9 +1195,7 @@ function apiDeletePeople(ids) {
     }
     count = rows.length;
     markChanged_('people', null); // 아래쪽 행 번호가 밀리므로 화면은 전체를 다시 받는다
-  } finally {
-    lock.releaseLock();
-  }
+  });
   return Object.assign(refreshPart_('people', true), { deleted: count });
 }
 
@@ -1233,15 +1205,10 @@ function apiDeletePeople(ids) {
  */
 function apiImportPeople(rows) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('붙여넣기는 총괄 또는 관리자만 할 수 있습니다.');
+  const me = allow_(ctx, 'review', { open: true, lead: '붙여넣기는 총괄 또는 관리자만 할 수 있습니다.' });
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let added = 0, updated = 0, unchanged = 0, skipped = 0;
-  try {
+  withLock_(() => {
     const sh = peopleSheetOrThrow_(ctx.ss);
     const map = colMap_(sh);
     COLS.forEach(c => { if (!map[c.k] && (rows || []).some(src => c.k in src)) ensureCol_(sh, map, c); });
@@ -1279,9 +1246,7 @@ function apiImportPeople(rows) {
     if (data.length) { ensureSize_(sh, data.length + 1, width); sh.getRange(2, 1, data.length, width).setValues(data); }
     writeHistory_(ctx.ss, hist);
     markChanged_('people', noId ? null : ids);
-  } finally {
-    lock.releaseLock();
-  }
+  });
   return Object.assign(refreshPart_('people', true), { added: added, updated: updated - unchanged, unchanged: unchanged, skipped: skipped });
 }
 
@@ -1291,10 +1256,7 @@ function apiImportPeople(rows) {
  */
 function apiBulkUpdate(ids, patch) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('일괄 변경은 총괄 또는 관리자만 할 수 있습니다.');
+  const me = allow_(ctx, 'review', { open: true, lead: '일괄 변경은 총괄 또는 관리자만 할 수 있습니다.' });
   patch = patch || {};
   const keys = Object.keys(patch).filter(k => k === 'owner' || k === 'owner2' || COLS.some(c => c.k === k && c.t === 'bool'));
   const want = {};
@@ -1307,15 +1269,13 @@ function apiBulkUpdate(ids, patch) {
     if (patch[k] && names.indexOf(patch[k]) < 0) throw new Error(`[담당자] 시트에 없는 이름입니다: ${patch[k]}`);
   });
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let count = 0;
-  try {
+  withLock_(() => {
     const sh = peopleSheetOrThrow_(ctx.ss);
-    const all = sh.getDataRange().getValues();
-    const map = colMapFrom_(all[0] || []);
+    // 없는 열은 읽기 전에 붙인다 (새 열에 옮겨 적은 값 — 예: 2차검토 완료 — 을 빈 값으로 덮어쓰지 않게)
+    const map = colMap_(sh);
     keys.forEach(k => ensureCol_(sh, map, COLS.find(c => c.k === k)));
-    const rows = all.slice(1);
+    const rows = sh.getDataRange().getValues().slice(1);
     if (!rows.length) throw new Error('대상자가 없습니다.');
     // 바꿀 열만 통째로 읽은 값에서 고쳐 한 번에 쓴다 (사람 수와 관계없이 열마다 한 번)
     const write = keys.concat(['updated', 'editor'].filter(k => map[k]));
@@ -1341,9 +1301,7 @@ function apiBulkUpdate(ids, patch) {
     write.forEach(k => sh.getRange(2, map[k], rows.length, 1).setValues(cols[k]));
     writeHistory_(ctx.ss, hist);
     markChanged_('people', changed);
-  } finally {
-    lock.releaseLock();
-  }
+  });
   return Object.assign(refreshPart_('people', true), { updatedCount: count });
 }
 
@@ -1351,10 +1309,7 @@ function apiBulkUpdate(ids, patch) {
 function apiAddLog(id, kind, body, row) {
   begin_();
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'review');
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 응대기록을 남길 수 있습니다.');
+  const me = allow_(ctx, 'review', { open: true, member: '응대기록을 남길 수 있습니다.' });
   const text = String(body || '').trim();
   if (!text) throw new Error('응대 내용을 입력해 주세요.');
   const sh = peopleSheetOrThrow_(ctx.ss);
@@ -1384,9 +1339,7 @@ function apiAddLog(id, kind, body, row) {
  */
 function apiTemplateLink(withPeople) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('양식 다운로드는 총괄 또는 관리자만 할 수 있습니다.');
+  const me = allow_(ctx, 'review', { lead: '양식 다운로드는 총괄 또는 관리자만 할 수 있습니다.' });
 
   const props = PropertiesService.getUserProperties();
   let ss = null;
@@ -1477,9 +1430,7 @@ function statusOf_(p) {
 function apiExportStatus() {
   begin_();
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireMenu_(me, 'review');
-  if (!me.isLeader && !me.isAdmin) throw new Error('현황 내려받기는 총괄 또는 관리자만 할 수 있습니다.');
+  const me = allow_(ctx, 'review', { lead: '현황 내려받기는 총괄 또는 관리자만 할 수 있습니다.' });
   const people = cached_(CK.people, () => readPeople_(ctx.ss)).filter(p => canSee_(me, p));
 
   let ss = null;
@@ -1586,10 +1537,7 @@ function readEvents_(ss) {
 /** 등록/수정. ev: { id?, start:'yyyy-mm-dd', end?, title, kind, memo } */
 function apiSaveEvent(ev) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'dash');
-  if (!me.isLeader && !me.isAdmin) throw new Error('일정은 총괄 또는 관리자만 등록·수정할 수 있습니다.');
+  const me = allow_(ctx, 'dash', { open: true, lead: '일정은 총괄 또는 관리자만 등록·수정할 수 있습니다.' });
   const title = String(ev.title || '').trim();
   const start = String(ev.start || '').trim();
   const end = String(ev.end || '').trim();
@@ -1597,10 +1545,8 @@ function apiSaveEvent(ev) {
   if (end && end < start) throw new Error('종료일이 시작일보다 빠릅니다.');
   const kind = EVENT_KINDS.indexOf(ev.kind) >= 0 ? ev.kind : '기타';
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let id;
-  try {
+  withLock_(() => {
     let sh = yearSheet_(ctx.ss, SHEET.EVENTS);
     if (!sh) { setupEventSheet_(ctx.ss, ctx.year); sh = yearSheet_(ctx.ss, SHEET.EVENTS); }
     const last = sh.getLastRow();
@@ -1612,20 +1558,15 @@ function apiSaveEvent(ev) {
       sh.getRange(idx + 2, ECOL.START, 1, values.length).setValues([values]);
     } else {
       id = String((ids.length ? Math.max.apply(null, ids.map(Number).filter(n => !isNaN(n))) : 0) + 1);
-      sh.getRange(last + 1, 1, 1, ECOL.DELETED).setValues([[id].concat(values, [''])]);
+      sh.appendRow([id].concat(values, ['']));
     }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   return Object.assign(refreshPart_('events'), { savedId: id });
 }
 
 function apiDeleteEvent(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'dash');
-  if (!me.isLeader && !me.isAdmin) throw new Error('일정은 총괄 또는 관리자만 삭제할 수 있습니다.');
+  const me = allow_(ctx, 'dash', { open: true, lead: '일정은 총괄 또는 관리자만 삭제할 수 있습니다.' });
   const sh = yearSheet_(ctx.ss, SHEET.EVENTS);
   if (!sh) throw new Error('일정 시트가 없습니다.');
   const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(([v]) => String(v));
@@ -1682,8 +1623,7 @@ function readNoticeTemplates_(ss) {
 /** 총괄·관리자: 분류별 글쓰기 예시 저장 { 분류: { title, body } } */
 function apiSaveNoticeTemplates(map) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  if (!me.isLeader && !me.isAdmin) throw new Error('글쓰기 예시는 총괄 또는 관리자만 고칠 수 있습니다.');
+  const me = allow_(ctx, null, { lead: '글쓰기 예시는 총괄 또는 관리자만 고칠 수 있습니다.' });
   const rows = NOTICE.CATEGORIES.map(c => { const t = (map || {})[c] || {}; return [c, String(t.title || '').trim(), String(t.body || '').trim()]; });
   withLock_(() => {
     let sh = ctx.ss.getSheetByName(NOTICE.TEMPLATES);
@@ -1789,10 +1729,7 @@ function readNotices_(ss) {
 /** 등록/수정. n: { id?, category, level, title, body, start, end, pinned, files } */
 function apiSaveNotice(n) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'notice');
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 글을 쓸 수 있습니다.');
+  const me = allow_(ctx, 'notice', { open: true, member: '글을 쓸 수 있습니다.' });
   const lead = me.isLeader || me.isAdmin;
 
   const title = String(n.title || '').trim();
@@ -1806,10 +1743,8 @@ function apiSaveNotice(n) {
   const pinned = !!n.pinned && lead;
   const now = new Date();
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let id;
-  try {
+  withLock_(() => {
     const sh = ctx.ss.getSheetByName(NOTICE.SHEET);
     const last = sh.getLastRow();
     const rows = last >= 2 ? sh.getRange(2, 1, last - 1, 3).getValues() : [];
@@ -1822,11 +1757,9 @@ function apiSaveNotice(n) {
       sh.getRange(idx + 2, NCOL.FILES, 1, 2).setValues([[filesToCell_(n.files), now]]);
     } else {
       id = String((rows.length ? Math.max.apply(null, rows.map(r => Number(r[0]) || 0)) : 0) + 1);
-      sh.getRange(last + 1, 1, 1, NCOL.YEAR).setValues([[id, now, me.name || me.email].concat(values, ['', filesToCell_(n.files), now, viewYear_()])]);
+      sh.appendRow([id, now, me.name || me.email].concat(values, ['', filesToCell_(n.files), now, viewYear_()]));
     }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   registerFiles_('notice', id, title, n.files, me);
   markRead_(id);
   return Object.assign(refreshPart_('notices'), { savedId: id, reads: getReads_() });
@@ -1834,9 +1767,7 @@ function apiSaveNotice(n) {
 
 function apiDeleteNotice(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'notice');
+  const me = allow_(ctx, 'notice', { open: true });
   const sh = ctx.ss.getSheetByName(NOTICE.SHEET);
   const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getValues();
   const idx = rows.findIndex(r => String(r[0]) === String(id));
@@ -1848,10 +1779,7 @@ function apiDeleteNotice(id) {
 
 function apiAddNoticeComment(id, body) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'notice');
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 댓글을 쓸 수 있습니다.');
+  const me = allow_(ctx, 'notice', { open: true, member: '댓글을 쓸 수 있습니다.' });
   const text = String(body || '').trim();
   if (!text) throw new Error('댓글 내용을 입력해 주세요.');
   const now = new Date();
@@ -2002,10 +1930,7 @@ function readRules_(ss) {
 /** 등록/수정. rule: { id?, category, title, body, year, owner, link, changeNote, files } */
 function apiSaveRule(rule) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'rules');
-  if (!me.isLeader && !me.isAdmin) throw new Error('연말정산 기준은 총괄 또는 관리자만 등록·수정할 수 있습니다.');
+  const me = allow_(ctx, 'rules', { open: true, lead: '연말정산 기준은 총괄 또는 관리자만 등록·수정할 수 있습니다.' });
 
   const title = String(rule.title || '').trim();
   const body = String(rule.body || '').trim();
@@ -2014,10 +1939,8 @@ function apiSaveRule(rule) {
   const editor = me.name || me.email;
   const now = new Date();
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let id;
-  try {
+  withLock_(() => {
     const sh = ctx.ss.getSheetByName(RULES.SHEET);
     const hsh = ctx.ss.getSheetByName(RULES.HISTORY);
     const last = sh.getLastRow();
@@ -2032,22 +1955,17 @@ function apiSaveRule(rule) {
       hsh.appendRow([id, now, editor, String(rule.changeNote || '').trim() || '내용 수정']);
     } else {
       id = String((ids.length ? Math.max.apply(null, ids.map(Number).filter(n => !isNaN(n))) : 0) + 1);
-      sh.getRange(last + 1, 1, 1, RCOL.FILES).setValues([[id].concat(values, ['', filesToCell_(rule.files)])]);
+      sh.appendRow([id].concat(values, ['', filesToCell_(rule.files)]));
       hsh.appendRow([id, now, editor, String(rule.changeNote || '').trim() || '최초 등록']);
     }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   registerFiles_('rules', id, title, rule.files, me);
   return Object.assign(refreshPart_('rules'), { savedId: id });
 }
 
 function apiDeleteRule(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'rules');
-  if (!me.isLeader && !me.isAdmin) throw new Error('총괄 또는 관리자만 삭제할 수 있습니다.');
+  const me = allow_(ctx, 'rules', { open: true, lead: '총괄 또는 관리자만 삭제할 수 있습니다.' });
   const sh = ctx.ss.getSheetByName(RULES.SHEET);
   const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(([v]) => String(v));
   const idx = ids.indexOf(String(id));
@@ -2099,9 +2017,7 @@ function setupFileSheet_(ss) {
  */
 function apiUploadFile(file) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 파일을 올릴 수 있습니다.');
+  const me = allow_(ctx, null, { open: true, member: '파일을 올릴 수 있습니다.' });
   const area = FILES.AREAS[file.area] ? file.area : 'etc';
   requireMenu_(me, FILES.MENU[area]);
 
@@ -2155,7 +2071,7 @@ function registerRows_(area, ref, refLabel, list, me, memo) {
   const rows = list.filter(f => !have.has(String(f.id))).map(f => [
     String(f.id), now, me.name || me.email, FILES.AREAS[area], ref, refLabel, String(f.name), String(f.url || ''), Number(f.size) || 0, String(f.mime || ''), memo || '', '', viewYear_(),
   ]);
-  if (rows.length) sh.getRange(last + 1, 1, rows.length, rows[0].length).setValues(rows);
+  if (rows.length) appendRows_(sh, rows);
   dropCache_(CK.files);
 }
 
@@ -2186,9 +2102,7 @@ function readFiles_(ss) {
 /** 첨부 삭제: 올린 사람 또는 총괄·관리자. 드라이브 파일은 휴지통으로 (30일 안에 복구 가능) */
 function apiDeleteFile(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'files');
+  const me = allow_(ctx, 'files', { open: true });
   const sh = ctx.ss.getSheetByName(FILES.SHEET);
   const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getValues();
   const idx = rows.findIndex(r => String(r[0]) === String(id));
@@ -2293,6 +2207,20 @@ function requireMenu_(me, key) {
     const label = (MENUS.find(m => m.key === key) || { label: key }).label;
     throw new Error(`[${label}] 메뉴를 사용할 권한이 없습니다. 관리자에게 문의하세요.`);
   }
+}
+
+/**
+ * 접속자 확인을 한 번에: menu(메뉴 권한), open(마감 연도면 총괄·관리자만), lead(총괄·관리자만 — 막을 때 보일 문구),
+ * member([담당자] 시트에 등록된 사람만 — 문구 뒷부분). 확인한 접속자를 돌려준다
+ */
+function allow_(ctx, menu, opts) {
+  const me = currentMember_(ctx.members);
+  opts = opts || {};
+  if (opts.open) requireOpen_(ctx, me);
+  if (menu) requireMenu_(me, menu);
+  if (opts.lead && !me.isLeader && !me.isAdmin) throw new Error(opts.lead);
+  if (opts.member && !me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 ' + opts.member);
+  return me;
 }
 
 function requireAdmin_(ctx) {
@@ -2490,10 +2418,8 @@ function apiStartYear(opts) {
   if (ctx.years.indexOf(year) >= 0 && ctx.ss.getSheetByName(`${SHEET.PEOPLE}_${year}`)) throw new Error(`${year}년은 이미 있습니다.`);
   const from = String(opts.from || ctx.baseYear);
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let carried = 0, copied = 0;
-  try {
+  withLock_(() => {
     migrateLegacySheets_(ctx.ss, ctx.baseYear);
     setupPeopleSheets_(ctx.ss, year);
     setupEventSheet_(ctx.ss, year);
@@ -2504,7 +2430,7 @@ function apiStartYear(opts) {
       const dst = ctx.ss.getSheetByName(`${SHEET.PEOPLE}_${year}`);
       if (src && src.getLastRow() >= 2) {
         const smap = colMap_(src), dmap = colMap_(dst);
-        const keep = COLS.filter(c => c.who === 'info' || c.who === 'lead' || c.who === 'assign');
+        const keep = COLS.filter(c => c.who === 'lead' || c.who === 'assign');
         const rows = src.getRange(2, 1, src.getLastRow() - 1, src.getLastColumn()).getValues()
           .filter(r => keep.some(c => smap[c.k] && String(r[smap[c.k] - 1]).trim()))
           .map(r => {
@@ -2512,7 +2438,7 @@ function apiStartYear(opts) {
             keep.forEach(c => { if (smap[c.k] && dmap[c.k]) out[dmap[c.k] - 1] = c.t === 'bool' ? (boolOf_(c, r[smap[c.k] - 1]) ? 'O' : '') : r[smap[c.k] - 1]; });
             return out;
           });
-        if (rows.length) dst.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+        if (rows.length) { ensureSize_(dst, rows.length + 1, rows[0].length); dst.getRange(2, 1, rows.length, rows[0].length).setValues(rows); }
         carried = rows.length;
       }
     }
@@ -2538,9 +2464,7 @@ function apiStartYear(opts) {
     // 지난 연도(예: 진행 중 2026년에 2025년 추가)는 기본 연도로 바꾸지 않는다
     if (opts.makeBase !== false && Number(year) > Number(ctx.baseYear)) setConfigValue(CFG.YEAR, Number(year));
     try { applyProtections_(getContext()); } catch (e) { /* 보호는 권한 한 번에 적용에서 다시 걸 수 있다 */ }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   clearCaches_();
   // 시작한 관리자는 바로 새 연도를 보게 한다
   setUserProp_('VIEW_YEAR', year);
@@ -2824,11 +2748,14 @@ function bumpVer_(key) {
 
 function cached_(key, build, ttl) {
   const hit = peekCache_(key);
-  if (hit !== null) return hit;
-  const v0 = verOf_(key);
+  return hit !== null ? hit : rebuild_(key, build, ttl);
+}
+
+/** 시트에서 새로 읽어 캐시에 넣는다. 읽는 동안 누가 저장했으면(버전이 바뀜) 방금 넣은 (저장 전) 캐시는 버린다 */
+function rebuild_(key, build, ttl, freshVer) {
+  const v0 = verOf_(key, freshVer);
   const value = build();
   putCache_(key, value, ttl);
-  // 읽는 동안 누가 저장했으면 방금 넣은 (저장 전) 캐시는 버린다
   if (verOf_(key, true) !== v0) removeCache_(key);
   return value;
 }
@@ -2939,7 +2866,7 @@ function clearCaches_() {
   try {
     const keys = [CK.ctx, 'menus', 'access'];
     const years = yearsWith_(findYears_(), baseYear_());
-    years.forEach(y => ['people', 'logs', 'notices', 'rules', 'files', 'events', 'prev'].forEach(k => keys.push(`${k}:${y}`)));
+    years.forEach(y => Object.keys(READERS).concat('prev').forEach(k => keys.push(`${k}:${y}`)));
     cache_().removeAll(keys);
   } catch (e) { /* 캐시 없음 */ }
   // 이번 실행에서 읽어 둔 값도 비운다 (설정·연도를 바꾼 뒤 같은 실행에서 다시 읽을 때)
@@ -2962,10 +2889,7 @@ function markChanged_(part, ids) {
 function refreshPart_(part, bumped) {
   const key = CK[part];
   if (!bumped) bumpVer_(key);
-  const v0 = verOf_(key);
-  const value = READERS[part](book_());
-  putCache_(key, value);
-  if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 다른 저장이 있었으면 캐시는 버린다
+  const value = rebuild_(key, () => READERS[part](book_()));
   const out = {};
   out[part] = forMe_(part, value, currentMember_(getContext().members));
   return out;
@@ -2984,13 +2908,10 @@ function warmCaches(now) {
   ownerEmail_();
   getMenuAccess_();
   VIEW_MEMO_ = { email: myEmail_(), year: ctx.baseYear }; // 기본 연도 기준 (트리거를 만든 사람이 보던 연도와 상관없이)
-  Object.keys(READERS).forEach(part => {
-    const key = CK[part];
-    const v0 = verOf_(key, true);
-    const value = READERS[part](ctx.ss);
-    putCache_(key, value);
-    if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 저장이 있었으면 버린다 (다음 조회 때 새로 읽음)
-  });
+  Object.keys(READERS).forEach(part => rebuild_(CK[part], () => READERS[part](ctx.ss), null, true));
+  // 대상자 화면의 「작년 기록」도 (지난 연도 시트가 있으면)
+  const prev = String(Number(ctx.baseYear) - 1);
+  if (ctx.years.indexOf(prev) >= 0) rebuild_('prev:' + prev, () => readPrevNotes_(ctx.ss, prev), null, true);
 }
 
 /**
@@ -3091,15 +3012,15 @@ function apiPoll(stamp) {
 function pollPeople_(out, from, to, me) {
   const ids = chainSince_(CK.people, from, to);
   if (!ids) return false;
-  const uniq = ids.filter((id, i) => ids.indexOf(id) === i);
+  const uniq = Array.from(new Set(ids)), want = new Set(uniq);
   const key = CK.people, m = HEAD_RE.exec(RAW_[key] || '');
   let d = null;
   try { d = m && m[2] ? JSON.parse(RAW_['d:' + key]) : null; } catch (e) { d = null; }
   const set = d && d.id === m[2] && d.set ? d.set : null;
   const list = set && uniq.every(id => id in set) ? uniq.map(id => set[id]).filter(Boolean)
-    : cached_(key, () => readPeople_(book_())).filter(p => uniq.indexOf(p.id) >= 0);
-  const up = list.filter(p => canSee_(me, p));
-  out.peopleSet = { up: encodePeople_(up), rm: uniq.filter(id => !up.some(p => p.id === id)) };
+    : cached_(key, () => readPeople_(book_())).filter(p => want.has(p.id));
+  const up = list.filter(p => canSee_(me, p)), upIds = new Set(up.map(p => p.id));
+  out.peopleSet = { up: encodePeople_(up), rm: uniq.filter(id => !upIds.has(id)) };
   return true;
 }
 
@@ -3113,10 +3034,11 @@ function pollLogs_(out, from, to, me) {
 
 /** 화면 전체 데이터. 권한 없는 메뉴의 데이터는 아예 보내지 않는다 */
 function apiBootstrap() {
-  begin_(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => `${p}:${y}`).concat(POLL_PARTS_.map(p => `v:${p}:${y}`)));
+  // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다 (보는 연도를 짐작해 미리, 틀렸으면 맞는 연도로 다시)
+  const keysOf = y => Object.keys(READERS).map(p => `${p}:${y}`).concat(POLL_PARTS_.map(p => `v:${p}:${y}`));
+  begin_(keysOf);
   const ctx = getContext();
-  // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
-  warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));
+  warmCache_(keysOf(ctx.year));
   const ss = () => ctx.ss; // 캐시가 없을 때만 시트를 연다
   const me = currentMember_(ctx.members);
   const can = k => me.menus.indexOf(k) >= 0;

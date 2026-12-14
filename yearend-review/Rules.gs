@@ -89,10 +89,7 @@ function readRules_(ss) {
 /** 등록/수정. rule: { id?, category, title, body, year, owner, link, changeNote, files } */
 function apiSaveRule(rule) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'rules');
-  if (!me.isLeader && !me.isAdmin) throw new Error('연말정산 기준은 총괄 또는 관리자만 등록·수정할 수 있습니다.');
+  const me = allow_(ctx, 'rules', { open: true, lead: '연말정산 기준은 총괄 또는 관리자만 등록·수정할 수 있습니다.' });
 
   const title = String(rule.title || '').trim();
   const body = String(rule.body || '').trim();
@@ -101,10 +98,8 @@ function apiSaveRule(rule) {
   const editor = me.name || me.email;
   const now = new Date();
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let id;
-  try {
+  withLock_(() => {
     const sh = ctx.ss.getSheetByName(RULES.SHEET);
     const hsh = ctx.ss.getSheetByName(RULES.HISTORY);
     const last = sh.getLastRow();
@@ -119,22 +114,17 @@ function apiSaveRule(rule) {
       hsh.appendRow([id, now, editor, String(rule.changeNote || '').trim() || '내용 수정']);
     } else {
       id = String((ids.length ? Math.max.apply(null, ids.map(Number).filter(n => !isNaN(n))) : 0) + 1);
-      sh.getRange(last + 1, 1, 1, RCOL.FILES).setValues([[id].concat(values, ['', filesToCell_(rule.files)])]);
+      sh.appendRow([id].concat(values, ['', filesToCell_(rule.files)]));
       hsh.appendRow([id, now, editor, String(rule.changeNote || '').trim() || '최초 등록']);
     }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   registerFiles_('rules', id, title, rule.files, me);
   return Object.assign(refreshPart_('rules'), { savedId: id });
 }
 
 function apiDeleteRule(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'rules');
-  if (!me.isLeader && !me.isAdmin) throw new Error('총괄 또는 관리자만 삭제할 수 있습니다.');
+  const me = allow_(ctx, 'rules', { open: true, lead: '총괄 또는 관리자만 삭제할 수 있습니다.' });
   const sh = ctx.ss.getSheetByName(RULES.SHEET);
   const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(([v]) => String(v));
   const idx = ids.indexOf(String(id));

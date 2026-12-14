@@ -185,11 +185,14 @@ function bumpVer_(key) {
 
 function cached_(key, build, ttl) {
   const hit = peekCache_(key);
-  if (hit !== null) return hit;
-  const v0 = verOf_(key);
+  return hit !== null ? hit : rebuild_(key, build, ttl);
+}
+
+/** 시트에서 새로 읽어 캐시에 넣는다. 읽는 동안 누가 저장했으면(버전이 바뀜) 방금 넣은 (저장 전) 캐시는 버린다 */
+function rebuild_(key, build, ttl, freshVer) {
+  const v0 = verOf_(key, freshVer);
   const value = build();
   putCache_(key, value, ttl);
-  // 읽는 동안 누가 저장했으면 방금 넣은 (저장 전) 캐시는 버린다
   if (verOf_(key, true) !== v0) removeCache_(key);
   return value;
 }
@@ -300,7 +303,7 @@ function clearCaches_() {
   try {
     const keys = [CK.ctx, 'menus', 'access'];
     const years = yearsWith_(findYears_(), baseYear_());
-    years.forEach(y => ['people', 'logs', 'notices', 'rules', 'files', 'events', 'prev'].forEach(k => keys.push(`${k}:${y}`)));
+    years.forEach(y => Object.keys(READERS).concat('prev').forEach(k => keys.push(`${k}:${y}`)));
     cache_().removeAll(keys);
   } catch (e) { /* 캐시 없음 */ }
   // 이번 실행에서 읽어 둔 값도 비운다 (설정·연도를 바꾼 뒤 같은 실행에서 다시 읽을 때)
@@ -323,10 +326,7 @@ function markChanged_(part, ids) {
 function refreshPart_(part, bumped) {
   const key = CK[part];
   if (!bumped) bumpVer_(key);
-  const v0 = verOf_(key);
-  const value = READERS[part](book_());
-  putCache_(key, value);
-  if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 다른 저장이 있었으면 캐시는 버린다
+  const value = rebuild_(key, () => READERS[part](book_()));
   const out = {};
   out[part] = forMe_(part, value, currentMember_(getContext().members));
   return out;
@@ -345,13 +345,10 @@ function warmCaches(now) {
   ownerEmail_();
   getMenuAccess_();
   VIEW_MEMO_ = { email: myEmail_(), year: ctx.baseYear }; // 기본 연도 기준 (트리거를 만든 사람이 보던 연도와 상관없이)
-  Object.keys(READERS).forEach(part => {
-    const key = CK[part];
-    const v0 = verOf_(key, true);
-    const value = READERS[part](ctx.ss);
-    putCache_(key, value);
-    if (verOf_(key, true) !== v0) removeCache_(key); // 읽는 사이 저장이 있었으면 버린다 (다음 조회 때 새로 읽음)
-  });
+  Object.keys(READERS).forEach(part => rebuild_(CK[part], () => READERS[part](ctx.ss), null, true));
+  // 대상자 화면의 「작년 기록」도 (지난 연도 시트가 있으면)
+  const prev = String(Number(ctx.baseYear) - 1);
+  if (ctx.years.indexOf(prev) >= 0) rebuild_('prev:' + prev, () => readPrevNotes_(ctx.ss, prev), null, true);
 }
 
 /**
@@ -452,15 +449,15 @@ function apiPoll(stamp) {
 function pollPeople_(out, from, to, me) {
   const ids = chainSince_(CK.people, from, to);
   if (!ids) return false;
-  const uniq = ids.filter((id, i) => ids.indexOf(id) === i);
+  const uniq = Array.from(new Set(ids)), want = new Set(uniq);
   const key = CK.people, m = HEAD_RE.exec(RAW_[key] || '');
   let d = null;
   try { d = m && m[2] ? JSON.parse(RAW_['d:' + key]) : null; } catch (e) { d = null; }
   const set = d && d.id === m[2] && d.set ? d.set : null;
   const list = set && uniq.every(id => id in set) ? uniq.map(id => set[id]).filter(Boolean)
-    : cached_(key, () => readPeople_(book_())).filter(p => uniq.indexOf(p.id) >= 0);
-  const up = list.filter(p => canSee_(me, p));
-  out.peopleSet = { up: encodePeople_(up), rm: uniq.filter(id => !up.some(p => p.id === id)) };
+    : cached_(key, () => readPeople_(book_())).filter(p => want.has(p.id));
+  const up = list.filter(p => canSee_(me, p)), upIds = new Set(up.map(p => p.id));
+  out.peopleSet = { up: encodePeople_(up), rm: uniq.filter(id => !upIds.has(id)) };
   return true;
 }
 
@@ -474,10 +471,11 @@ function pollLogs_(out, from, to, me) {
 
 /** 화면 전체 데이터. 권한 없는 메뉴의 데이터는 아예 보내지 않는다 */
 function apiBootstrap() {
-  begin_(y => ['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => `${p}:${y}`).concat(POLL_PARTS_.map(p => `v:${p}:${y}`)));
+  // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다 (보는 연도를 짐작해 미리, 틀렸으면 맞는 연도로 다시)
+  const keysOf = y => Object.keys(READERS).map(p => `${p}:${y}`).concat(POLL_PARTS_.map(p => `v:${p}:${y}`));
+  begin_(keysOf);
   const ctx = getContext();
-  // 이 화면에 필요한 캐시와 버전을 한 번에 읽어 둔다
-  warmCache_(['people', 'logs', 'notices', 'rules', 'files', 'events'].map(p => CK[p]).concat(POLL_PARTS_.map(p => `v:${p}:${ctx.year}`)));
+  warmCache_(keysOf(ctx.year));
   const ss = () => ctx.ss; // 캐시가 없을 때만 시트를 연다
   const me = currentMember_(ctx.members);
   const can = k => me.menus.indexOf(k) >= 0;

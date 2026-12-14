@@ -443,6 +443,17 @@ function withDefaults(api) {
     assert.strictEqual(r.personPatch.retired, true);
     assert.strictEqual(api.apiBootstrap().people[0].retired, true);
   });
+  ok('일괄 체크로 「2차검토 완료」 열이 처음 생겨도 옮겨 적은 값을 지우지 않는다', () => {
+    state.user = 'owner@x.com';
+    const map = api.colMap_(sh);
+    sh.getRange(1, map.done2).setValue(''); // 열이 없던 상태로
+    sh.getRange(2, map.review2).setValue('O');
+    api.apiImportPeople([{ empNo: '7003', name: '일괄대상', review2: 'O' }]);
+    api.apiBulkUpdate(['7003'], { done2: false });
+    const ps = api.apiBootstrap().people;
+    assert.strictEqual(ps.find(p => p.empNo === '7001').done2, true, '고르지 않은 사람의 옮겨 적은 완료 값은 그대로');
+    assert.strictEqual(ps.find(p => p.empNo === '7003').done2, false);
+  });
   ok('업로드: 퇴사여부에 "퇴사"라고 적어도 체크', () => {
     state.user = 'owner@x.com';
     api.apiImportPeople([{ empNo: '7002', name: '퇴사자', retired: '퇴사' }, { empNo: '7001', name: '기존직원', retired: 'X' }]);
@@ -793,6 +804,14 @@ function withDefaults(api) {
     assert(ss.getSheetByName('대상자_' + past), '지난 연도 시트 생성');
     const next = String(Number(base) + 1);
     assert.strictEqual(String(api.apiStartYear({ year: next, from: base, makeBase: true }).data.settings.year), next, '다음 연도는 기본 연도로');
+  });
+  ok('새 연도에 이전 명단 가져오기: 1,000명이 넘어도 (시트 기본 1,000행)', () => {
+    const base = String(ss.getSheetByName('설정').get(3, 2));
+    api.apiImportPeople(Array.from({ length: 1500 }, (_, i) => ({ empNo: String(90000 + i), name: '이월' + i, owner: '김도현' })));
+    const next = String(Number(base) + 1);
+    const r = api.apiStartYear({ year: next, from: base, carry: true, makeBase: true });
+    assert.strictEqual(r.carried, 1500);
+    assert.strictEqual(ss.getSheetByName('대상자_' + next).getLastRow(), 1501);
   });
 }
 

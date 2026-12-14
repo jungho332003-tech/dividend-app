@@ -71,6 +71,20 @@ function requireMenu_(me, key) {
   }
 }
 
+/**
+ * 접속자 확인을 한 번에: menu(메뉴 권한), open(마감 연도면 총괄·관리자만), lead(총괄·관리자만 — 막을 때 보일 문구),
+ * member([담당자] 시트에 등록된 사람만 — 문구 뒷부분). 확인한 접속자를 돌려준다
+ */
+function allow_(ctx, menu, opts) {
+  const me = currentMember_(ctx.members);
+  opts = opts || {};
+  if (opts.open) requireOpen_(ctx, me);
+  if (menu) requireMenu_(me, menu);
+  if (opts.lead && !me.isLeader && !me.isAdmin) throw new Error(opts.lead);
+  if (opts.member && !me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 ' + opts.member);
+  return me;
+}
+
 function requireAdmin_(ctx) {
   const me = currentMember_(ctx.members);
   if (!me.isAdmin) throw new Error('관리자만 사용할 수 있습니다.');
@@ -266,10 +280,8 @@ function apiStartYear(opts) {
   if (ctx.years.indexOf(year) >= 0 && ctx.ss.getSheetByName(`${SHEET.PEOPLE}_${year}`)) throw new Error(`${year}년은 이미 있습니다.`);
   const from = String(opts.from || ctx.baseYear);
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let carried = 0, copied = 0;
-  try {
+  withLock_(() => {
     migrateLegacySheets_(ctx.ss, ctx.baseYear);
     setupPeopleSheets_(ctx.ss, year);
     setupEventSheet_(ctx.ss, year);
@@ -280,7 +292,7 @@ function apiStartYear(opts) {
       const dst = ctx.ss.getSheetByName(`${SHEET.PEOPLE}_${year}`);
       if (src && src.getLastRow() >= 2) {
         const smap = colMap_(src), dmap = colMap_(dst);
-        const keep = COLS.filter(c => c.who === 'info' || c.who === 'lead' || c.who === 'assign');
+        const keep = COLS.filter(c => c.who === 'lead' || c.who === 'assign');
         const rows = src.getRange(2, 1, src.getLastRow() - 1, src.getLastColumn()).getValues()
           .filter(r => keep.some(c => smap[c.k] && String(r[smap[c.k] - 1]).trim()))
           .map(r => {
@@ -288,7 +300,7 @@ function apiStartYear(opts) {
             keep.forEach(c => { if (smap[c.k] && dmap[c.k]) out[dmap[c.k] - 1] = c.t === 'bool' ? (boolOf_(c, r[smap[c.k] - 1]) ? 'O' : '') : r[smap[c.k] - 1]; });
             return out;
           });
-        if (rows.length) dst.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+        if (rows.length) { ensureSize_(dst, rows.length + 1, rows[0].length); dst.getRange(2, 1, rows.length, rows[0].length).setValues(rows); }
         carried = rows.length;
       }
     }
@@ -314,9 +326,7 @@ function apiStartYear(opts) {
     // 지난 연도(예: 진행 중 2026년에 2025년 추가)는 기본 연도로 바꾸지 않는다
     if (opts.makeBase !== false && Number(year) > Number(ctx.baseYear)) setConfigValue(CFG.YEAR, Number(year));
     try { applyProtections_(getContext()); } catch (e) { /* 보호는 권한 한 번에 적용에서 다시 걸 수 있다 */ }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   clearCaches_();
   // 시작한 관리자는 바로 새 연도를 보게 한다
   setUserProp_('VIEW_YEAR', year);

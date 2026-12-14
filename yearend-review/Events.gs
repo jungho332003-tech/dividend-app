@@ -45,10 +45,7 @@ function readEvents_(ss) {
 /** 등록/수정. ev: { id?, start:'yyyy-mm-dd', end?, title, kind, memo } */
 function apiSaveEvent(ev) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'dash');
-  if (!me.isLeader && !me.isAdmin) throw new Error('일정은 총괄 또는 관리자만 등록·수정할 수 있습니다.');
+  const me = allow_(ctx, 'dash', { open: true, lead: '일정은 총괄 또는 관리자만 등록·수정할 수 있습니다.' });
   const title = String(ev.title || '').trim();
   const start = String(ev.start || '').trim();
   const end = String(ev.end || '').trim();
@@ -56,10 +53,8 @@ function apiSaveEvent(ev) {
   if (end && end < start) throw new Error('종료일이 시작일보다 빠릅니다.');
   const kind = EVENT_KINDS.indexOf(ev.kind) >= 0 ? ev.kind : '기타';
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let id;
-  try {
+  withLock_(() => {
     let sh = yearSheet_(ctx.ss, SHEET.EVENTS);
     if (!sh) { setupEventSheet_(ctx.ss, ctx.year); sh = yearSheet_(ctx.ss, SHEET.EVENTS); }
     const last = sh.getLastRow();
@@ -71,20 +66,15 @@ function apiSaveEvent(ev) {
       sh.getRange(idx + 2, ECOL.START, 1, values.length).setValues([values]);
     } else {
       id = String((ids.length ? Math.max.apply(null, ids.map(Number).filter(n => !isNaN(n))) : 0) + 1);
-      sh.getRange(last + 1, 1, 1, ECOL.DELETED).setValues([[id].concat(values, [''])]);
+      sh.appendRow([id].concat(values, ['']));
     }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   return Object.assign(refreshPart_('events'), { savedId: id });
 }
 
 function apiDeleteEvent(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'dash');
-  if (!me.isLeader && !me.isAdmin) throw new Error('일정은 총괄 또는 관리자만 삭제할 수 있습니다.');
+  const me = allow_(ctx, 'dash', { open: true, lead: '일정은 총괄 또는 관리자만 삭제할 수 있습니다.' });
   const sh = yearSheet_(ctx.ss, SHEET.EVENTS);
   if (!sh) throw new Error('일정 시트가 없습니다.');
   const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(([v]) => String(v));

@@ -41,8 +41,7 @@ function readNoticeTemplates_(ss) {
 /** 총괄·관리자: 분류별 글쓰기 예시 저장 { 분류: { title, body } } */
 function apiSaveNoticeTemplates(map) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  if (!me.isLeader && !me.isAdmin) throw new Error('글쓰기 예시는 총괄 또는 관리자만 고칠 수 있습니다.');
+  const me = allow_(ctx, null, { lead: '글쓰기 예시는 총괄 또는 관리자만 고칠 수 있습니다.' });
   const rows = NOTICE.CATEGORIES.map(c => { const t = (map || {})[c] || {}; return [c, String(t.title || '').trim(), String(t.body || '').trim()]; });
   withLock_(() => {
     let sh = ctx.ss.getSheetByName(NOTICE.TEMPLATES);
@@ -148,10 +147,7 @@ function readNotices_(ss) {
 /** 등록/수정. n: { id?, category, level, title, body, start, end, pinned, files } */
 function apiSaveNotice(n) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'notice');
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 글을 쓸 수 있습니다.');
+  const me = allow_(ctx, 'notice', { open: true, member: '글을 쓸 수 있습니다.' });
   const lead = me.isLeader || me.isAdmin;
 
   const title = String(n.title || '').trim();
@@ -165,10 +161,8 @@ function apiSaveNotice(n) {
   const pinned = !!n.pinned && lead;
   const now = new Date();
 
-  const lock = docLock_();
-  if (!lock.tryLock(30000)) throw new Error(LOCK_BUSY_MSG);
   let id;
-  try {
+  withLock_(() => {
     const sh = ctx.ss.getSheetByName(NOTICE.SHEET);
     const last = sh.getLastRow();
     const rows = last >= 2 ? sh.getRange(2, 1, last - 1, 3).getValues() : [];
@@ -181,11 +175,9 @@ function apiSaveNotice(n) {
       sh.getRange(idx + 2, NCOL.FILES, 1, 2).setValues([[filesToCell_(n.files), now]]);
     } else {
       id = String((rows.length ? Math.max.apply(null, rows.map(r => Number(r[0]) || 0)) : 0) + 1);
-      sh.getRange(last + 1, 1, 1, NCOL.YEAR).setValues([[id, now, me.name || me.email].concat(values, ['', filesToCell_(n.files), now, viewYear_()])]);
+      sh.appendRow([id, now, me.name || me.email].concat(values, ['', filesToCell_(n.files), now, viewYear_()]));
     }
-  } finally {
-    lock.releaseLock();
-  }
+  });
   registerFiles_('notice', id, title, n.files, me);
   markRead_(id);
   return Object.assign(refreshPart_('notices'), { savedId: id, reads: getReads_() });
@@ -193,9 +185,7 @@ function apiSaveNotice(n) {
 
 function apiDeleteNotice(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'notice');
+  const me = allow_(ctx, 'notice', { open: true });
   const sh = ctx.ss.getSheetByName(NOTICE.SHEET);
   const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getValues();
   const idx = rows.findIndex(r => String(r[0]) === String(id));
@@ -207,10 +197,7 @@ function apiDeleteNotice(id) {
 
 function apiAddNoticeComment(id, body) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'notice');
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 댓글을 쓸 수 있습니다.');
+  const me = allow_(ctx, 'notice', { open: true, member: '댓글을 쓸 수 있습니다.' });
   const text = String(body || '').trim();
   if (!text) throw new Error('댓글 내용을 입력해 주세요.');
   const now = new Date();

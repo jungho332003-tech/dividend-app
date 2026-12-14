@@ -789,10 +789,10 @@
   let reviewStatus = 'all';
   const KEEP = '\u0000keep';
   let reviewOwner = '';
-  let reviewEmp = '';
-  // 명단 체크(총괄·관리자): 담당자 일괄 지정용. '' = 바꾸지 않음
+  let reviewEmp = '';          // '' | 재직 | 휴직 | 퇴사
+  // 명단 체크(총괄·관리자): 일괄 변경용. KEEP = 바꾸지 않음
   let picked = new Set();
-  let bulkOwner = KEEP, bulkOwner2 = KEEP, bulkField = '', bulkOn = '1';       // '' | 재직 | 휴직 | 퇴사
+  let bulkOwner = KEEP, bulkOwner2 = KEEP, bulkField = '', bulkOn = '1';
   let reviewQuery = '';
   let logQuery = '';
   let noticeFilter = 'all';
@@ -1107,14 +1107,15 @@
   function render() {
     document.title = D.team;
     $('#brandTeam').textContent = D.team;
+    const yearOpts = D.years.map(y => `<option value="${esc(y)}" ${y === D.year ? 'selected' : ''}>${esc(y)}년 귀속${isClosedYear(y) ? ' (마감)' : Number(y) < Number(D.baseYear) ? ' (지난 연도)' : ''}</option>`).join('');
     const yearSel = D.years.length > 1
-      ? `<select class="year-pill" id="yearSel" aria-label="귀속연도 선택">${D.years.map(y => `<option value="${esc(y)}" ${y === D.year ? 'selected' : ''}>${esc(y)}년 귀속${isClosedYear(y) ? ' (마감)' : Number(y) < Number(D.baseYear) ? ' (지난 연도)' : ''}</option>`).join('')}</select>`
+      ? `<select class="year-pill" id="yearSel" aria-label="귀속연도 선택">${yearOpts}</select>`
       : `<span class="year-pill">${esc(D.year)}년 귀속</span>`;
     $('#topYear').innerHTML = yearSel;
     $('#brandYear').textContent = `${D.year}년 귀속${D.closed ? ' (마감)' : ''}`;
     $('#crumbTeam').textContent = D.team;
     const role = (D.me.role || (D.me.isAdmin ? '' : '조회')) + (D.me.isAdmin ? (D.me.role ? ' · 관리자' : '관리자') : '');
-    $('#mtop').innerHTML = `<div><b>${esc(D.team)}</b><span>${D.years.length > 1 ? `<select id="yearSelM" aria-label="귀속연도 선택">${D.years.map(y => `<option value="${esc(y)}" ${y === D.year ? 'selected' : ''}>${esc(y)}년 귀속${isClosedYear(y) ? ' (마감)' : ''}</option>`).join('')}</select>` : `${esc(D.year)}년 귀속 연말정산${D.closed ? ' (마감)' : ''}`}</span></div>
+    $('#mtop').innerHTML = `<div><b>${esc(D.team)}</b><span>${D.years.length > 1 ? `<select id="yearSelM" aria-label="귀속연도 선택">${yearOpts}</select>` : `${esc(D.year)}년 귀속 연말정산${D.closed ? ' (마감)' : ''}`}</span></div>
       <span class="mtop-r">${D.me.isAdmin && D.sheetUrl ? `<a class="btn small" href="${esc(D.sheetUrl)}" target="_blank" rel="noopener" title="구글 스프레드시트 열기">▦ 시트</a>` : ''}<span class="avatar" title="${esc(D.me.email || '')}">${esc(D.me.name ? D.me.name.slice(-2) : '?')}</span></span>`;
     // 관리자만: 원본 스프레드시트로 가는 단추
     const sl = $('#sheetLink');
@@ -1416,7 +1417,7 @@
     return reviewBase()
       .filter(p => statusMatch(p, reviewStatus))
       .filter(p => !reviewEmp || empState(p) === reviewEmp)
-      .filter(p => !q || [p.empNo, p.name, p.dept, p.phone, p.email, p.missing, p.note1, show2nd(p) ? p.note2 : ''].join(' ').toLowerCase().includes(q))
+      .filter(p => !q || [p.empNo, p.name, p.dept, p.phone, p.email, p.missing, p.note1, can2nd() ? p.note2 : ''].join(' ').toLowerCase().includes(q))
       .sort(reviewCompare);
   }
   // 열 제목을 누르면 오름차순 → 내림차순 → 원래 순서(No.). 빈 칸은 방향과 관계없이 맨 아래
@@ -1424,7 +1425,7 @@
   const EMP_ORDER = { 재직: 0, 휴직: 1, 퇴사: 2 };
   const STATUS_ORDER = Object.keys(STATUS);
   /** 명단의 특이사항 칸: 미비서류가 있으면 먼저, 없으면 특이사항·수정사항 */
-  const noteOf = p => { const m = String(p.missing || '').trim(); return m ? `미비: ${m}` : String(p.note1 || p.fix1 || (show2nd(p) ? p.note2 || p.fix2 : '') || '').trim(); };
+  const noteOf = p => { const m = String(p.missing || '').trim(); return m ? `미비: ${m}` : String(p.note1 || p.fix1 || (can2nd() ? p.note2 || p.fix2 : '') || '').trim(); };
   const sortVal = (p, k) => k === 'leave' ? String(EMP_ORDER[empState(p)]) : k === 'status' ? String(STATUS_ORDER.indexOf(pStatus(p))) : k === 'note' ? noteOf(p) : String(p[k] == null ? '' : p[k]).trim();
   const KO = new Intl.Collator('ko', { numeric: true });
   const cmpText = (a, b) => KO.compare(a, b);
@@ -1647,13 +1648,8 @@
     savePerson();
   }
 
-  /**
-   * 2차 검토 칸을 보여줄지: 총괄·관리자는 항상, 1차 담당자(응대담당)는 안 보임,
-   * 2차 검토 담당자는 1차 검증이 끝난 뒤부터 (이미 2차 내용이 있으면 계속 보임)
-   */
   /** 2차 검토 칸(특이사항·수정사항 2차)을 볼 수 있는 사람: 총괄·관리자와 2차 검토 담당자 (응대담당은 안 보임) */
   const can2nd = () => isLead() || D.me.role !== '응대담당';
-  function show2nd(p) { return can2nd(); }
   /** 대상자 화면에서 2차 검토 칸을 펼칠지: 2차검토를 체크했거나 이미 2차 내용이 있으면 */
   const open2nd = p => !!(p.review2 || p.done2 || String(p.note2 || '').trim() || String(p.fix2 || '').trim());
 
@@ -1815,8 +1811,7 @@
     if (!items.length) return toast('미비서류를 먼저 적어 주세요.');
     const text = `[연말정산 보완 요청] ${p.name}님, 제출하신 연말정산 자료를 검토한 결과 아래 자료가 더 필요합니다.\n${items.map(x => `- ${x}`).join('\n')}\n연말정산 시스템에 추가로 올려 주신 뒤 회신 부탁드립니다.${D.me.name ? `\n(담당: ${D.me.name})` : ''}`;
     const fillLog = () => { if ($('#logKind')) { $('#logKind').value = '보완요청'; $('#logBody').value = `보완 요청 안내: ${items.join(', ')}`; } };
-    try { navigator.clipboard.writeText(text).then(() => { fillLog(); toast('복사했습니다. 메신저·메일에 붙여넣고, 아래 응대기록 「기록」을 누르면 요청한 기록이 남습니다.'); }, () => toast('복사하지 못했습니다.')); }
-    catch (e) { toast('복사하지 못했습니다.'); }
+    copyOut(text).then(ok => { if (!ok) return; fillLog(); toast('복사했습니다. 메신저·메일에 붙여넣고, 아래 응대기록 「기록」을 누르면 요청한 기록이 남습니다.'); });
   }
 
   function savePerson(next) {
@@ -2213,9 +2208,7 @@
   }
   function copyNotice(id) {
     const n = D.notices.find(x => x.id === id);
-    const text = `[${n.category}] ${n.title}\n\n${n.body}`;
-    try { navigator.clipboard.writeText(text).then(() => toast('복사했습니다. 메신저·메일에 붙여넣으세요.'), () => toast('복사하지 못했습니다.')); }
-    catch (e) { toast('복사하지 못했습니다.'); }
+    copyOut(`[${n.category}] ${n.title}\n\n${n.body}`).then(ok => { if (ok) toast('복사했습니다. 메신저·메일에 붙여넣으세요.'); });
   }
 
   /** 총괄·관리자: 분류별 글쓰기 예시 고치기 */
@@ -2819,10 +2812,24 @@
   }
   function copyText(id) {
     const el = $('#' + id);
-    const done = () => toast('복사했습니다.');
-    try {
-      navigator.clipboard.writeText(el.value).then(done, () => { el.select(); toast('선택했습니다. Ctrl+C로 복사하세요.'); });
-    } catch (e) { el.select(); toast('선택했습니다. Ctrl+C로 복사하세요.'); }
+    copyOut(el.value).then(ok => { if (ok) toast('복사했습니다.'); else el.select(); });
+  }
+  /**
+   * 클립보드에 복사. 웹앱은 구글이 띄운 틀(iframe) 안이라 클립보드 API가 막힐 수 있어, 그때는 예전 방식(execCommand)으로 한 번 더 해 본다.
+   * 끝내 못 하면 안내하고 false
+   */
+  function copyOut(text) {
+    const legacy = () => {
+      const t = document.createElement('textarea');
+      t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(t); t.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      t.remove();
+      if (!ok) toast('복사하지 못했습니다. 내용을 선택해 Ctrl+C로 복사해 주세요.');
+      return ok;
+    };
+    try { return navigator.clipboard.writeText(text).then(() => true, legacy); } catch (e) { return Promise.resolve(legacy()); }
   }
 
   /* ================= 첨부 파일 올리기 ================= */

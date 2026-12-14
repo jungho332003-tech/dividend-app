@@ -36,9 +36,7 @@ function setupFileSheet_(ss) {
  */
 function apiUploadFile(file) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  if (!me.name && !me.isAdmin) throw new Error('[담당자] 시트에 등록된 사람만 파일을 올릴 수 있습니다.');
+  const me = allow_(ctx, null, { open: true, member: '파일을 올릴 수 있습니다.' });
   const area = FILES.AREAS[file.area] ? file.area : 'etc';
   requireMenu_(me, FILES.MENU[area]);
 
@@ -92,7 +90,7 @@ function registerRows_(area, ref, refLabel, list, me, memo) {
   const rows = list.filter(f => !have.has(String(f.id))).map(f => [
     String(f.id), now, me.name || me.email, FILES.AREAS[area], ref, refLabel, String(f.name), String(f.url || ''), Number(f.size) || 0, String(f.mime || ''), memo || '', '', viewYear_(),
   ]);
-  if (rows.length) sh.getRange(last + 1, 1, rows.length, rows[0].length).setValues(rows);
+  if (rows.length) appendRows_(sh, rows);
   dropCache_(CK.files);
 }
 
@@ -123,9 +121,7 @@ function readFiles_(ss) {
 /** 첨부 삭제: 올린 사람 또는 총괄·관리자. 드라이브 파일은 휴지통으로 (30일 안에 복구 가능) */
 function apiDeleteFile(id) {
   const ctx = getContext();
-  const me = currentMember_(ctx.members);
-  requireOpen_(ctx, me);
-  requireMenu_(me, 'files');
+  const me = allow_(ctx, 'files', { open: true });
   const sh = ctx.ss.getSheetByName(FILES.SHEET);
   const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getValues();
   const idx = rows.findIndex(r => String(r[0]) === String(id));
