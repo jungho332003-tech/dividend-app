@@ -266,6 +266,8 @@ window.MockApi = (function () {
     { id: '2', date: '2026-09-21 09:00', author: '오세진', category: '공지', title: '4분기 주간업무 작성 기준', files: [F('주간업무_작성예시.pdf', 312000)], body: '1. 금주 업무는 결과 위주로, 차주 업무는 기한을 꼭 적어주세요.\n2. 휴가·외근은 휴무계획 칸에 미리 적어주세요.\n3. 마감은 매주 목요일 오후 2시입니다. 명절 주간은 대시보드에서 안내합니다.', link: '', pinned: true, comments: [] },
     { id: '1', date: '2026-09-14 10:30', author: '오세진', category: '공지', title: '추석 연휴 전후 급여·근태 일정', body: '· 9월 급여는 9/23(수)에 조기 지급합니다.\n· 9/24~9/26 연휴 기간 근태 신청은 9/30까지 마감해 주세요.\n· 지난주 주간보고 마감은 9/23(수) 오후 2시였습니다.', link: '', pinned: true, comments: [] },
   ];
+  let cmtRow = 1; // 댓글 시트 줄 번호처럼 (지우기에 쓴다)
+  board.forEach(p => p.comments.forEach(c => { c.row = ++cmtRow; }));
 
   const MENUS = [
     { key: 'dash', label: '대시보드' }, { key: 'weekly', label: '주간업무보고' }, { key: 'budget', label: '예산전용' },
@@ -785,7 +787,22 @@ window.MockApi = (function () {
       return api.apiBootstrap();
     },
     apiAddComment(id, body) {
-      board.find(p => p.id === id).comments.push({ date: stamp(), author: meInfo().name, body });
+      board.find(p => p.id === id).comments.push({ row: ++cmtRow, date: stamp(), author: meInfo().name, body });
+      return api.apiBootstrap();
+    },
+    apiUpdatePost(post) {
+      const m = meInfo(), p = board.find(x => x.id === post.id);
+      if (!p) throw new Error('글을 찾을 수 없습니다. 다른 사람이 지웠을 수 있습니다.');
+      if (p.author !== m.name && !m.isLeader && !m.isAdmin) throw new Error('쓴 사람이나 팀장·관리자만 고칠 수 있습니다.');
+      Object.assign(p, { category: post.category, title: post.title, body: post.body, link: post.link, files: post.files || [], edited: stamp() });
+      if (m.isLeader || m.isAdmin) p.pinned = !!post.pinned;
+      return api.apiBootstrap();
+    },
+    apiDeleteComment(id, row) {
+      const m = meInfo(), p = board.find(x => x.id === id), c = p && p.comments.find(x => x.row === row);
+      if (!c) throw new Error('댓글을 찾을 수 없습니다. 이미 지워졌을 수 있습니다.');
+      if (c.author !== m.name && !m.isLeader && !m.isAdmin) throw new Error('쓴 사람이나 팀장·관리자만 지울 수 있습니다.');
+      p.comments.splice(p.comments.indexOf(c), 1);
       return api.apiBootstrap();
     },
     apiPastReport(key) { return JSON.parse(JSON.stringify(pastReport(key))); },

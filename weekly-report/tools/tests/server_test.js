@@ -163,6 +163,22 @@ const post = call('글 쓰기', 'apiAddPost', [{ title: '연말 일정', body: '
 ok(post.board.length === 1 && post.savedId === post.board[0].id, '게시판 글 (새 글 번호를 돌려줌)');
 ok(!/^javascript:/i.test(post.board[0].link), '링크: javascript: 는 저장하지 않음');
 call('댓글', 'apiAddComment', [post.board[0].id, '확인했습니다'], JUNHO);
+{
+  const pid = post.board[0].id;
+  const ed = call('글 수정', 'apiUpdatePost', [{ id: pid, title: '연말 일정 (수정)', body: '확인 부탁드립니다', category: '자료', link: '', pinned: true }], MINJI, { measure: true });
+  const ep = ed.board.find(p => p.id === pid);
+  ok(ep.title === '연말 일정 (수정)' && ep.category === '자료' && ep.edited && !ep.pinned && ep.comments.length === 1, '글 수정: 쓴 사람 (팀원은 상단 고정 못 바꿈, 댓글 그대로)');
+  expectError('apiUpdatePost', [{ id: pid, title: 'x', body: 'y', category: '일반' }], JUNHO, /쓴 사람이나 팀장/, '남의 글은 못 고침');
+  ok(call('글 수정 (팀장)', 'apiUpdatePost', [{ id: pid, title: '연말 일정', body: '확인 부탁', category: '일반', pinned: false }], LEADER).board.find(p => p.id === pid).title === '연말 일정', '팀장은 고칠 수 있음');
+  const c2 = call('댓글 2', 'apiAddComment', [pid, '저도 확인'], MINJI).board.find(p => p.id === pid).comments;
+  ok(c2.length === 2 && c2.every(c => c.row >= 2), '댓글마다 번호(row)');
+  expectError('apiDeleteComment', [pid, c2[0].row], MINJI, /쓴 사람이나 팀장/, '남의 댓글은 못 지움');
+  expectError('apiDeleteComment', ['999', c2[0].row], JUNHO, /찾을 수 없/, '글번호가 다르면 못 지움');
+  const dc = call('댓글 지우기', 'apiDeleteComment', [pid, c2[0].row], JUNHO).board.find(p => p.id === pid).comments;
+  ok(dc.length === 1 && dc[0].body === '저도 확인', '댓글 지우기 (쓴 사람)');
+  expectError('apiDeleteComment', [pid, c2[0].row], JUNHO, /이미 지워졌/, '지운 댓글은 다시 못 지움');
+  ok(rt.ss.getSheetByName('댓글').getRange(c2[0].row, 5).getValue() === 'Y', '시트에는 삭제(Y)로 남음');
+}
 expectError('apiAddPost', [{ title: '공지', body: 'x', category: '공지' }], MINJI, /공지는/, '팀원은 공지 못 씀');
 const rule = call('회사 기준', 'apiSaveRule', [{ category: '기타', title: '재택 기준', body: '주 1회', link: 'https://example.com/a' }], LEADER);
 ok(rule.rules.length === 1 && rule.rules[0].link === 'https://example.com/a', '회사 기준 등록 (https 링크 유지)');

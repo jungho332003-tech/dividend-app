@@ -679,6 +679,37 @@ const { chromium } = require('playwright');
   await page.evaluate(() => go('dash'));
   await idle();
 
+  // 30) 게시판: 글 수정(쓴 사람·팀장·관리자), 댓글 지우기
+  await asUser(minji.email);
+  const myPost = await page.evaluate(() => { const r = MockApi.apiAddPost({ category: '일반', title: '고칠 글 (예시)', body: '처음 내용', link: '' }); return r.savedId; });
+  await page.evaluate(id => { load(); }, myPost);
+  await page.waitForTimeout(400);
+  await page.evaluate(id => { boardFilter = 'all'; openPost = id; go('board'); }, myPost);
+  await idle();
+  ok(await page.evaluate(id => /글 수정/.test(document.querySelector(`.post[data-post="${id}"]`).textContent), myPost), '내 글: [글 수정] 단추');
+  ok(await page.evaluate(() => { openPost = '5'; render(); const el = document.querySelector('.post[data-post="5"]'); const cm = [...el.querySelectorAll('.cmt')]; return !/글 수정/.test(el.textContent) && cm.some(c => /윤수아/.test(c.textContent) && !c.querySelector('.cmt-del')) && cm.some(c => /김민지/.test(c.textContent) && c.querySelector('.cmt-del')); }), '남의 글: 수정 없음 · 남의 댓글은 지우기 없음, 내 댓글만 지우기');
+  await page.evaluate(id => { MockApi.delay.apiUpdatePost = 1200; openPost = id; render(); }, myPost);
+  await page.click(`.post[data-post="${myPost}"] .post-acts .btn:not(.danger)`);
+  await idle();
+  ok(await page.evaluate(() => /글 수정/.test(document.querySelector('#modal h3').textContent) && document.querySelector('#pTitle').value === '고칠 글 (예시)' && document.querySelector('#pOk').textContent.trim() === '저장'), '글 수정 창: 원래 내용이 채워짐');
+  await page.fill('#pTitle', '고친 글 (예시)');
+  await page.click('#pOk');
+  await page.waitForTimeout(100);
+  ok(await page.evaluate(id => document.querySelector('#scrim').hidden && D.board.find(p => p.id === id).title === '고친 글 (예시)' && /저장 중/.test(document.querySelector(`.post[data-post="${id}"]`).textContent), myPost), '글 수정: 바로 반영 (저장 중…)');
+  await page.waitForTimeout(1400);
+  ok(await page.evaluate(id => { const p = D.board.find(x => x.id === id); return p.title === '고친 글 (예시)' && !p.saving && /수정됨/.test(document.querySelector(`.post[data-post="${id}"]`).textContent); }, myPost), '글 수정: 저장 뒤 "수정됨"');
+  await page.evaluate(() => { delete MockApi.delay.apiUpdatePost; });
+  await page.fill('#cmtIn', '지울 댓글 (예시)');
+  await page.click('.cmt-form button');
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(id => !!document.querySelector(`.post[data-post="${id}"] .cmt-del`), myPost), '내 댓글: 지우기 단추 (저장된 뒤)');
+  await page.click(`.post[data-post="${myPost}"] .cmt-del`);
+  await page.click('#askOk');
+  await page.waitForTimeout(400);
+  ok(await page.evaluate(id => D.board.find(p => p.id === id).comments.length === 0 && !MockApi.apiBootstrap().board.find(p => p.id === id).comments.length, myPost), '댓글 지우기');
+  await page.evaluate(() => go('dash'));
+  await idle();
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });

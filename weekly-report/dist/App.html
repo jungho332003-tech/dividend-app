@@ -938,6 +938,10 @@
   .cmt b { font-size: 13px; }
   .cmt b span { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
   .cmt p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cmt { position: relative; padding-right: 30px; }
+  .cmt-del { position: absolute; top: -4px; right: 0; width: 28px; height: 28px; opacity: .6; } /* 댓글 지우기 */
+  .cmt-del:hover { opacity: 1; color: var(--warn-ink); }
+  .post-acts { display: flex; gap: 6px; flex-wrap: wrap; }
   .cmt-form { display: flex; gap: 6px; }
   .cmt-form input { flex: 1; min-width: 0; }
   .clip { color: var(--muted); display: inline-flex; }
@@ -4079,25 +4083,27 @@
     const bm = moreOf('board'), moreN = c => (bm ? (c === 'all' ? bm.n : (bm.by && bm.by[c]) || 0) : 0);
     const rows = list.map(p => {
       const open = openPost === p.id;
-      const canDel = !p.pending && (p.author === D.me.name || D.me.isLeader || D.me.isAdmin);
-      return `<article class="post${p.pending ? ' pending' : ''}" data-post="${esc(p.id)}">
+      const mineOrBoss = who => who === D.me.name || D.me.isLeader || D.me.isAdmin;
+      const busy = p.pending || p.saving;
+      const canDel = !busy && mineOrBoss(p.author); // 고치기·지우기: 쓴 사람·팀장·관리자
+      return `<article class="post${busy ? ' pending' : ''}" data-post="${esc(p.id)}">
         <button class="post-head" onclick="togglePost('${esc(p.id)}')" aria-expanded="${open}">
           <span class="chip cat-${esc(p.category)}">${esc(p.category)}</span>
           <span class="post-title">${p.pinned ? `<span class="pin">${ic('pin', 'sm')}</span>` : ''}${esc(p.title)}${p.files && p.files.length ? `<span class="clip" title="첨부 파일">${ic('clip', 'sm')}</span>` : ''}${p.comments.length ? `<span class="cc">[${p.comments.length}]</span>` : ''}</span>
-          <span class="post-meta">${esc(p.author)} · ${p.pending ? '등록 중…' : esc(p.date.slice(0, 10))}</span>
+          <span class="post-meta">${esc(p.author)} · ${p.pending ? '등록 중…' : p.saving ? '저장 중…' : esc(p.date.slice(0, 10)) + (p.edited ? ' · 수정됨' : '')}</span>
         </button>
         ${open ? `<div class="post-body">
           <div class="post-text">${esc(p.body)}</div>
           ${filesView(p.files)}
           ${okUrl(p.link) ? `<a class="post-link" href="${esc(p.link)}" target="_blank" rel="noopener">${ic('link', 'sm')}${esc(p.link)}</a>` : ''}
           <div class="comments">
-            ${p.comments.map(c => `<div class="cmt"><b>${esc(c.author)}<span>${esc(c.date)}</span></b><p>${esc(c.body)}</p></div>`).join('')}
+            ${p.comments.map(c => `<div class="cmt"><b>${esc(c.author)}<span>${esc(c.date)}</span></b><p>${esc(c.body)}</p>${c.row && !busy && mineOrBoss(c.author) ? `<button type="button" class="icon-btn cmt-del" onclick="deleteComment('${esc(p.id)}', ${Number(c.row)})" title="댓글 지우기" aria-label="댓글 지우기">${ic('x', 'sm')}</button>` : ''}</div>`).join('')}
             ${p.pending ? '' : `<form class="cmt-form" onsubmit="addComment(event, '${esc(p.id)}')">
               <input class="field-in" id="cmtIn" placeholder="댓글 달기" aria-label="댓글">
               <button class="btn small primary">등록</button>
             </form>`}
           </div>
-          ${canDel ? `<div><button class="btn small danger" onclick="deletePost('${esc(p.id)}')">글 삭제</button></div>` : ''}
+          ${canDel ? `<div class="post-acts"><button class="btn small" onclick="openPostForm({ id: '${esc(p.id)}' })">${ic('pencil', 'sm')}글 수정</button><button class="btn small danger" onclick="deletePost('${esc(p.id)}')">글 삭제</button></div>` : ''}
         </div>` : ''}
       </article>`;
     }).join('') || (moreN(boardFilter) ? '' : '<div class="empty">게시글이 없습니다.</div>');
@@ -4125,12 +4131,16 @@
   /** 게시판 순서 (서버와 같게): 고정 글 → 최근 글, 같은 시각이면 등록 중인 글·나중 글 먼저 */
   const boardOrder = (a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date) || (!!b.pending - !!a.pending) || (Number(b.id) - Number(a.id)) || 0;
 
+  /** 글쓰기 (pre: 다시 채울 내용). pre.id 가 있으면 그 글 고치기 */
   function openPostForm(pre) {
     pre = pre || postRetry || null; postRetry = null;
+    const editId = pre && pre.id;
+    const cur = editId ? D.board.find(p => p.id === editId) : null;
+    if (editId && !cur) return fail(new Error('글을 찾을 수 없습니다. 다른 사람이 지웠을 수 있습니다.'));
     const canNotice = D.me.isLeader || D.me.isAdmin;
-    const v = Object.assign({ category: '일반', title: '', body: '', link: '', pinned: false, files: [] }, pre || {});
+    const v = Object.assign({ category: '일반', title: '', body: '', link: '', pinned: false, files: [] }, cur ? { category: cur.category, title: cur.title, body: cur.body, link: cur.link, pinned: cur.pinned, files: cur.files || [] } : {}, pre || {});
     openModal(`
-      <h3>글쓰기</h3>
+      <h3>${editId ? '글 수정' : '글쓰기'}</h3>
       <form class="form" id="pForm" novalidate>
         <div class="two">
           <div class="fld"><label for="pCat">분류</label><select class="field-in" id="pCat">${(canNotice ? ['공지', '자료', '일반'] : ['자료', '일반']).map(c => `<option ${c === v.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -4140,8 +4150,8 @@
         <div class="fld"><label for="pBody">내용</label><textarea class="field-in" id="pBody" style="min-height:140px">${esc(v.body)}</textarea></div>
         ${uploaderHtml('post', '첨부 파일')}
         <div class="fld"><label for="pLink">링크 (선택)</label><input class="field-in" id="pLink" value="${esc(v.link)}" placeholder="10MB 넘는 파일은 드라이브 링크로"></div>
-        <div class="msg err" id="pErr" ${v.err ? '' : 'hidden'}>${v.err ? `등록하지 못했습니다: ${esc(v.err)}` : ''}</div>
-        <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary" id="pOk">등록</button></div>
+        <div class="msg err" id="pErr" ${v.err ? '' : 'hidden'}>${v.err ? `${editId ? '저장' : '등록'}하지 못했습니다: ${esc(v.err)}` : ''}</div>
+        <div class="modal-actions"><button type="button" class="btn" onclick="closeModal()">취소</button><button type="submit" class="btn primary" id="pOk">${editId ? '저장' : '등록'}</button></div>
       </form>`);
     initUploader('post', 'board', v.files);
     $('#pForm').onsubmit = e => {
@@ -4149,6 +4159,7 @@
       const post = { category: $('#pCat').value, title: $('#pTitle').value.trim(), body: $('#pBody').value.trim(), link: $('#pLink').value.trim(), pinned: !!($('#pPin') && $('#pPin').checked), files: uploadedFiles('post') };
       if (!post.title || !post.body) { $('#pErr').textContent = '제목과 내용을 입력해 주세요.'; $('#pErr').hidden = false; return; }
       if (uploadsBusy('post')) { $('#pErr').textContent = BUSY_MSG; $('#pErr').hidden = false; return; }
+      if (editId) return savePostEdit(editId, post);
       // 바로 목록에 올리고 창을 닫는다. 서버 저장은 뒤에서 (실패하면 쓴 내용 그대로 창을 다시 연다)
       const tmp = Object.assign({ id: 'tmp-' + Date.now(), date: stampNow(), author: D.me.name, comments: [], pending: true }, post);
       tmp.pinned = post.pinned && canNotice;
@@ -4167,6 +4178,47 @@
           postRetry = reopenAfterFail(openPostForm, post, err);
         });
     };
+  }
+
+  /** 글 고치기: 목록에 먼저 반영하고 서버 저장은 뒤에서 (실패하면 되돌리고 고친 내용 그대로 창을 다시 연다) */
+  function savePostEdit(id, post) {
+    const cur = D.board.find(p => p.id === id);
+    if (!cur) { closeModal(); return fail(new Error('글을 찾을 수 없습니다.')); }
+    const before = Object.assign({}, cur);
+    const boss = D.me.isLeader || D.me.isAdmin;
+    Object.assign(cur, post, { pinned: boss ? post.pinned : cur.pinned, saving: true });
+    D.board.sort(boardOrder);
+    closeModal(); render();
+    call('apiUpdatePost', Object.assign({ id }, post))
+      .then(data => {
+        applyData(data);
+        const still = D.board.find(p => p.id === id); // 받아 둔 이전 글이면 화면 것이 그대로 남는다
+        if (still) { delete still.saving; if (still === cur) still.edited = stampNow(); }
+        quietRender(); toast('글을 고쳤습니다.');
+      })
+      .catch(err => {
+        const x = D.board.find(p => p.id === id);
+        if (x) { Object.keys(x).forEach(k => { delete x[k]; }); Object.assign(x, before); D.board.sort(boardOrder); }
+        quietRender();
+        reopenAfterFail(openPostForm, Object.assign({ id }, post), err); // 다른 창이 떠 있으면 알림만
+      });
+  }
+
+  /** 댓글 지우기 (쓴 사람·팀장·관리자). row: 서버가 알려 준 댓글 번호 */
+  function deleteComment(id, row) {
+    const post = D.board.find(p => p.id === id);
+    const c = post && post.comments.find(x => x.row === row);
+    if (!c) return;
+    askConfirm('댓글을 지울까요?', esc(c.body.slice(0, 80)), '지우기', () => {
+      post.comments = post.comments.filter(x => x !== c);
+      closeModal(); render();
+      call('apiDeleteComment', id, row).then(data => { applyData(data); quietRender(); toast('댓글을 지웠습니다.'); })
+        .catch(e => {
+          const p2 = D.board.find(p => p.id === id);
+          if (p2 && !p2.comments.some(x => x.row === row)) p2.comments = p2.comments.concat(c).sort((a, b) => (a.row || 1e9) - (b.row || 1e9));
+          quietRender(); fail(e);
+        });
+    });
   }
 
   function addComment(e, id) {
