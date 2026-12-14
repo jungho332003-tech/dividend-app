@@ -481,6 +481,9 @@
   .edit-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .items { display: flex; flex-direction: column; gap: 8px; }
   .item { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 142px auto auto; gap: 6px; align-items: start; }
+  /* 업무 줄의 칸·단추 높이를 업무 내용 칸(42px)에 맞춘다 (★·기한·지속·✕가 한 줄로 가지런히) */
+  .item > .toggle, .item > .icon-btn, .item > .date-in { height: 42px; box-sizing: border-box; }
+  .item > .icon-btn { width: 32px; }
   /* 끌어서 순서 바꾸기 손잡이 (금주↔차주로도 옮길 수 있다) */
   .drag-h { width: 22px; height: 42px; margin-right: -2px; padding: 0; border: 0; background: none; color: var(--muted); opacity: .55; cursor: grab; touch-action: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
   .drag-h:hover, .drag-h:focus-visible { opacity: 1; background: var(--panel-2); }
