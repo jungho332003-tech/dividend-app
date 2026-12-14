@@ -175,10 +175,6 @@ function getConfig() {
   return map;
 }
 
-function setConfigValue(key, value) {
-  setConfigValues_({ [key]: value });
-}
-
 /**
  * 여러 항목을 한 번에: 시트를 한 번만 읽고, 값이 바뀐 칸만 쓴다 (다른 칸은 건드리지 않는다). 없는 항목은 아래에 붙인다.
  * (예전에는 항목마다 시트를 다시 읽었다)

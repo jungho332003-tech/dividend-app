@@ -37,6 +37,7 @@ function expectError(fn, args, user, pattern, label) {
 /* ---------- 설치 ---------- */
 call('initialize', 'initialize', [], ADMIN);
 ok(!!rt.ss.getSheetByName('팀원') && !!rt.ss.getSheetByName('휴가') && !!rt.ss.getSheetByName('인사현황'), '기본 시트 생성');
+ok(!!rt.ss.getSheetByName('코스트센터') && !!rt.ss.getSheetByName('계정과목') && !rt.ss.getSheetByName('예산과목'), '예산: 코스트센터·계정과목 목록을 바로 만들고 예전 [예산과목]은 만들지 않음');
 const saved = call('팀원 저장', 'apiSaveMembers', [[
   { order: 1, name: '오세진', email: LEADER, role: '팀장', write: false },
   { order: 2, name: '김민지', email: MINJI, role: '팀원', write: true },

@@ -748,12 +748,6 @@
   .wk-back .btn { padding-left: 4px; }
   .past-mine { display: flex; flex-direction: column; gap: 12px; }
   .past-mine .msec ul { list-style: none; margin: 0; padding: 0; }
-  @media (max-width: 900px) {
-    .wk-page { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-    .wk-list { flex-direction: row; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
-    .wk-list::-webkit-scrollbar { display: none; }
-    .wk-li { flex: 0 0 auto; min-width: 150px; padding: 8px 12px; }
-  }
   input[data-date].field-in, input.due-val.field-in { padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; background-size: 15px; font-variant-numeric: tabular-nums; }
   input[data-date].field-in:disabled { background-image: none; }
   #datePick::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
@@ -1509,7 +1503,7 @@
     return `<div class="more-row"><button type="button" class="btn small" onclick="loadOlder('${k}');render()" ${olderBusy[k] ? 'disabled' : ''}>${olderBusy[k] ? '불러오는 중…' : `${label} ${n}개 더 보기`}</button></div>`;
   }
 
-  const fmtDue = iso => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} (${DAY[d.getDay()]})`; };
+  const fmtDue = iso => { const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} (${DAY[d.getDay()]})`; };
 
   function load() {
     // 웹앱은 첫 화면 데이터를 페이지에 실어 보낸다 → 바로 그린다
@@ -1614,15 +1608,21 @@
   document.addEventListener('focusout', () => setTimeout(liveRender, 300));
 
   /* ================= 공통 계산 ================= */
+  const pad2 = n => String(n).padStart(2, '0');
+  const dkey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; // 'yyyy-MM-dd' (그 기기 시각 기준)
+  const ymOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;                       // 'yyyy-MM'
+  const hm = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  /** 'yyyy-MM-dd HH:mm' (시트에 남는 시각과 같은 모양) */
+  const stampNow = () => { const d = now(); return `${dkey(d)} ${hm(d)}`; };
   const reqMonth = r => r.month || String(r.date).slice(0, 7);
-  const ymNow = () => `${now().getFullYear()}-${String(now().getMonth() + 1).padStart(2, '0')}`;
+  const ymNow = () => ymOf(now());
   const monthName = (ym, withYear) => `${withYear ? `${+ym.slice(0, 4)}년 ` : ''}${+ym.slice(5, 7)}월`;
   /** 신청할 수 있는 달 (서버가 준 목록, 없으면 올해 1월~6개월 뒤) */
   function budgetMonths() {
     if (D.budget.months && D.budget.months.length) return D.budget.months;
     const out = [], n = now(), cur = ymNow();
     for (let d = new Date(n.getFullYear(), 0, 1); d <= new Date(n.getFullYear(), n.getMonth() + 6, 1); d.setMonth(d.getMonth() + 1)) {
-      const v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const v = ymOf(d);
       out.push({ value: v, label: monthName(v, true), current: v === cur });
     }
     return out;
@@ -1631,7 +1631,7 @@
   function moveBudgetMonth(n) {
     const ym = curBudgetMonth() === 'all' ? ymNow() : curBudgetMonth();
     const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1);
-    budgetMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    budgetMonth = ymOf(d);
     render();
   }
   function setBudgetMonth(v) { budgetMonth = v; render(); }
@@ -1647,7 +1647,7 @@
   function stats() {
     const members = D.members;
     const done = members.filter(m => m.done).length;
-    const ym = `${now().getFullYear()}-${String(now().getMonth() + 1).padStart(2, '0')}`;
+    const ym = ymNow();
     const monthReq = D.budget.requests.filter(r => reqMonth(r) === ym);
     const off = members.filter(m => noteOf(m));
     const deadline = new Date(D.week.deadlineIso);
@@ -2517,7 +2517,7 @@
     else return null;
     const t = new Date(y, m - 1, d);
     if (t.getFullYear() !== y || t.getMonth() !== m - 1 || t.getDate() !== d) return null;
-    return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return `${y}-${pad2(m)}-${pad2(d)}`;
   }
   const fireDate = el => { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
   // 다 쓰기 전(2026…)에는 다른 곳에 알리지 않는다. 8자리를 다 치면 바로 날짜로 바꾼다.
@@ -2715,7 +2715,7 @@
     // 서버를 기다리지 않고 바로 반영한다 (실패하면 편집 화면으로 되돌린다)
     d.items.forEach(x => { delete x._chk; });
     const before = JSON.stringify(D.minutes || []), draft = JSON.parse(JSON.stringify(d));
-    const local = Object.assign({}, d, { id: d.id || 'tmp-' + Date.now(), editor: D.me.name, updated: `${dkey(now())} ${pad2(now().getHours())}:${pad2(now().getMinutes())}`,
+    const local = Object.assign({}, d, { id: d.id || 'tmp-' + Date.now(), editor: D.me.name, updated: stampNow(),
       items: d.items.filter(x => x.cat || x.sub || x.content) });
     D.minutes = [local].concat((D.minutes || []).filter(x => x.id !== local.id)).sort((a, b) => b.date.localeCompare(a.date));
     minSel = local.id; minDraft = null; render();
@@ -2729,14 +2729,12 @@
   }
   function minDelete() {
     const d = minDraft;
-    openModal(`<h3>이 회의록을 지울까요?</h3><p class="sub">${esc(minDateText(d.date, d.time))} 회의록 · 시트에는 삭제 표시로 남습니다.</p>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="mDel">지우기</button></div>`);
-    $('#mDel').onclick = () => {
+    askConfirm('이 회의록을 지울까요?', `${esc(minDateText(d.date, d.time))} 회의록 · 시트에는 삭제 표시로 남습니다.`, '지우기', () => {
       const before = JSON.stringify(D.minutes || []);
       D.minutes = (D.minutes || []).filter(x => x.id !== d.id); minDraft = null; minSel = null; closeModal(); render();
       call('apiDeleteMinutes', d.id).then(data => { applyData(data); render(); toast('회의록을 지웠습니다.'); })
         .catch(e => { D.minutes = JSON.parse(before); render(); fail(e); });
-    };
+    });
   }
 
 
@@ -2745,7 +2743,6 @@
    * 일시·장소·참석자·방향성 + 항목표(구분·세부·내용·담당·기한·진행상태)로 바꾼다.
    * 붙여넣은 HTML은 화면에 넣지 않고 글자만 읽는다 (DOMParser 문서는 스크립트가 돌지 않는다).
    */
-  const MP_FIELDS = [['cat', '구분'], ['sub', '세부'], ['content', '내용'], ['owner', '담당'], ['due', '기한'], ['status', '진행상태'], ['extra', '내용에 덧붙임'], ['', '안 씀']];
   const MP_HEAD = [
     ['cat', /^(구분|분류|대분류|카테고리|영역|파트|부문|업무구분)$/],
     ['sub', /^(세부|세부항목|세부구분|소분류|중분류|주제|과제|항목)$/],
@@ -3252,11 +3249,8 @@
   });
 
   /* ================= 일정 ================= */
-  const pad2 = n => String(n).padStart(2, '0');
-  const dkey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   const parseD = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) : new Date(s);
   const addD = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-  const hm = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   function daysAgo(s) { return (now() - parseD(String(s).slice(0, 10))) / 864e5; }
 
   /** 이벤트 → 걸치는 날짜 key 목록 */
@@ -3625,9 +3619,8 @@
   }
   function memoPageDelete(day) {
     if (!memos || !memos[day]) { if (memoAddDay === day) memoAddDay = null; render(); return; }
-    openModal(`<h3>${dayLabel(day)} 메모를 지울까요?</h3><p class="sub">${esc(String(memos[day]).slice(0, 80))}</p>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn danger" id="mdOk">지우기</button></div>`);
-    $('#mdOk').onclick = () => { closeModal(); memoPageSave(day, ''); if (memoAddDay === day) memoAddDay = null; render(); toast('메모를 지웠습니다.'); };
+    askConfirm(`${dayLabel(day)} 메모를 지울까요?`, esc(String(memos[day]).slice(0, 80)), '지우기',
+      () => { closeModal(); memoPageSave(day, ''); if (memoAddDay === day) memoAddDay = null; render(); toast('메모를 지웠습니다.'); });
   }
   const fitMemo = el => { el.style.height = 'auto'; el.style.height = Math.max(48, el.scrollHeight + 2) + 'px'; };
   document.addEventListener('input', e => {
@@ -4121,8 +4114,6 @@
 
   function togglePost(id) { openPost = openPost === id ? null : id; render(); }
 
-  /** 'yyyy-MM-dd HH:mm' (시트에 남는 시각과 같은 모양) */
-  const stampNow = () => { const d = now(); return `${dkey(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
   /** 저장이 실패했을 때: 쓴 내용을 담아 입력 창을 다시 연다 (다른 창이 떠 있으면 알림만, 다음에 열 때 채운다) */
   function reopenAfterFail(open, pre, err) {
     pre.err = err && err.message ? err.message : String(err);
@@ -4191,16 +4182,14 @@
   }
 
   function deletePost(id) {
-    openModal(`<h3>글을 삭제할까요?</h3><p class="sub">삭제한 글은 목록에서 사라집니다. 시트에는 기록이 남습니다.</p>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="delOk">삭제</button></div>`);
-    $('#delOk').onclick = () => {
+    askConfirm('글을 삭제할까요?', '삭제한 글은 목록에서 사라집니다. 시트에는 기록이 남습니다.', '삭제', () => {
       const before = D.board;
       D.board = D.board.filter(p => p.id !== id);
       if (openPost === id) openPost = null;
       closeModal(); render();
       call('apiDeletePost', id).then(data => { applyData(data); quietRender(); toast('삭제했습니다.'); })
         .catch(e => { const gone = before.find(p => p.id === id); if (gone && !D.board.some(p => p.id === id)) D.board = D.board.concat(gone).sort(boardOrder); quietRender(); fail(e); });
-    };
+    });
   }
 
   /* ================= 회사 기준 ================= */
@@ -4324,16 +4313,14 @@
   }
 
   function deleteRule(id) {
-    openModal(`<h3>이 기준을 삭제할까요?</h3><p class="sub">목록에서 사라지고, 시트와 개정 이력에는 기록이 남습니다.</p>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="rdOk">삭제</button></div>`);
-    $('#rdOk').onclick = () => {
+    askConfirm('이 기준을 삭제할까요?', '목록에서 사라지고, 시트와 개정 이력에는 기록이 남습니다.', '삭제', () => {
       const gone = D.rules.find(r => r.id === id);
       D.rules = D.rules.filter(r => r.id !== id);
       if (openRule === id) openRule = null;
       closeModal(); render();
       call('apiDeleteRule', id).then(data => { applyData(data); quietRender(); toast('삭제했습니다.'); })
         .catch(e => { if (gone && !D.rules.some(r => r.id === id)) D.rules = D.rules.concat(gone); quietRender(); fail(e); });
-    };
+    });
   }
 
   /* ================= 관리 (관리자 전용) ================= */
@@ -4495,19 +4482,15 @@
     const m = aDraft[i];
     const saved = A.members.some(x => x.name === m.name);
     if (!saved) { aDraft.splice(i, 1); render(); return; }
-    openModal(`<h3>${esc(m.name)}님을 팀원에서 뺄까요?</h3>
-      <p class="sub">팀원 목록에서 지우고 저장합니다. 입력시트와 지난 기록은 시트에 남습니다.</p>
-      ${m.email ? `<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" class="check" id="rvk" checked> 스프레드시트·첨부 폴더·팀 캘린더 접근도 해제 (${esc(m.email)})</label>` : ''}
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="rmOk">빼기</button></div>`);
-    $('#rmOk').onclick = () => {
+    askConfirm(`${esc(m.name)}님을 팀원에서 뺄까요?`, '팀원 목록에서 지우고 저장합니다. 입력시트와 지난 기록은 시트에 남습니다.', '빼기', () => {
       const revoke = $('#rvk') && $('#rvk').checked;
-      $('#rmOk').disabled = true;
+      $('#askOk').disabled = true;
       aDraft.splice(i, 1);
       saveMembers(() => {
         if (!revoke) { closeModal(); return; }
         call('apiRevokeAccess', m.email).then(res => { setAdmin(res.data); showLog(`${m.name}님 접근 해제`, res.log); }).catch(e => { closeModal(); fail(e); });
       });
-    };
+    }, { extra: m.email ? `<label style="display:flex;gap:8px;align-items:center;margin-bottom:14px"><input type="checkbox" class="check" id="rvk" checked> 스프레드시트·첨부 폴더·팀 캘린더 접근도 해제 (${esc(m.email)})</label>` : '' });
   }
   function applyAll() {
     const run = () => {
@@ -5519,12 +5502,6 @@
     render();
   }
   function dashCancel() { dashEdit = null; render(); }
-  function dashSize(id, dir) {
-    const cur = dashSpan(id, dashEdit);
-    const next = dir > 0 ? DASH_SIZES.find(v => v > cur) : DASH_SIZES.slice().reverse().find(v => v < cur);
-    if (next) dashEdit.size[id] = next;
-    render();
-  }
   function dashHide(id) { if (dashEdit.hide.indexOf(id) < 0) dashEdit.hide.push(id); render(); }
   function dashShow(id) {
     dashEdit.hide = dashEdit.hide.filter(x => x !== id);
@@ -5933,7 +5910,6 @@
 
   /* ---------- 인사현황 지난 내역 (누를 때만 불러온다) ---------- */
   let hrHist = null, hrHistOpen = false, hrHistYm = '', hrHistCat = '', hrHistQ = '', hrHistBusy = false;
-  const ymOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
   function loadHrHist(ym) {
     hrHistYm = ym; hrHistBusy = true;
     const draw = () => { const el = $('#hrHist'); if (el) el.outerHTML = hrHistHtml(); };
@@ -6226,15 +6202,13 @@
       </form>`);
     $('#xAll').onchange = x => { $('#xTimes').hidden = x.target.checked; };
     $('#xDel').onclick = () => {
-      openModal(`<h3>이 일정을 지울까요?</h3><p class="sub">${esc(ev.title)} · 구글 캘린더에서도 지워집니다.</p>
-        <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn danger" id="xDelOk">지우기</button></div>`);
-      $('#xDelOk').onclick = () => {
+      askConfirm('이 일정을 지울까요?', `${esc(ev.title)} · 구글 캘린더에서도 지워집니다.`, '지우기', () => {
         const before = JSON.stringify(calCache);
         Object.values(calCache).forEach(c => { if (c && c.events) c.events = c.events.filter(x => x.id !== ev.id); });
         upcoming = null; closeModal(); render();
         call('apiDeleteEvent', ev.id, where).then(() => { calChanged(); toast('일정을 지웠습니다.'); })
           .catch(err => { calCache = JSON.parse(before); render(); fail(err); });
-      };
+      });
     };
     $('#xForm').onsubmit = x => {
       x.preventDefault();
@@ -6293,9 +6267,7 @@
   function deleteLeaveEvent(eventId) {
     const ev = Object.values(calCache).concat(upcoming ? [upcoming] : []).map(c => (c && c.events || []).find(e => e.id === eventId)).find(Boolean);
     if (!ev) return;
-    openModal(`<h3>휴가를 지울까요?</h3><p class="sub">${esc(ev.title)} · 캘린더 일정과 주간보고 휴무계획에서 함께 빠집니다.</p>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="lvDel">지우기</button></div>`);
-    $('#lvDel').onclick = () => {
+    askConfirm('휴가를 지울까요?', `${esc(ev.title)} · 캘린더 일정과 주간보고 특이사항에서 함께 빠집니다.`, '지우기', () => {
       const calBefore = JSON.stringify(calCache);
       Object.values(calCache).forEach(c => { if (c && c.events) c.events = c.events.filter(e => e.id !== eventId); });
       calForget(); upcoming = null;
@@ -6303,7 +6275,7 @@
       call('apiDeleteLeaveEvent', eventId)
         .then(data => { applyData(data); if (page !== 'calendar') render(); toast('휴가를 지웠습니다.'); })
         .catch(e => { calCache = JSON.parse(calBefore); render(); fail(e); });
-    };
+    });
   }
 
   /** "10/2(금) 연차" · "9/30(수)~10/7(수) 정기휴가(메모)" — 서버 leaveText_ 와 같은 모양 */
@@ -6322,9 +6294,7 @@
   function deleteLeave(id) {
     const m = mineMember();
     const l = m && (m.leaves || []).concat(m.preLeaves || []).find(x => x.id === id);
-    openModal(`<h3>휴가를 지울까요?</h3><p class="sub">${l ? esc(l.text) + ' · ' : ''}팀 캘린더의 일정도 함께 지워집니다.</p>
-      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn primary" id="lDel">지우기</button></div>`);
-    $('#lDel').onclick = () => {
+    askConfirm('휴가를 지울까요?', `${l ? esc(l.text) + ' · ' : ''}팀 캘린더의 일정도 함께 지워집니다.`, '지우기', () => {
       if (String(id).indexOf('tmp-') === 0) { closeModal(); toast('방금 등록한 휴가를 저장하는 중입니다. 잠시 후 지워 주세요.'); return; }
       // 서버를 기다리지 않고 화면에서 먼저 지운다 (실패하면 되돌린다)
       const before = { leaves: m.leaves, preLeaves: m.preLeaves };
@@ -6340,10 +6310,18 @@
       call('apiDeleteLeave', id)
         .then(data => { applyData(data); if (page !== 'calendar') render(); toast('지웠습니다.'); })
         .catch(e => { m.leaves = before.leaves; m.preLeaves = before.preLeaves; calCache = JSON.parse(cal); render(); fail(e); });
-    };
+    });
   }
 
   /* ================= 모달 ================= */
+  /** 확인 창 ("지울까요?" 등): title·sub 는 HTML(부르는 쪽에서 esc), 누르면 ok() — 창은 ok 안에서 닫는다.
+   *  지우기·빼기처럼 되돌리기 어려운 일은 빨간 단추, opt.primary 면 파란 단추. opt.extra: 설명 아래 더 넣을 HTML */
+  function askConfirm(title, sub, okLabel, ok, opt) {
+    opt = opt || {};
+    openModal(`<h3>${title}</h3>${sub ? `<p class="sub">${sub}</p>` : ''}${opt.extra || ''}
+      <div class="modal-actions"><button class="btn" onclick="closeModal()">취소</button><button class="btn ${opt.primary ? 'primary' : 'danger'}" id="askOk">${okLabel}</button></div>`);
+    $('#askOk').onclick = ok;
+  }
   function openModal(html) {
     $('#modal').classList.remove('wide');
     $('#modal').innerHTML = `<button type="button" class="icon-btn modal-x" onclick="closeModal()" aria-label="닫기">${ic('x')}</button>` + html;
@@ -6476,7 +6454,6 @@
     return { costs, accts };
   }
   const costText = c => [c.code, c.name].filter(Boolean).join(' ');
-  const acctText = a => [a.code, a.name].filter(Boolean).join(' ');
   function acctEdit(el) {
     if (!el.classList || !el.classList.contains('acct-in') || !acctDraft) return;
     const item = acctDraft[el.dataset.l][Number(el.dataset.i)];

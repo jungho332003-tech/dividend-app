@@ -2,13 +2,13 @@
  * 예산전용 신청 (결재 없이 신청 내역만 기록)
  *
  * [코스트센터] 코드 | 이름          ← 코스트센터 목록
- * [계정과목]   계정코드 | 계정과목  ← 계정 목록
- * [예산과목]  코스트 | 계정코드 | 계정과목 | 편성액 | 전입 | 전출 | 현재예산   ← 코스트 × 계정 조합별 예산
+ * [계정과목]   계정코드 | 계정과목  ← 계정 목록 (신청은 두 목록의 조합으로)
+ * [예산과목]  (예전 양식) 코스트 | 계정코드 | 계정과목 | …  ← 목록 시트가 아직 없을 때만 목록을 만드는 데 쓴다
  * [예산전용]  신청번호 | 신청일시 | 신청자 | 변경전 코스트 | 변경전 계정코드 | 변경전 계정과목
  *             | 변경후 코스트 | 변경후 계정코드 | 변경후 계정과목 | 금액 | 사유 | 취소(Y) | 적용월
  *
  * 예산은 "코스트(코스트센터) + 계정과목" 한 쌍마다 관리한다. 변경전(감액) → 변경후(증액)로 옮긴다.
- * 계정코드는 [예산과목]에서 가져와 신청 내역에 함께 남긴다 (담당자가 ERP 등에 옮겨 적을 때 쓴다).
+ * 계정코드는 [계정과목] 목록에서 가져와 신청 내역에 함께 남긴다 (담당자가 ERP 등에 옮겨 적을 때 쓴다).
  * 적용월(yyyy-MM): 어느 달 예산을 전용하는지. 신청할 때 고르고, 내역은 월별로 볼 수 있다.
  * 신청하면 바로 예산에 반영된다. 잘못 신청한 건은 신청자 본인이나 팀장·관리자가 취소한다.
  */
@@ -38,16 +38,11 @@ function setupBudgetSheets_(ss) {
     formatBudgetSheet_(sh);
   }
 
-  if (!ss.getSheetByName(BUDGET.ACCOUNTS)) {
-    const sh = ss.insertSheet(BUDGET.ACCOUNTS);
-    sh.getRange(1, 1, 1, 7).setValues([ACCOUNT_HEADER]);
-    const samples = [
-      ['1100', '52100', '복리후생비'], ['1100', '52300', '채용비'], ['1100', '52400', '회의비'],
-      ['1200', '52500', '교육훈련비'], ['1200', '52600', '도서인쇄비'], ['1200', '52700', '행사비'],
-    ];
-    sh.getRange(2, 1, BUDGET.ACCOUNT_ROWS, 2).setNumberFormat('@'); // 0으로 시작하는 코드도 그대로
-    sh.getRange(2, 1, samples.length, 4).setValues(samples.map(r => r.concat([0])));
-    formatAccountSheet_(sh);
+  // 새로 설치: 코스트센터·계정과목 목록을 예시와 함께 만든다 (예전 [예산과목]이 있으면 그걸로 목록을 만들므로 건드리지 않는다)
+  if (!ss.getSheetByName(BUDGET.COSTS) && !ss.getSheetByName(BUDGET.ACCT_LIST) && !ss.getSheetByName(BUDGET.ACCOUNTS)) {
+    writeBudgetList_(ss, BUDGET.COSTS, ['코드', '이름'], [['1100', ''], ['1200', '']]);
+    writeBudgetList_(ss, BUDGET.ACCT_LIST, ['계정코드', '계정과목'],
+      [['52100', '복리후생비'], ['52300', '채용비'], ['52400', '회의비'], ['52500', '교육훈련비'], ['52600', '도서인쇄비'], ['52700', '행사비']]);
   }
   migrateBudgetSheets_(ss);
 }
@@ -66,27 +61,6 @@ function formatBudgetSheet_(sh) {
   [110, 130, 80, 90, 90, 120, 90, 90, 120, 110, 300, 70, 80].forEach((w, i) => sh.setColumnWidth(i + 1, w));
   sh.setFrozenRows(1);
   sh.getRange('L1').setNote('Y면 취소된 건으로 예산에 반영되지 않습니다.');
-}
-
-/** 전입·전출·현재예산 수식: 코스트와 계정과목이 모두 같은 신청만 더한다 ("="&칸 → 코스트가 빈칸이어도 빈칸끼리 맞춘다) */
-function formatAccountSheet_(sh, rows) {
-  rows = rows || BUDGET.ACCOUNT_ROWS;
-  styleHeader_(sh.getRange(1, 1, 1, 7));
-  const b = `'${BUDGET.SHEET}'!`;
-  const formulas = [];
-  for (let r = 2; r < 2 + rows; r++) {
-    formulas.push([
-      `=IF($C${r}="","",SUMIFS(${b}$J:$J,${b}$G:$G,"="&$A${r},${b}$I:$I,"="&$C${r},${b}$L:$L,"<>Y"))`,
-      `=IF($C${r}="","",SUMIFS(${b}$J:$J,${b}$D:$D,"="&$A${r},${b}$F:$F,"="&$C${r},${b}$L:$L,"<>Y"))`,
-      `=IF($C${r}="","",N($D${r})+E${r}-F${r})`,
-    ]);
-  }
-  sh.getRange(2, 5, rows, 3).setFormulas(formulas);
-  sh.getRange(2, 4, rows, 4).setNumberFormat('#,##0');
-  sh.getRange(2, 7, rows, 1).setFontWeight('bold');
-  sh.setColumnWidth(1, 110).setColumnWidth(2, 110).setColumnWidth(3, 150);
-  sh.setFrozenRows(1);
-  sh.getRange('A1').setNote('코스트센터 코드. 코스트와 계정과목 한 쌍마다 한 줄씩 입력하고, 편성액은 연간(또는 기간) 예산을 입력하세요.');
 }
 
 /**
@@ -121,8 +95,8 @@ function migrateBudgetSheets_(ss) {
     else if (b1 !== '계정코드') { acc.insertColumnBefore(2); changed = true; }      // v2: 코스트 | 계정과목 …
     if (changed) {
       acc.getRange(1, 1, 1, 7).setValues([ACCOUNT_HEADER]);
+      styleHeader_(acc.getRange(1, 1, 1, 7));
       acc.getRange(2, 1, BUDGET.ACCOUNT_ROWS, 2).setNumberFormat('@');
-      formatAccountSheet_(acc);
     }
   }
 
@@ -330,23 +304,15 @@ function getAccounts_(lists) {
   return out;
 }
 
-/** 예전 [예산과목] 시트 (코스트 | 계정코드 | 계정과목 | 편성액 …): 목록 시트가 아직 없을 때 목록을 만드는 데만 쓴다 */
+/** 예전 [예산과목] 시트 (코스트 | 계정코드 | 계정과목 | …): 목록 시트가 아직 없을 때 목록을 만드는 데만 쓴다 */
 function legacyAccounts_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(BUDGET.ACCOUNTS);
   if (!sh || sh.getLastRow() < 2) return [];
   const head = String(sh.getRange(1, 2).getValue()).trim();
   if (head !== '계정코드') return []; // 아직 예전 양식 (관리자가 "권한 한 번에 적용"을 누르면 바뀐다)
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues()
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues()
     .filter(r => String(r[2]).trim())
-    .map(r => ({
-      cost: String(r[0]).trim(),
-      code: String(r[1]).trim(),
-      name: String(r[2]).trim(),
-      budget: Number(r[3]) || 0,
-      inAmt: Number(r[4]) || 0,
-      outAmt: Number(r[5]) || 0,
-      current: Number(r[6]) || 0,
-    }));
+    .map(r => ({ cost: String(r[0]).trim(), code: String(r[1]).trim(), name: String(r[2]).trim() }));
 }
 
 /**
