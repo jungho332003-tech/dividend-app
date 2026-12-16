@@ -5100,8 +5100,13 @@
   let meetScale = 1;
   try { meetScale = Number(localStorage.getItem('meetScale')) || 1; } catch (e) { /* 저장소 없음 */ }
 
-  function openMeeting(i) {
-    meetIdx = Math.max(0, Math.min(i || 0, D.members.length + 1));
+  /* 지난 주간보고로도 회의 모드 (보관본, 보기만): meetPast = 그 주 key */
+  let meetPast = null;
+  const meetSrc = () => (meetPast && pastData[meetPast]) || null;
+  const meetMembers = () => (meetSrc() ? meetSrc().members : D.members);
+  function openMeeting(i, past) {
+    meetPast = past && pastData[past] ? past : null;
+    meetIdx = Math.max(0, Math.min(i || 0, meetMembers().length + 1));
     meetMin = null;
     $('#meet').hidden = false;
     document.body.classList.add('meeting');
@@ -5110,12 +5115,13 @@
   }
   function closeMeeting() {
     meetMinFlush();
+    meetPast = null;
     $('#meet').hidden = true;
     document.body.classList.remove('meeting');
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* 무시 */ }
     render();
   }
-  function meetGo(i) { meetMinFlush(); meetIdx = Math.max(0, Math.min(i, D.members.length + 1)); meetPane = 0; if (meetNarrow() && D.members.length && meetIdx >= D.members.length) meetIdx = Math.min(meetIdx, D.members.length - 1); drawMeeting(); }
+  function meetGo(i) { meetMinFlush(); const n = meetMembers().length; meetIdx = Math.max(0, Math.min(i, n + 1)); meetPane = 0; if (meetNarrow() && n && meetIdx >= n) meetIdx = Math.min(meetIdx, n - 1); drawMeeting(); }
   function meetZoom(d) {
     meetScale = Math.max(0.8, Math.min(1.6, Math.round((meetScale + d) * 10) / 10));
     try { localStorage.setItem('meetScale', String(meetScale)); } catch (e) { /* 저장소 없음 */ }
@@ -5124,43 +5130,50 @@
 
   function drawMeeting() {
     ownClose();
-    const total = D.members.length;
+    const src = meetSrc(), members = meetMembers();
+    const thisLabel = src ? src.thisLabel : D.week.thisLabel, nextLabel = src ? src.nextLabel : D.week.nextLabel;
+    const total = members.length;
     // 휴대폰: 한 사람 화면 = [개인별 주간업무 | 회의록 | 인사현황] 세 칸을 옆으로 밀어 넘긴다
     const swipe = total > 0 && meetNarrow();
     if (swipe && meetIdx >= total) { meetPane = meetIdx === total ? 2 : 1; meetIdx = Math.min(meetMem, total - 1); }
     if (meetIdx < total) meetMem = meetIdx;
     const onHr = meetIdx === total, onMin = meetIdx > total;
     const split = meetSplit && !onMin && !swipe;
-    const pills = D.members.map((m, i) => `<button class="mp ${i === meetIdx ? 'on' : ''} ${m.done ? '' : 'pending'}" onclick="meetGo(${i})">${esc(m.name)}</button>`).join('')
+    const pills = members.map((m, i) => `<button class="mp ${i === meetIdx ? 'on' : ''} ${m.done ? '' : 'pending'}" onclick="meetGo(${i})">${esc(m.name)}</button>`).join('')
       + `<button class="mp hr ${onHr ? 'on' : ''}" onclick="meetGo(${total})">인사현황</button>`
       + `<button class="mp hr ${onMin ? 'on' : ''}" onclick="meetGo(${total + 1})">회의록</button>`;
-    const mm = D.members[meetIdx];
+    const mm = members[meetIdx];
+    // 지난 주(보관본)는 보기만: 중요 업무는 보관할 때의 굵은 글씨 그대로, 굵게 표시하기는 없음
     const list = (items, isThis) => items.length
-      ? `<ol>${items.map((it, i) => `<li class="${isMarked(mm, isThis ? 'this' : 'next', it.task) ? 'mk' : ''} ${D.me.isLeader ? 'markable' : ''}" ${D.me.isLeader ? `data-mk="${esc(mm.name)}|${isThis ? 'this' : 'next'}|${i}" title="눌러서 굵게 표시"` : ''}><span class="t">${esc(it.task)}</span><span class="d">${dueHtml(it, isThis)}</span></li>`).join('')}</ol>`
+      ? `<ol>${items.map((it, i) => src
+        ? `<li class="${it.bold ? 'mk' : ''}"><span class="t">${esc(it.task)}</span><span class="d">${esc(it.due)}</span></li>`
+        : `<li class="${isMarked(mm, isThis ? 'this' : 'next', it.task) ? 'mk' : ''} ${D.me.isLeader ? 'markable' : ''}" ${D.me.isLeader ? `data-mk="${esc(mm.name)}|${isThis ? 'this' : 'next'}|${i}" title="눌러서 굵게 표시"` : ''}><span class="t">${esc(it.task)}</span><span class="d">${dueHtml(it, isThis)}</span></li>`).join('')}</ol>`
       : '<p class="none">작성한 업무가 없습니다.</p>';
-    const hrHtml = () => `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="mcards">${hrCards(false)}</div><div class="table-wrap desk">${hrTableHtml(false)}</div></div>`;
+    const hrHtml = () => src
+      ? `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="table-wrap">${hrStaticHtml(src.hr, src.hr.thisLabel || thisLabel, src.hr.nextLabel || nextLabel)}</div></div>`
+      : `<div class="meet-hr"><h2>■ 인사 현황</h2><div class="mcards">${hrCards(false)}</div><div class="table-wrap desk">${hrTableHtml(false)}</div></div>`;
     let body;
     if (onMin) {
       body = meetMinHtml();
     } else if (onHr) {
       body = hrHtml();
     } else {
-      const m = D.members[meetIdx];
-      const note = noteOf(m);
+      const m = members[meetIdx];
+      const note = src ? m.note : noteOf(m);
       body = `
         <div class="meet-who">
           <h2>${esc(m.name)}</h2>
           ${m.done ? '<span class="chip ok">작성완료</span>' : '<span class="chip no">미작성</span>'}
         </div>
         <div class="meet-cols">
-          <section class="msec wk-this"><h4><span class="wk this">금주</span>${esc(D.week.thisLabel)}</h4>${list(m.thisWeek, true)}</section>
-          <section class="msec wk-next"><h4><span class="wk next">차주</span>${esc(D.week.nextLabel)}</h4>${list(m.nextWeek, false)}</section>
+          <section class="msec wk-this"><h4><span class="wk this">금주</span>${esc(thisLabel)}</h4>${list(m.thisWeek, true)}</section>
+          <section class="msec wk-next"><h4><span class="wk next">차주</span>${esc(nextLabel)}</h4>${list(m.nextWeek, false)}</section>
         </div>
         ${note ? `<div class="meet-note">${ic('leave', 'sm')}<b>휴무·특이사항</b><span>${esc(note)}</span></div>` : ''}`;
     }
     $('#meet').innerHTML = `
       <div class="meet-top">
-        <div class="meet-title"><b>${esc(D.team)} 주간업무</b><span>${esc(D.week.thisLabel)}</span></div>
+        <div class="meet-title"><b>${esc(D.team)} 주간업무</b><span>${src ? `${ic('history', 'sm')}지난 주간보고 · ` : ''}${esc(src ? src.label || thisLabel : D.week.thisLabel)}</span></div>
         <div class="meet-tools">
           <button class="btn small meet-split-btn ${meetSplit ? 'primary' : ''}" onclick="meetToggleSplit()" aria-pressed="${meetSplit}">${ic('file', 'sm')}회의록 옆에 띄우기</button>
           <button class="icon-btn" onclick="meetZoom(-0.1)" aria-label="글자 작게">A−</button>
@@ -5489,6 +5502,7 @@
         <div class="head-actions">
           ${weekPickHtml()}
           <button class="btn" onclick="pickWeek('')">이번 주로</button>
+          ${r && r.members.length ? `<button class="btn primary" onclick="openMeeting(0, pastKey)">${ic('users', 'sm')}회의 모드</button>` : ''}
         </div>
       </div>
       <div class="past-banner">${ic('history', 'sm')}주차를 넘길 때 보관한 주간보고입니다. 고칠 수 없고 보기만 합니다.</div>`;

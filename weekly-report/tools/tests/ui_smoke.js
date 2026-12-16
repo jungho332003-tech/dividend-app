@@ -710,6 +710,20 @@ const { chromium } = require('playwright');
   await page.evaluate(() => go('dash'));
   await idle();
 
+  // 31) 지난 주간보고로 회의 모드 (보관본, 보기만)
+  await page.evaluate(() => { go('weekly'); setTab('weekly', 'team'); pickWeek(D.pastWeeks[0].key); });
+  await page.waitForTimeout(500);
+  await page.click('#main .head-actions button.primary');
+  await idle();
+  ok(await page.evaluate(() => { const r = pastData[pastKey], m = r.members[0]; return !document.querySelector('#meet').hidden && /지난 주간보고/.test(document.querySelector('.meet-title').textContent) && document.querySelectorAll('#meet .mp:not(.hr)').length === r.members.length && document.querySelector('#meet .meet-who h2').textContent === m.name && (!m.thisWeek.length || document.querySelector('#meet .wk-this li .t').textContent === m.thisWeek[0].task) && !document.querySelector('#meet li.markable'); }), '지난 주 회의 모드: 그 주 보관본 사람·업무 (굵게 표시하기 없음)');
+  await page.evaluate(() => meetGo(pastData[pastKey].members.length));
+  ok(await page.evaluate(() => !!document.querySelector('#meet .meet-hr table.report.hr')), '지난 주 회의 모드: 그 주 인사현황');
+  await page.evaluate(() => closeMeeting());
+  await page.evaluate(() => { pickWeek(''); openMeeting(0); });
+  ok(await page.evaluate(() => !/지난 주간보고/.test(document.querySelector('.meet-title').textContent) && document.querySelectorAll('#meet .mp:not(.hr)').length === D.members.length), '닫고 다시 열면 이번 주');
+  await page.evaluate(() => { closeMeeting(); setTab('weekly', 'my'); go('dash'); });
+  await idle();
+
   // 16) 휴대폰 뒤로가기: 창부터 닫고, 이전 메뉴·탭으로
   const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250); };
   await page.evaluate(() => { go('dash'); go('weekly'); setTab('weekly', 'team'); go('calendar'); });
